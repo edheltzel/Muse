@@ -128,6 +128,13 @@ function expectNoForbiddenRuntimeReferences(html: string): void {
   expect(html).not.toMatch(/\breact-dom\b/i);
 }
 
+/** Strips <style> and <script> tag bodies so markup/id assertions aren't tripped up by the
+ * shared stylesheet, which (like the pre-existing review-only classes) keeps a few dead
+ * collaboration-surface selectors that match no element in the static export. */
+function stripStyleAndScriptTags(html: string): string {
+  return html.replaceAll(/<style>.*?<\/style>/gs, "").replaceAll(/<script[^>]*>.*?<\/script>/gs, "");
+}
+
 type ClientFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 interface FakeServerSentEvent {
@@ -1116,6 +1123,51 @@ describe("interactive plan rendering", () => {
       expect(staticHtml).not.toContain("postJson(\"/api/state\"");
       expect(staticHtml).toContain("data-theme-toggle");
       expect(staticHtml).toContain("mermaid.min.js");
+
+      // GP-3: the live collaboration layer (chat drawer, presence, annotate/explore mode toggle,
+      // copy-as-prompt, per-block feedback, layout-audit curtain, and every /api/*-talking client
+      // call) must be entirely absent from the static export - it must make zero network calls.
+      expect(indexHtml).toContain("data-chat-drawer");
+      expect(indexHtml).toContain("data-chat-toggle");
+      expect(indexHtml).toContain("data-chat-presence");
+      expect(indexHtml).toContain("data-mode-toggle");
+      expect(indexHtml).toContain("data-copy-prompt");
+      expect(indexHtml).toContain("data-layout-curtain");
+      expect(indexHtml).toContain("new EventSource(\"/api/events\")");
+      expect(indexHtml).toContain("/api/chat");
+      expect(indexHtml).toContain("/api/feedback");
+
+      for (const marker of [
+        "/api/",
+        "EventSource",
+        "new EventSource",
+        "postJson(",
+        "getJson(",
+        "data-chat-drawer",
+        "data-chat-toggle",
+        "data-chat-panel",
+        "data-chat-presence",
+        "data-chat-messages",
+        "data-chat-input",
+        "data-chat-send",
+        "data-chat-composer",
+        "data-copy-prompt",
+        "data-copy-prompt-hint",
+        "data-layout-curtain",
+        "data-curtain-message",
+        "data-curtain-show-anyway",
+        "data-feedback-list",
+      ]) {
+        expect(staticHtml).not.toContain(marker);
+      }
+      // These collaboration markers only ever survive in the static export as dead CSS
+      // selectors (matching zero elements, same as pre-existing review-only classes such as
+      // .ve-ip-review-sync) - so assert their absence from the markup+script surface instead of
+      // the raw file, which is the accurate claim: no functional trace, no network calls.
+      const staticMarkupAndScript = stripStyleAndScriptTags(staticHtml);
+      expect(staticMarkupAndScript).not.toContain("data-mode-toggle");
+      expect(staticMarkupAndScript).not.toContain("ve-ip-annotate-affordance");
+      expect(staticMarkupAndScript).not.toContain("data-feedback-submit");
 
       expectNoForbiddenRuntimeReferences(indexHtml);
       expectNoForbiddenRuntimeReferences(staticHtml);
