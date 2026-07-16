@@ -177,7 +177,14 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
           const body = await json(request);
           if (body && typeof body === "object" && !Array.isArray(body)) {
             const candidate = body as Record<string, unknown>;
-            if (candidate.status === "approved" || "approvedAt" in candidate || "reviewer" in candidate || "approvalDigest" in candidate) {
+            if (
+              candidate.status === "approved"
+              || "approvedAt" in candidate
+              || "reviewer" in candidate
+              || "approvalDigest" in candidate
+              || "overallComment" in candidate
+              || "sealedFeedback" in candidate
+            ) {
               throw new Response("Approval status and metadata can only be set through /api/approve", { status: 409 });
             }
           }
@@ -213,14 +220,15 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
           const body = jsonObject(await json(request));
           const keys = Object.keys(body);
           const reviewer = body.reviewer;
+          const overallComment = body.overallComment;
           if (
-            keys.some((key) => key !== "reviewer")
-            || keys.length > 1
+            keys.some((key) => key !== "reviewer" && key !== "overallComment")
             || (reviewer !== undefined && (typeof reviewer !== "string" || reviewer.trim().length === 0))
+            || (overallComment !== undefined && typeof overallComment !== "string")
           ) {
-            return new Response("Approval body must be exactly {} or { reviewer: nonblank string }", { status: 400 });
+            return new Response("Approval body must be exactly {} or { reviewer?: nonblank string, overallComment?: string }", { status: 400 });
           }
-          return Response.json(await approvePlan(planDir, reviewer));
+          return Response.json(await approvePlan(planDir, reviewer, overallComment));
         }
         return new Response("Not found", { status: 404 });
       } catch (error) {

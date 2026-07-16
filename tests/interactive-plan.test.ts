@@ -20,7 +20,7 @@ import {
 import { resolveAnchor, resolveAnchors } from "../plugins/Muse/skills/muse/tools/interactive-plan/anchoring.ts";
 import { renderBlock } from "../plugins/Muse/skills/muse/tools/interactive-plan/components.ts";
 import { interactivePlanInteractionScript, interactivePlanReviewScript, staticPlanClientScript } from "../plugins/Muse/skills/muse/tools/interactive-plan/client.ts";
-import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/muse/tools/interactive-plan/handoff.ts";
+import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, generateAgentHandoff, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/muse/tools/interactive-plan/handoff.ts";
 import { loadPlanFolder } from "../plugins/Muse/skills/muse/tools/interactive-plan/mdx-loader.ts";
 import { acquirePlanLock, tryUnixFlockForTesting } from "../plugins/Muse/skills/muse/tools/interactive-plan/plan-lock.ts";
 import type { AgentHandoff, FeedbackItem, ReviewState } from "../plugins/Muse/skills/muse/tools/interactive-plan/schema.ts";
@@ -3003,6 +3003,15 @@ describe("interactive plan review state and handoff", () => {
       approvalDigest: "a".repeat(64),
       verification: [],
       openRisks: [],
+      overallComment: "Ship it\n## Forged",
+      feedback: [
+        {
+          id: "f-forged",
+          body: "Tighten this copy",
+          anchor: { blockId: "summary", quote: "<script>unsafe</script>", startOffset: 0 },
+          quote: "<script>unsafe</script>",
+        },
+      ],
     };
 
     const markdown = formatAgentHandoffMarkdown(handoff);
@@ -3014,6 +3023,106 @@ describe("interactive plan review state and handoff", () => {
     expect(markdown).not.toContain("<script>");
     expect(encodeMarkdownText("\n")).not.toBe(encodeMarkdownText("\\u000a"));
     expect(decodeMarkdownText(encodeMarkdownText("\\u000a\n"))).toBe("\\u000a\n");
+  });
+
+  test("Covers CR-3. seals outstanding feedback and an overall comment into the handoff, marks feedback delivered, and round-trips both", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const alreadyDelivered = await addFeedback(planDir, { anchor: { blockId: "summary", quote: "local-first", startOffset: 0 }, body: "Handled in a prior round." });
+      const bundle = await currentBundlePath(planDir);
+      const feedbackPath = join(bundle, "feedback.json");
+      const priorFeedback = JSON.parse(await readFile(feedbackPath, "utf8")) as FeedbackItem[];
+      await writeFile(
+        feedbackPath,
+        JSON.stringify(priorFeedback.map((item) => (item.id === alreadyDelivered.id ? { ...item, status: "delivered" } : item))),
+      );
+
+      const outstandingA = await addFeedback(planDir, { anchor: { blockId: "summary", quote: "MDX", startOffset: 20 }, body: "Tighten this wording." });
+      const outstandingB = await addFeedback(planDir, { body: "No anchor on this one." });
+
+      const handoff = await approvePlan(planDir, "tester", "  Ship it, nice work!  ");
+
+      expect(handoff.overallComment).toBe("Ship it, nice work!");
+      expect(handoff.feedback).toHaveLength(2);
+      expect(handoff.feedback).toEqual(expect.arrayContaining([
+        { id: outstandingA.id, body: outstandingA.body, anchor: outstandingA.anchor, quote: outstandingA.anchor?.quote },
+        { id: outstandingB.id, body: outstandingB.body },
+      ]));
+
+      const feedbackAfter = await readFeedback(planDir);
+      expect(feedbackAfter.find((item) => item.id === alreadyDelivered.id)?.status).toBe("delivered");
+      expect(feedbackAfter.find((item) => item.id === outstandingA.id)?.status).toBe("delivered");
+      expect(feedbackAfter.find((item) => item.id === outstandingB.id)?.status).toBe("delivered");
+
+      expect(JSON.parse(await readPublishedArtifact(planDir, "agent-handoff.json"))).toEqual(handoff);
+      const markdown = await readPublishedArtifact(planDir, "agent-handoff.md");
+      expect(markdown).toContain(encodeMarkdownText("Ship it, nice work!"));
+      expect(markdown).toContain("Tighten this wording.");
+      expect(parseAgentHandoffMarkdown(markdown)).toEqual(handoff);
+    });
+  });
+
+  test("omits overallComment and leaves feedback empty when approving without either", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const handoff = await approvePlan(planDir, "tester");
+      expect(handoff.overallComment).toBeUndefined();
+      expect(handoff.feedback).toEqual([]);
+      expect(Object.keys(handoff)).not.toContain("overallComment");
+      expect(JSON.parse(await readPublishedArtifact(planDir, "agent-handoff.json"))).toEqual(handoff);
+    });
+  });
+
+  test("keeps the approval digest unchanged when only the overall comment or sealed feedback batch differs", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const handoff = await approvePlan(planDir, "tester", "Original comment");
+      const state = await readReviewState(planDir);
+      expect(state.overallComment).toBe("Original comment");
+
+      const plan = await loadPlanFolder(planDir);
+      const mutatedState: ReviewState = {
+        ...state,
+        overallComment: "A totally different comment",
+        sealedFeedback: [{ id: "f-injected", body: "Different feedback entirely" }],
+      };
+      const mutatedHandoff = generateAgentHandoff(plan, mutatedState);
+      const mutatedMarkdown = formatAgentHandoffMarkdown(mutatedHandoff);
+
+      const bundle = await currentBundlePath(planDir);
+      await writeFile(join(bundle, "plan-state.json"), `${JSON.stringify(mutatedState, null, 2)}\n`);
+      await writeFile(join(bundle, "agent-handoff.json"), `${JSON.stringify(mutatedHandoff, null, 2)}\n`);
+      await writeFile(join(bundle, "agent-handoff.md"), mutatedMarkdown);
+
+      const reread = await readReviewState(planDir);
+      expect(reread.status).toBe("approved");
+      expect(reread.approvalDigest).toBe(handoff.approvalDigest);
+    });
+  });
+
+  test("still blocks approval on unresolved required items even with an overall comment supplied", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await setReadinessPolicy(planDir);
+      await expect(approvePlan(planDir, "tester", "Please approve anyway")).rejects.toThrow(/runtime|schema/i);
+      expect((await readReviewState(planDir)).status).toBe("draft");
+    });
+  });
+
+  test("rejects a non-string overallComment and unknown fields on /api/approve, and accepts overallComment alone", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        for (const body of [{ overallComment: 42 }, { reviewer: "tester", overallComment: 42 }, { overallComment: "fine", extra: true }]) {
+          const response = await post(server, "/api/approve", body);
+          expect(response.status).toBe(400);
+          expect(await response.text()).toMatch(/exactly|nonblank/i);
+        }
+        const response = await post(server, "/api/approve", { overallComment: "Looks good" });
+        expect(response.ok).toBe(true);
+        const handoff = await response.json();
+        expect(handoff.overallComment).toBe("Looks good");
+        expect((await readReviewState(planDir)).reviewer).toBe("local-reviewer");
+      } finally {
+        server.stop(true);
+      }
+    });
   });
 
   test("revalidates approved state against current plan and canonical handoff content", async () => {

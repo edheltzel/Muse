@@ -12,6 +12,7 @@ import {
   type ChatMessage,
   type CommentThread,
   type FeedbackItem,
+  type HandoffFeedbackItem,
   type ReviewState,
   validateAgentHandoff,
   validateAnchor,
@@ -482,7 +483,9 @@ function computeApprovalDigest(
   state: ReviewState,
   comments: CommentThread[],
 ): string {
-  const { approvalDigest: _approvalDigest, ...stateValues } = state;
+  // overallComment and sealedFeedback are handoff annotations captured at approval time, not
+  // part of what approval binds, so they are excluded here exactly like approvalDigest itself.
+  const { approvalDigest: _approvalDigest, overallComment: _overallComment, sealedFeedback: _sealedFeedback, ...stateValues } = state;
   const identity = canonicalize({
     sources: Object.fromEntries(authority.files.map((file) => [
       basename(file.path),
@@ -630,7 +633,14 @@ async function normalizeSnapshot(
   }
 
   if (state.status === "approved" && (!approvalReady || !identityMatches || !handoffsAgree)) {
-    const { approvedAt: _approvedAt, reviewer: _reviewer, approvalDigest: _approvalDigest, ...rest } = state;
+    const {
+      approvedAt: _approvedAt,
+      reviewer: _reviewer,
+      approvalDigest: _approvalDigest,
+      overallComment: _overallComment,
+      sealedFeedback: _sealedFeedback,
+      ...rest
+    } = state;
     state = { ...rest, status: "needs_revision" };
   }
   if (state.status !== "approved") {
@@ -1284,7 +1294,14 @@ async function ensureStore(
     const current = await readSnapshotFrom(authoritative.path, authoritative.directory);
     let normalized = await normalizeSnapshot(current, authority);
     if (recoveringInvalidation && normalized.state.status === "approved") {
-      const { approvedAt: _approvedAt, reviewer: _reviewer, approvalDigest: _approvalDigest, ...rest } = normalized.state;
+      const {
+        approvedAt: _approvedAt,
+        reviewer: _reviewer,
+        approvalDigest: _approvalDigest,
+        overallComment: _overallComment,
+        sealedFeedback: _sealedFeedback,
+        ...rest
+      } = normalized.state;
       normalized = {
         state: { ...rest, status: "needs_revision" },
         comments: normalized.comments,
@@ -1652,7 +1669,14 @@ function mergeReviewState(current: ReviewState, patch: Partial<ReviewState>, com
 export async function updateReviewState(planDir: string, value: unknown): Promise<ReviewState> {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const candidate = value as Partial<ReviewState>;
-    if (candidate.status === "approved" || "approvedAt" in candidate || "reviewer" in candidate || "approvalDigest" in candidate) {
+    if (
+      candidate.status === "approved"
+      || "approvedAt" in candidate
+      || "reviewer" in candidate
+      || "approvalDigest" in candidate
+      || "overallComment" in candidate
+      || "sealedFeedback" in candidate
+    ) {
       throw new Error("Approval status and metadata can only be set through /api/approve");
     }
   }
@@ -1665,7 +1689,14 @@ export async function updateReviewState(planDir: string, value: unknown): Promis
     let handoffJson = snapshot.handoffJson;
     let handoffMarkdown = snapshot.handoffMarkdown;
     if (snapshot.state.status === "approved" && (patch.status !== undefined || patch.answers !== undefined || patch.checklist !== undefined)) {
-      const { approvedAt: _approvedAt, reviewer: _reviewer, approvalDigest: _approvalDigest, ...rest } = state;
+      const {
+        approvedAt: _approvedAt,
+        reviewer: _reviewer,
+        approvalDigest: _approvalDigest,
+        overallComment: _overallComment,
+        sealedFeedback: _sealedFeedback,
+        ...rest
+      } = state;
       state = { ...rest, status: "needs_revision" };
       handoffJson = undefined;
       handoffMarkdown = undefined;
@@ -1720,7 +1751,14 @@ export async function addComment(
     let handoffJson = snapshot.handoffJson;
     let handoffMarkdown = snapshot.handoffMarkdown;
     if (snapshot.state.status === "approved") {
-      const { approvedAt: _approvedAt, reviewer: _reviewer, approvalDigest: _approvalDigest, ...rest } = state;
+      const {
+        approvedAt: _approvedAt,
+        reviewer: _reviewer,
+        approvalDigest: _approvalDigest,
+        overallComment: _overallComment,
+        sealedFeedback: _sealedFeedback,
+        ...rest
+      } = state;
       state = { ...rest, status: "needs_revision" };
       handoffJson = undefined;
       handoffMarkdown = undefined;
@@ -1823,17 +1861,33 @@ function assertApprovalReady(plan: LoadedPlanFolder, snapshot: ReviewSnapshot): 
   if (errors.length) throw new ReviewOperationError("unprocessable", errors.join("\n"));
 }
 
-export async function approvePlan(planDir: string, reviewer = "local-reviewer") {
+export async function approvePlan(planDir: string, reviewer = "local-reviewer", overallComment?: string) {
   if (reviewer.trim().length === 0) throw new Error("Approval reviewer must be nonblank");
+  const trimmedComment = overallComment?.trim();
+  const normalizedComment = trimmedComment ? trimmedComment : undefined;
   return withPlanLock(planDir, async (current, authority, assertOwned, canonicalPlanDir, recordPublication) => {
     const plan = authority.plan;
     const snapshot = await readAuthorizedSnapshot(current.path, authority, current.directory);
     assertApprovalReady(plan, snapshot);
 
+    // Seal the session: batch every outstanding open feedback comment into the handoff and mark
+    // it delivered in the same atomic publish, so it is never re-sent on a later approval.
+    const outstandingFeedback = snapshot.feedback.filter((item) => item.status === "open");
+    const sealedFeedback: HandoffFeedbackItem[] = outstandingFeedback.map((item) => ({
+      id: item.id,
+      body: item.body,
+      ...(item.anchor !== undefined ? { anchor: item.anchor } : {}),
+      ...(item.anchor?.quote !== undefined ? { quote: item.anchor.quote } : {}),
+    }));
+    const deliveredIds = new Set(outstandingFeedback.map((item) => item.id));
+    const feedback: FeedbackItem[] = snapshot.feedback.map((item) => (
+      deliveredIds.has(item.id) ? { ...item, status: "delivered" } : item
+    ));
+
     const approvedAt = new Date().toISOString();
     const stateWithoutDigest = mergeReviewState(
       snapshot.state,
-      { status: "approved", approvedAt, reviewer, approvalDigest: undefined },
+      { status: "approved", approvedAt, reviewer, approvalDigest: undefined, overallComment: normalizedComment, sealedFeedback },
       snapshot.comments,
     );
     const state: ReviewState = {
@@ -1852,7 +1906,7 @@ export async function approvePlan(planDir: string, reviewer = "local-reviewer") 
       state,
       comments: snapshot.comments,
       transcript: snapshot.transcript,
-      feedback: snapshot.feedback,
+      feedback,
       handoffJson,
       handoffMarkdown,
     });
@@ -1871,7 +1925,7 @@ export async function approvePlan(planDir: string, reviewer = "local-reviewer") 
         state,
         comments: snapshot.comments,
         transcript: snapshot.transcript,
-        feedback: snapshot.feedback,
+        feedback,
         handoffJson,
         handoffMarkdown,
       }, assertOwned, recordPublication, verifyIdentity, true);

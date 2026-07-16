@@ -657,6 +657,20 @@ tr:last-child td { border-bottom: 0; }
   white-space: pre-wrap;
   overflow: auto;
 }
+.ve-ip-approval-comment { display: block; margin: .85rem 0; }
+.ve-ip-approval-comment textarea {
+  display: block;
+  width: 100%;
+  min-height: 4rem;
+  resize: vertical;
+  margin-top: .3rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: .5rem .65rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  font-family: var(--font-body);
+}
 .ve-ip-actions {
   display: flex;
   flex-wrap: wrap;

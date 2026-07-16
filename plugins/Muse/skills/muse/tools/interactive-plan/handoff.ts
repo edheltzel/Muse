@@ -41,6 +41,8 @@ export function generateAgentHandoff(plan: LoadedPlanFolder, state: ReviewState)
     approvalDigest: state.approvalDigest!,
     verification: blockLines.Checklist ?? [],
     openRisks: blockLines.RiskRegister ?? [],
+    ...(state.overallComment !== undefined ? { overallComment: state.overallComment } : {}),
+    feedback: state.sealedFeedback ?? [],
   };
 }
 
@@ -63,6 +65,17 @@ export function formatAgentHandoffMarkdown(handoff: AgentHandoff): string {
       .map(([key, value]) => `- ${encodeMarkdownText(key)} = ${encodeMarkdownText(JSON.stringify(value))}`)
       .join("\n")
     : "- None recorded";
+  const feedback = handoff.feedback.length
+    ? handoff.feedback.map((item) => {
+      const quote = item.quote ?? item.anchor?.quote;
+      return quote
+        ? `- ${encodeMarkdownText(item.body)} (re: “${encodeMarkdownText(quote)}”)`
+        : `- ${encodeMarkdownText(item.body)}`;
+    }).join("\n")
+    : "- None recorded";
+  const overallComment = handoff.overallComment !== undefined
+    ? `\n## Overall Comment\n\n${encodeMarkdownText(handoff.overallComment)}\n`
+    : "";
   const canonical = Buffer.from(JSON.stringify(handoff), "utf8").toString("base64url");
-  return `# Agent Handoff: ${encodeMarkdownText(handoff.planSlug)}\n\nStatus: ${encodeMarkdownText(handoff.status)}\nApproved: ${encodeMarkdownText(handoff.approvedAt)}\nPlan: ${encodeMarkdownText(handoff.planPath)}\nImplementation-Entry: ${encodeMarkdownText(handoff.implementationEntry)}\nApproval-Digest: ${encodeMarkdownText(handoff.approvalDigest)}\nCanonical-Handoff: ${canonical}\n\n## Approved Scope\n\n${list(handoff.approvedScope)}\n\n## Decisions\n\n${list(handoff.decisions)}\n\n## Answers\n\n${answers}\n\n## Verification\n\n${list(handoff.verification)}\n\n## Open Risks\n\n${list(handoff.openRisks)}\n`;
+  return `# Agent Handoff: ${encodeMarkdownText(handoff.planSlug)}\n\nStatus: ${encodeMarkdownText(handoff.status)}\nApproved: ${encodeMarkdownText(handoff.approvedAt)}\nPlan: ${encodeMarkdownText(handoff.planPath)}\nImplementation-Entry: ${encodeMarkdownText(handoff.implementationEntry)}\nApproval-Digest: ${encodeMarkdownText(handoff.approvalDigest)}\nCanonical-Handoff: ${canonical}\n\n## Approved Scope\n\n${list(handoff.approvedScope)}\n\n## Decisions\n\n${list(handoff.decisions)}\n\n## Answers\n\n${answers}\n\n## Verification\n\n${list(handoff.verification)}\n\n## Open Risks\n\n${list(handoff.openRisks)}\n\n## Outstanding Feedback\n\n${feedback}\n${overallComment}`;
 }

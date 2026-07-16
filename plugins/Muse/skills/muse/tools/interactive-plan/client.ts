@@ -1132,7 +1132,13 @@ export const interactivePlanInteractionScript = `
       const priorDigest = committedState?.approvalDigest;
       const operation = {
         key: "approval",
-        write: () => postJson("/api/approve", { reviewer: "local-reviewer" }),
+        write: () => {
+          const commentInput = document.querySelector("[data-approval-comment]");
+          const overallComment = commentInput ? commentInput.value.trim() : "";
+          const payload = { reviewer: "local-reviewer" };
+          if (overallComment) payload.overallComment = overallComment;
+          return postJson("/api/approve", payload);
+        },
         apply: async (handoff) => {
           const truth = await fetchServerTruth();
           applyServerTruth(truth.state, truth.comments, handoff);

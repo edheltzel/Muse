@@ -21,6 +21,8 @@ export interface ReviewState {
   approvedAt?: string;
   reviewer?: string;
   approvalDigest?: string;
+  overallComment?: string;
+  sealedFeedback?: HandoffFeedbackItem[];
   answers: Record<string, string | string[]>;
   checklist: Record<string, boolean>;
   unresolvedCommentIds: string[];
@@ -64,6 +66,13 @@ export interface FeedbackItem {
   createdAt: string;
 }
 
+export interface HandoffFeedbackItem {
+  id: string;
+  anchor?: Anchor;
+  body: string;
+  quote?: string;
+}
+
 export interface AgentHandoff {
   status: "approved";
   planSlug: string;
@@ -76,6 +85,8 @@ export interface AgentHandoff {
   approvalDigest: string;
   verification: string[];
   openRisks: string[];
+  overallComment?: string;
+  feedback: HandoffFeedbackItem[];
 }
 
 export interface MdxBlock {
@@ -98,7 +109,7 @@ export const REVIEW_STATUSES = [
   "approved",
 ] as const;
 
-const REVIEW_STATE_KEYS = ["status", "approvedAt", "reviewer", "approvalDigest", "answers", "checklist", "unresolvedCommentIds"] as const;
+const REVIEW_STATE_KEYS = ["status", "approvedAt", "reviewer", "approvalDigest", "overallComment", "sealedFeedback", "answers", "checklist", "unresolvedCommentIds"] as const;
 
 export const ANCHOR_STATUSES = ["exact", "moved", "orphaned"] as const;
 
@@ -189,6 +200,8 @@ export function validateAgentHandoff(value: unknown): string[] {
     "verification",
     "openRisks",
     "approvalDigest",
+    "overallComment",
+    "feedback",
   ];
   for (const key of Object.keys(handoff)) {
     if (!allowedKeys.includes(key)) errors.push(`AgentHandoff contains unknown field '${key}'`);
@@ -220,6 +233,16 @@ export function validateAgentHandoff(value: unknown): string[] {
         errors.push(`AgentHandoff.answers['${id}'] must be a string or string array`);
       }
     }
+  }
+  if (handoff.overallComment !== undefined && (typeof handoff.overallComment !== "string" || handoff.overallComment.trim().length === 0)) {
+    errors.push("AgentHandoff.overallComment must be a nonblank string when present");
+  }
+  if (!Array.isArray(handoff.feedback)) {
+    errors.push("AgentHandoff.feedback must be an array");
+  } else {
+    handoff.feedback.forEach((entry, index) => {
+      errors.push(...validateHandoffFeedbackItem(entry).map((error) => `AgentHandoff.feedback[${index}]: ${error}`));
+    });
   }
   return errors;
 }
@@ -296,6 +319,29 @@ export function validateFeedbackItem(value: unknown): string[] {
   return errors;
 }
 
+export function validateHandoffFeedbackItem(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return ["Handoff feedback item must be an object"];
+  const item = value as Record<string, unknown>;
+  const errors: string[] = [];
+  const allowedKeys = ["id", "anchor", "body", "quote"];
+  for (const key of Object.keys(item)) {
+    if (!allowedKeys.includes(key)) errors.push(`Handoff feedback item contains unknown field '${key}'`);
+  }
+  if (typeof item.id !== "string" || item.id.trim().length === 0) {
+    errors.push("Handoff feedback item.id must be a nonblank string");
+  }
+  if (item.anchor !== undefined) {
+    errors.push(...validateAnchor(item.anchor).map((error) => `Handoff feedback item.anchor: ${error}`));
+  }
+  if (typeof item.body !== "string" || item.body.trim().length === 0) {
+    errors.push("Handoff feedback item.body must be a nonblank string");
+  }
+  if (item.quote !== undefined && typeof item.quote !== "string") {
+    errors.push("Handoff feedback item.quote must be a string");
+  }
+  return errors;
+}
+
 export function validateReviewState(value: unknown): string[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return ["ReviewState must be an object"];
   const state = value as Record<string, unknown>;
@@ -346,7 +392,25 @@ export function validateReviewState(value: unknown): string[] {
     if (Array.isArray(unresolvedIds) && unresolvedIds.length > 0) {
       errors.push("Approved ReviewState cannot contain unresolved comments");
     }
-  } else if (state.approvedAt !== undefined || state.reviewer !== undefined || state.approvalDigest !== undefined) {
+    if (state.overallComment !== undefined && (typeof state.overallComment !== "string" || state.overallComment.trim().length === 0)) {
+      errors.push("Approved ReviewState.overallComment must be a nonblank string when present");
+    }
+    if (state.sealedFeedback !== undefined) {
+      if (!Array.isArray(state.sealedFeedback)) {
+        errors.push("Approved ReviewState.sealedFeedback must be an array when present");
+      } else {
+        state.sealedFeedback.forEach((entry, index) => {
+          errors.push(...validateHandoffFeedbackItem(entry).map((error) => `ReviewState.sealedFeedback[${index}]: ${error}`));
+        });
+      }
+    }
+  } else if (
+    state.approvedAt !== undefined
+    || state.reviewer !== undefined
+    || state.approvalDigest !== undefined
+    || state.overallComment !== undefined
+    || state.sealedFeedback !== undefined
+  ) {
     errors.push("Nonapproved ReviewState cannot retain approval metadata");
   }
   return errors;
