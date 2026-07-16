@@ -9,10 +9,15 @@ import { acquirePlanLock } from "./plan-lock";
 import { notifyPlanMutated } from "./plan-events";
 import {
   createDefaultReviewState,
+  type ChatMessage,
   type CommentThread,
+  type FeedbackItem,
   type ReviewState,
   validateAgentHandoff,
+  validateAnchor,
   validateApprovalReadiness,
+  validateChatMessage,
+  validateFeedbackItem,
   validateReviewState,
   validateReviewStatePatch,
 } from "./schema";
@@ -20,7 +25,7 @@ import {
 const STORE_DIR = ".muse-review";
 const CURRENT_LINK = "current";
 const INITIALIZED_MARKER = "initialized";
-const BUNDLE_FILES = ["plan-state.json", "comments.json", "agent-handoff.json", "agent-handoff.md"] as const;
+const BUNDLE_FILES = ["plan-state.json", "comments.json", "transcript.json", "feedback.json", "agent-handoff.json", "agent-handoff.md"] as const;
 type BundleFile = (typeof BUNDLE_FILES)[number];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 type AssertLockOwned = () => Promise<void>;
@@ -29,6 +34,8 @@ type RecordPublication = (published: BundleReference) => void;
 interface ReviewSnapshot {
   state: ReviewState;
   comments: CommentThread[];
+  transcript: ChatMessage[];
+  feedback: FeedbackItem[];
   handoffJson?: string;
   handoffMarkdown?: string;
 }
@@ -412,6 +419,36 @@ function parseComments(source: string | undefined): CommentThread[] {
   return comments as CommentThread[];
 }
 
+function parseTranscript(source: string | undefined): ChatMessage[] {
+  if (source === undefined) return [];
+  const messages = JSON.parse(source) as unknown;
+  if (!Array.isArray(messages)) throw new Error("Transcript must be an array");
+  const ids = new Set<string>();
+  for (const value of messages) {
+    const errors = validateChatMessage(value);
+    if (errors.length) throw new Error(errors.join("\n"));
+    const message = value as ChatMessage;
+    if (ids.has(message.id)) throw new Error(`Duplicate chat message id '${message.id}'`);
+    ids.add(message.id);
+  }
+  return messages as ChatMessage[];
+}
+
+function parseFeedback(source: string | undefined): FeedbackItem[] {
+  if (source === undefined) return [];
+  const items = JSON.parse(source) as unknown;
+  if (!Array.isArray(items)) throw new Error("Feedback must be an array");
+  const ids = new Set<string>();
+  for (const value of items) {
+    const errors = validateFeedbackItem(value);
+    if (errors.length) throw new Error(errors.join("\n"));
+    const item = value as FeedbackItem;
+    if (ids.has(item.id)) throw new Error(`Duplicate feedback item id '${item.id}'`);
+    ids.add(item.id);
+  }
+  return items as FeedbackItem[];
+}
+
 function hasCommentBlock(plan: LoadedPlanFolder, blockId: string): boolean {
   return [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])].some((block) => block.id === blockId);
 }
@@ -519,7 +556,7 @@ async function readSnapshotFrom(root: string, expectedDirectory?: BigIntStats): 
       throw new Error(`Review bundle contains unexpected member '${entry}' at ${root}`);
     }
   }
-  for (const required of ["plan-state.json", "comments.json"] as const) {
+  for (const required of ["plan-state.json", "comments.json", "transcript.json", "feedback.json"] as const) {
     if (!entriesBefore.includes(required)) throw new Error(`Review bundle is missing ${required} at ${root}`);
   }
   const handoffCount = ["agent-handoff.json", "agent-handoff.md"].filter((file) => entriesBefore.includes(file)).length;
@@ -559,6 +596,8 @@ async function readSnapshotFrom(root: string, expectedDirectory?: BigIntStats): 
   return {
     state,
     comments: parseComments(contents["comments.json"]),
+    transcript: parseTranscript(contents["transcript.json"]),
+    feedback: parseFeedback(contents["feedback.json"]),
     handoffJson: contents["agent-handoff.json"],
     handoffMarkdown: contents["agent-handoff.md"],
   };
@@ -598,12 +637,14 @@ async function normalizeSnapshot(
     handoffJson = undefined;
     handoffMarkdown = undefined;
   }
-  return { state, comments: snapshot.comments, handoffJson, handoffMarkdown };
+  return { state, comments: snapshot.comments, transcript: snapshot.transcript, feedback: snapshot.feedback, handoffJson, handoffMarkdown };
 }
 
 function snapshotContent(snapshot: ReviewSnapshot, file: BundleFile): string | undefined {
   if (file === "plan-state.json") return `${JSON.stringify(snapshot.state, null, 2)}\n`;
   if (file === "comments.json") return `${JSON.stringify(snapshot.comments, null, 2)}\n`;
+  if (file === "transcript.json") return `${JSON.stringify(snapshot.transcript, null, 2)}\n`;
+  if (file === "feedback.json") return `${JSON.stringify(snapshot.feedback, null, 2)}\n`;
   if (file === "agent-handoff.json") return snapshot.handoffJson;
   return snapshot.handoffMarkdown;
 }
@@ -989,6 +1030,8 @@ function legacyReviewSnapshot(snapshots: CompatibilitySnapshot[]): ReviewSnapsho
   return {
     state,
     comments: parseComments(source("comments.json")),
+    transcript: parseTranscript(source("transcript.json")),
+    feedback: parseFeedback(source("feedback.json")),
     handoffJson: source("agent-handoff.json"),
     handoffMarkdown: source("agent-handoff.md"),
   };
@@ -1242,7 +1285,12 @@ async function ensureStore(
     let normalized = await normalizeSnapshot(current, authority);
     if (recoveringInvalidation && normalized.state.status === "approved") {
       const { approvedAt: _approvedAt, reviewer: _reviewer, approvalDigest: _approvalDigest, ...rest } = normalized.state;
-      normalized = { state: { ...rest, status: "needs_revision" }, comments: normalized.comments };
+      normalized = {
+        state: { ...rest, status: "needs_revision" },
+        comments: normalized.comments,
+        transcript: normalized.transcript,
+        feedback: normalized.feedback,
+      };
     }
     if (isDeepStrictEqual(normalized, current)) return authoritative;
     if (recoveringInvalidation) return publishSnapshot(planDir, normalized, assertOwned);
@@ -1559,6 +1607,14 @@ export async function readComments(planDir: string): Promise<CommentThread[]> {
   return (await readReviewSnapshot(planDir)).comments;
 }
 
+export async function readTranscript(planDir: string): Promise<ChatMessage[]> {
+  return (await readReviewSnapshot(planDir)).transcript;
+}
+
+export async function readFeedback(planDir: string): Promise<FeedbackItem[]> {
+  return (await readReviewSnapshot(planDir)).feedback;
+}
+
 export async function readPublishedArtifact(planDir: string, file: "agent-handoff.json" | "agent-handoff.md"): Promise<string> {
   planDir = await realpath(planDir);
   const lock = await acquirePlanLock(planDir);
@@ -1694,6 +1750,68 @@ export async function resolveComment(planDir: string, id: string): Promise<Comme
   }, { mutating: true, preflight: requireComment });
 }
 
+export async function appendChatMessage(
+  planDir: string,
+  input: Omit<ChatMessage, "id" | "at"> & { id?: string; at?: string },
+): Promise<ChatMessage> {
+  if (input.role !== "user" && input.role !== "agent") throw new Error("Chat message role must be 'user' or 'agent'");
+  if (typeof input.body !== "string" || input.body.trim().length === 0) throw new Error("Chat message body must be nonblank");
+  return withPlanLock(planDir, async (current, authority, assertOwned, canonicalPlanDir, recordPublication) => {
+    const snapshot = await readAuthorizedSnapshot(current.path, authority, current.directory);
+    const id = input.id ?? `m-${randomUUID()}`;
+    if (id.trim().length === 0) throw new Error("Chat message id must be nonblank");
+    const existing = snapshot.transcript.find((message) => message.id === id);
+    if (existing) {
+      if (existing.role === input.role && existing.body === input.body) return existing;
+      throw new ReviewOperationError("conflict", `Chat message id '${id}' is already bound to a different payload`);
+    }
+    const message: ChatMessage = {
+      id,
+      role: input.role,
+      body: input.body,
+      at: input.at ?? new Date().toISOString(),
+    };
+    const errors = validateChatMessage(message);
+    if (errors.length) throw new Error(errors.join("\n"));
+    const transcript = [...snapshot.transcript, message];
+    await publishSnapshot(canonicalPlanDir, { ...snapshot, transcript }, assertOwned, recordPublication);
+    return message;
+  }, { mutating: true });
+}
+
+export async function addFeedback(
+  planDir: string,
+  input: Omit<FeedbackItem, "id" | "status" | "createdAt"> & { id?: string },
+): Promise<FeedbackItem> {
+  if (typeof input.body !== "string" || input.body.trim().length === 0) throw new Error("Feedback body must be nonblank");
+  if (input.anchor !== undefined) {
+    const anchorErrors = validateAnchor(input.anchor);
+    if (anchorErrors.length) throw new Error(anchorErrors.join("\n"));
+  }
+  return withPlanLock(planDir, async (current, authority, assertOwned, canonicalPlanDir, recordPublication) => {
+    const snapshot = await readAuthorizedSnapshot(current.path, authority, current.directory);
+    const id = input.id ?? `f-${randomUUID()}`;
+    if (id.trim().length === 0) throw new Error("Feedback id must be nonblank");
+    const existing = snapshot.feedback.find((item) => item.id === id);
+    if (existing) {
+      if (isDeepStrictEqual(existing.anchor, input.anchor) && existing.body === input.body) return existing;
+      throw new ReviewOperationError("conflict", `Feedback id '${id}' is already bound to a different payload`);
+    }
+    const item: FeedbackItem = {
+      id,
+      anchor: input.anchor,
+      body: input.body,
+      status: "open",
+      createdAt: new Date().toISOString(),
+    };
+    const errors = validateFeedbackItem(item);
+    if (errors.length) throw new Error(errors.join("\n"));
+    const feedback = [...snapshot.feedback, item];
+    await publishSnapshot(canonicalPlanDir, { ...snapshot, feedback }, assertOwned, recordPublication);
+    return item;
+  }, { mutating: true });
+}
+
 function assertApprovalReady(plan: LoadedPlanFolder, snapshot: ReviewSnapshot): void {
   const readinessBlocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const errors = [
@@ -1733,6 +1851,8 @@ export async function approvePlan(planDir: string, reviewer = "local-reviewer") 
     assertCanonicalApprovedSnapshot(authority, {
       state,
       comments: snapshot.comments,
+      transcript: snapshot.transcript,
+      feedback: snapshot.feedback,
       handoffJson,
       handoffMarkdown,
     });
@@ -1750,6 +1870,8 @@ export async function approvePlan(planDir: string, reviewer = "local-reviewer") 
       published = await publishSnapshot(canonicalPlanDir, {
         state,
         comments: snapshot.comments,
+        transcript: snapshot.transcript,
+        feedback: snapshot.feedback,
         handoffJson,
         handoffMarkdown,
       }, assertOwned, recordPublication, verifyIdentity, true);

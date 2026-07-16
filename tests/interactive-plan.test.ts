@@ -28,10 +28,15 @@ import { servePlan } from "../plugins/Muse/skills/muse/tools/interactive-plan/se
 import { MDX_COMPONENT_META, MDX_COMPONENT_NAMES, RAW_BODY_MDX_COMPONENTS } from "../plugins/Muse/skills/muse/tools/interactive-plan/shared.ts";
 import {
   addComment,
+  addFeedback,
+  appendChatMessage,
   approvePlan,
   readComments,
+  readFeedback,
   readPublishedArtifact,
+  readReviewSnapshot,
   readReviewState,
+  readTranscript,
   resolveComment,
   updateReviewState,
 } from "../plugins/Muse/skills/muse/tools/interactive-plan/state-store.ts";
@@ -4904,6 +4909,132 @@ describe("interactive plan review state and handoff", () => {
       } finally {
         server.stop(true);
       }
+    });
+  });
+
+  test("persists a chat message and feedback item across a new generation (AF-3)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const message = await appendChatMessage(planDir, { role: "user", body: "Please clarify the runtime choice." });
+      const feedback = await addFeedback(planDir, {
+        body: "Tighten this paragraph.",
+        anchor: { blockId: "summary", quote: "plan", startOffset: 0 },
+      });
+      const generationAfterFeedback = (await readReviewSnapshot(planDir)).generation;
+
+      await updateReviewState(planDir, { answers: { runtime: "Bun" } });
+
+      const snapshot = await readReviewSnapshot(planDir);
+      expect(snapshot.generation).not.toBe(generationAfterFeedback);
+      expect(snapshot.transcript).toEqual([message]);
+      expect(snapshot.feedback).toEqual([feedback]);
+      expect(await readTranscript(planDir)).toEqual([message]);
+      expect(await readFeedback(planDir)).toEqual([feedback]);
+      expect(feedback.status).toBe("open");
+    });
+  });
+
+  test("adding a chat message or feedback item does not change the approval digest (AF-3)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const handoff = await approvePlan(planDir, "tester");
+      const digestBefore = (await readReviewState(planDir)).approvalDigest;
+
+      await appendChatMessage(planDir, { role: "agent", body: "Working on the runtime question now." });
+      await addFeedback(planDir, { body: "Consider adding a fallback plan." });
+
+      const stateAfter = await readReviewState(planDir);
+      expect(stateAfter.status).toBe("approved");
+      expect(stateAfter.approvalDigest).toBe(digestBefore);
+      expect(stateAfter.approvalDigest).toBe(handoff.approvalDigest);
+    });
+  });
+
+  test("still invalidates approval when plan-source bytes change despite persisted chat and feedback (AF-3)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await appendChatMessage(planDir, { role: "user", body: "Ongoing chat before the edit." });
+      await addFeedback(planDir, { body: "Feedback logged before the edit." });
+      const original = await approvePlan(planDir, "tester");
+      const path = join(planDir, "plan.mdx");
+      const source = await readFile(path, "utf8");
+      await writeFile(path, source.replace("Use local MDX", "Use a changed rendering policy"));
+
+      const revised = await readReviewState(planDir);
+      expect(revised.status).toBe("needs_revision");
+      expect(original.status).toBe("approved");
+      expect(await readTranscript(planDir)).toHaveLength(1);
+      expect(await readFeedback(planDir)).toHaveLength(1);
+    });
+  });
+
+  test("never persists chat transcript or feedback into plan.mdx (AF-3)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await appendChatMessage(planDir, { role: "user", body: "Unique-transcript-marker-42." });
+      await addFeedback(planDir, { body: "Unique-feedback-marker-99." });
+
+      const planSource = await readFile(join(planDir, "plan.mdx"), "utf8");
+      expect(planSource).not.toContain("Unique-transcript-marker-42");
+      expect(planSource).not.toContain("Unique-feedback-marker-99");
+
+      const bundle = await currentBundlePath(planDir);
+      expect(JSON.parse(await readFile(join(bundle, "transcript.json"), "utf8"))).toEqual(
+        expect.arrayContaining([expect.objectContaining({ body: "Unique-transcript-marker-42." })]),
+      );
+      expect(JSON.parse(await readFile(join(bundle, "feedback.json"), "utf8"))).toEqual(
+        expect.arrayContaining([expect.objectContaining({ body: "Unique-feedback-marker-99." })]),
+      );
+    });
+  });
+
+  test("replays chat message and feedback creation without changing the committed snapshot", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const chatInput = { id: "m-stable-request", role: "user" as const, body: "Keep this message exactly once." };
+      const feedbackInput = { id: "f-stable-request", body: "Keep this feedback exactly once." };
+      const firstMessage = await appendChatMessage(planDir, chatInput);
+      const firstFeedback = await addFeedback(planDir, feedbackInput);
+
+      const [sequentialMessage, concurrentMessage] = await Promise.all([
+        appendChatMessage(planDir, chatInput),
+        appendChatMessage(planDir, chatInput),
+      ]);
+      const [sequentialFeedback, concurrentFeedback] = await Promise.all([
+        addFeedback(planDir, feedbackInput),
+        addFeedback(planDir, feedbackInput),
+      ]);
+
+      expect(sequentialMessage).toEqual(firstMessage);
+      expect(concurrentMessage).toEqual(firstMessage);
+      expect(sequentialFeedback).toEqual(firstFeedback);
+      expect(concurrentFeedback).toEqual(firstFeedback);
+      expect(await readTranscript(planDir)).toEqual([firstMessage]);
+      expect(await readFeedback(planDir)).toEqual([firstFeedback]);
+
+      await expect(appendChatMessage(planDir, { ...chatInput, body: "Different payload." })).rejects.toMatchObject({
+        failure: "conflict",
+      });
+      await expect(addFeedback(planDir, { ...feedbackInput, body: "Different payload." })).rejects.toMatchObject({
+        failure: "conflict",
+      });
+    });
+  });
+
+  test("validates chat message and feedback payloads at the exported state-store boundary", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      for (const input of [
+        { role: "user", body: "" },
+        { role: "narrator", body: "Body" },
+      ] as unknown as { role: "user" | "agent"; body: string }[]) {
+        await expect(appendChatMessage(planDir, input)).rejects.toThrow(/role|body/i);
+      }
+      expect(await readTranscript(planDir)).toEqual([]);
+
+      for (const input of [
+        { body: "" },
+        { body: "Body", anchor: { blockId: "", quote: "text", startOffset: 0 } },
+        { body: "Body", anchor: { blockId: "summary", quote: "", startOffset: 0 } },
+        { body: "Body", anchor: { blockId: "summary", quote: "text", startOffset: -1 } },
+      ]) {
+        await expect(addFeedback(planDir, input)).rejects.toThrow(/blockId|body|quote|startOffset/i);
+      }
+      expect(await readFeedback(planDir)).toEqual([]);
     });
   });
 });

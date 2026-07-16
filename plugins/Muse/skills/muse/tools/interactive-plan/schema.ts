@@ -36,6 +36,34 @@ export interface CommentThread {
   resolvedAt?: string;
 }
 
+export type ChatRole = "user" | "agent";
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  body: string;
+  at: string;
+}
+
+export type AnchorStatus = (typeof ANCHOR_STATUSES)[number];
+
+export interface Anchor {
+  blockId: string;
+  quote: string;
+  startOffset: number;
+  status?: AnchorStatus;
+}
+
+export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
+
+export interface FeedbackItem {
+  id: string;
+  anchor?: Anchor;
+  body: string;
+  status: FeedbackStatus;
+  createdAt: string;
+}
+
 export interface AgentHandoff {
   status: "approved";
   planSlug: string;
@@ -71,6 +99,10 @@ export const REVIEW_STATUSES = [
 ] as const;
 
 const REVIEW_STATE_KEYS = ["status", "approvedAt", "reviewer", "approvalDigest", "answers", "checklist", "unresolvedCommentIds"] as const;
+
+export const ANCHOR_STATUSES = ["exact", "moved", "orphaned"] as const;
+
+export const FEEDBACK_STATUSES = ["open", "delivered"] as const;
 
 function isValidIsoTimestamp(value: unknown): value is string {
   if (typeof value !== "string" || value.trim() !== value) return false;
@@ -188,6 +220,78 @@ export function validateAgentHandoff(value: unknown): string[] {
         errors.push(`AgentHandoff.answers['${id}'] must be a string or string array`);
       }
     }
+  }
+  return errors;
+}
+
+export function validateAnchor(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return ["Anchor must be an object"];
+  const anchor = value as Record<string, unknown>;
+  const errors: string[] = [];
+  const allowedKeys = ["blockId", "quote", "startOffset", "status"];
+  for (const key of Object.keys(anchor)) {
+    if (!allowedKeys.includes(key)) errors.push(`Anchor contains unknown field '${key}'`);
+  }
+  if (typeof anchor.blockId !== "string" || anchor.blockId.trim().length === 0) {
+    errors.push("Anchor.blockId must be a nonblank string");
+  }
+  if (typeof anchor.quote !== "string" || anchor.quote.length === 0) {
+    errors.push("Anchor.quote must be a nonblank string");
+  }
+  if (typeof anchor.startOffset !== "number" || !Number.isInteger(anchor.startOffset) || anchor.startOffset < 0) {
+    errors.push("Anchor.startOffset must be a nonnegative integer");
+  }
+  if (anchor.status !== undefined && !ANCHOR_STATUSES.includes(anchor.status as AnchorStatus)) {
+    errors.push(`Anchor.status must be one of ${ANCHOR_STATUSES.join(", ")}`);
+  }
+  return errors;
+}
+
+export function validateChatMessage(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return ["ChatMessage must be an object"];
+  const message = value as Record<string, unknown>;
+  const errors: string[] = [];
+  const allowedKeys = ["id", "role", "body", "at"];
+  for (const key of Object.keys(message)) {
+    if (!allowedKeys.includes(key)) errors.push(`ChatMessage contains unknown field '${key}'`);
+  }
+  if (typeof message.id !== "string" || message.id.trim().length === 0) {
+    errors.push("ChatMessage.id must be a nonblank string");
+  }
+  if (message.role !== "user" && message.role !== "agent") {
+    errors.push("ChatMessage.role must be 'user' or 'agent'");
+  }
+  if (typeof message.body !== "string" || message.body.trim().length === 0) {
+    errors.push("ChatMessage.body must be a nonblank string");
+  }
+  if (!isValidIsoTimestamp(message.at)) {
+    errors.push("ChatMessage.at must be a valid nonblank ISO timestamp");
+  }
+  return errors;
+}
+
+export function validateFeedbackItem(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return ["FeedbackItem must be an object"];
+  const item = value as Record<string, unknown>;
+  const errors: string[] = [];
+  const allowedKeys = ["id", "anchor", "body", "status", "createdAt"];
+  for (const key of Object.keys(item)) {
+    if (!allowedKeys.includes(key)) errors.push(`FeedbackItem contains unknown field '${key}'`);
+  }
+  if (typeof item.id !== "string" || item.id.trim().length === 0) {
+    errors.push("FeedbackItem.id must be a nonblank string");
+  }
+  if (item.anchor !== undefined) {
+    errors.push(...validateAnchor(item.anchor).map((error) => `FeedbackItem.anchor: ${error}`));
+  }
+  if (typeof item.body !== "string" || item.body.trim().length === 0) {
+    errors.push("FeedbackItem.body must be a nonblank string");
+  }
+  if (item.status !== "open" && item.status !== "delivered") {
+    errors.push("FeedbackItem.status must be 'open' or 'delivered'");
+  }
+  if (!isValidIsoTimestamp(item.createdAt)) {
+    errors.push("FeedbackItem.createdAt must be a valid nonblank ISO timestamp");
   }
   return errors;
 }
