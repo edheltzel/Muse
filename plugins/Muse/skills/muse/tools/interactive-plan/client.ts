@@ -326,6 +326,156 @@ export const interactivePlanInteractionScript = `
 
   window.__museAnchoring = { blockTextFor, captureSelectionAnchor };
 
+  // Shared /api/events dispatcher (U4). Opens one EventSource for the session's presence,
+  // review-update, and agent-reply events and fans each named SSE event out to whatever
+  // listeners register interest via onSessionEvent, so a later feature (e.g. a presence
+  // indicator) can subscribe without touching this connection setup.
+  const sessionEventHandlers = new Map();
+  const onSessionEvent = (type, handler) => {
+    if (!sessionEventHandlers.has(type)) sessionEventHandlers.set(type, new Set());
+    sessionEventHandlers.get(type).add(handler);
+  };
+  if (typeof EventSource !== "undefined") {
+    try {
+      const sessionEvents = new EventSource("/api/events");
+      const dispatchSessionEvent = (event) => {
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        const handlers = sessionEventHandlers.get(event.type);
+        if (handlers) handlers.forEach((handler) => handler(data));
+      };
+      ["presence", "review-update", "agent-reply"].forEach((type) => sessionEvents.addEventListener(type, dispatchSessionEvent));
+      window.__museSessionEvents = { on: onSessionEvent, source: sessionEvents };
+    } catch {
+      // No valid page origin to open a live connection against (e.g. an isolated test
+      // document); the drawer still works, it just won't receive live agent replies.
+    }
+  }
+
+  // Chat drawer (U4). A collapsible panel over the live transcript: loads chat history on
+  // start, appends outgoing messages optimistically, and renders incoming agent-reply SSE
+  // events live. Not gated on review authority - chat is an ongoing loop, not sealed into
+  // the approval digest.
+  const chatRoot = document.querySelector("[data-chat-drawer]");
+  if (chatRoot) {
+    const chatToggle = chatRoot.querySelector("[data-chat-toggle]");
+    const chatClose = chatRoot.querySelector("[data-chat-close]");
+    const chatPanel = chatRoot.querySelector("[data-chat-panel]");
+    const chatMessages = chatRoot.querySelector("[data-chat-messages]");
+    const chatComposer = chatRoot.querySelector("[data-chat-composer]");
+    const chatInput = chatRoot.querySelector("[data-chat-input]");
+    const chatBadge = chatRoot.querySelector("[data-chat-unread]");
+    const CHAT_OPEN_KEY = "ve-ip-chat-open";
+    const CHAT_SCROLL_KEY = "ve-ip-chat-scroll";
+    let unreadCount = 0;
+
+    const setUnreadCount = (count) => {
+      unreadCount = count;
+      if (!chatBadge) return;
+      chatBadge.hidden = unreadCount === 0;
+      chatBadge.textContent = String(unreadCount);
+    };
+
+    const setChatOpen = (open) => {
+      if (!chatPanel || !chatToggle) return;
+      chatPanel.hidden = !open;
+      chatToggle.setAttribute("aria-expanded", String(open));
+      try {
+        localStorage.setItem(CHAT_OPEN_KEY, String(open));
+      } catch {}
+      if (!open || !chatMessages) return;
+      setUnreadCount(0);
+      const savedScroll = (() => {
+        try {
+          return localStorage.getItem(CHAT_SCROLL_KEY);
+        } catch {
+          return null;
+        }
+      })();
+      chatMessages.scrollTop = savedScroll !== null ? Number(savedScroll) : chatMessages.scrollHeight;
+    };
+
+    chatMessages?.addEventListener("scroll", () => {
+      try {
+        localStorage.setItem(CHAT_SCROLL_KEY, String(chatMessages.scrollTop));
+      } catch {}
+    });
+    chatToggle?.addEventListener("click", () => setChatOpen(Boolean(chatPanel?.hidden)));
+    chatClose?.addEventListener("click", () => setChatOpen(false));
+
+    const formatChatTime = (value) => {
+      const date = new Date(value);
+      return Number.isNaN(date.valueOf()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    };
+
+    const renderChatEmptyState = () => {
+      if (!chatMessages || chatMessages.children.length > 0) return;
+      const empty = document.createElement("p");
+      empty.className = "ve-ip-chat-empty";
+      empty.dataset.chatEmpty = "";
+      empty.textContent = "No messages yet. Say hello.";
+      chatMessages.append(empty);
+    };
+
+    const appendChatMessageEl = (message) => {
+      if (!chatMessages) return;
+      chatMessages.querySelector("[data-chat-empty]")?.remove();
+      const item = document.createElement("div");
+      item.className = "ve-ip-chat-message ve-ip-chat-message--" + message.role;
+      item.dataset.chatMessageId = message.id;
+      const body = document.createElement("p");
+      body.textContent = message.body;
+      const time = document.createElement("time");
+      time.textContent = formatChatTime(message.at);
+      item.append(body, time);
+      chatMessages.append(item);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    };
+
+    const hydrateChat = async () => {
+      try {
+        const { value: transcript } = await getJson("/api/chat");
+        transcript.forEach(appendChatMessageEl);
+      } catch {
+        // Transcript failed to load; the drawer just starts empty and stays usable.
+      } finally {
+        renderChatEmptyState();
+      }
+    };
+
+    chatComposer?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = chatInput?.value.trim();
+      if (!body || !chatInput) return;
+      chatInput.value = "";
+      const optimistic = { id: "local-" + crypto.randomUUID(), role: "user", body, at: new Date().toISOString() };
+      appendChatMessageEl(optimistic);
+      try {
+        await postJson("/api/chat", { body });
+      } catch {
+        chatMessages?.querySelector('[data-chat-message-id="' + optimistic.id + '"]')?.classList.add("ve-ip-chat-message--failed");
+      }
+    });
+
+    onSessionEvent("agent-reply", (event) => {
+      appendChatMessageEl({ id: event.id, role: "agent", body: event.body, at: event.at });
+      if (chatPanel?.hidden) setUnreadCount(unreadCount + 1);
+    });
+
+    setChatOpen((() => {
+      try {
+        return localStorage.getItem(CHAT_OPEN_KEY) === "true";
+      } catch {
+        return false;
+      }
+    })());
+    hydrateChat();
+  }
+
   let committedState;
   let committedComments = [];
   let hydrationPromise;

@@ -349,6 +349,7 @@ describe("interactive plan tabs in managed Chrome for Testing", () => {
           "tabs-tab-0",
           "tabs-tab-1",
           "tabs-title",
+          "ve-ip-chat-panel",
         ]);
       });
     } catch (error) {

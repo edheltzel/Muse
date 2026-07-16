@@ -5,6 +5,7 @@
 // This module owns no on-disk state; it only tracks in-memory HTTP requests
 // parked against `plan-events.ts`'s bundle-mutation notifications.
 
+import type { ChatMessage } from "./schema";
 import { readReviewSnapshot } from "./state-store";
 import { subscribePlanMutations } from "./plan-events";
 
@@ -162,6 +163,11 @@ export function createSessionEventStream(planDir: string, signal: AbortSignal): 
       // path) performs the actual unsubscribe/close; nothing further to do.
     },
   });
+}
+
+/** Broadcasts a just-persisted agent chat message to this session's SSE clients (the `agent-reply` producer). */
+export function publishAgentReply(planDir: string, message: ChatMessage): void {
+  broadcast(sessionFor(planDir), { type: "agent-reply", ...message });
 }
 
 /** Force-settles every parked wait and closes every SSE stream for a plan dir, e.g. on server shutdown. */

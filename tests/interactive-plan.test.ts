@@ -116,13 +116,71 @@ function expectNoForbiddenRuntimeReferences(html: string): void {
 
 type ClientFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+interface FakeServerSentEvent {
+  type: string;
+  data: string;
+}
+
+/** A minimal EventSource stand-in for happy-dom, which has no native EventSource. Tests drive it
+ * with `emit` to simulate the server pushing a named SSE event, matching how the real
+ * `/api/events` stream dispatches `event: <type>` / `data: <json>` frames. */
+class FakeEventSource {
+  readonly url: string;
+  closed = false;
+  private readonly listeners = new Map<string, Set<(event: FakeServerSentEvent) => void>>();
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  addEventListener(type: string, handler: (event: FakeServerSentEvent) => void): void {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type)!.add(handler);
+  }
+
+  removeEventListener(type: string, handler: (event: FakeServerSentEvent) => void): void {
+    this.listeners.get(type)?.delete(handler);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  emit(type: string, data: unknown): void {
+    const handlers = this.listeners.get(type);
+    if (!handlers) return;
+    const event = { type, data: JSON.stringify(data) };
+    for (const handler of [...handlers]) handler(event);
+  }
+}
+
+function trackedFakeEventSourceCtor(): { ctor: new (url: string) => FakeEventSource; instances: FakeEventSource[] } {
+  const instances: FakeEventSource[] = [];
+  class TrackedFakeEventSource extends FakeEventSource {
+    constructor(url: string) {
+      super(url);
+      instances.push(this);
+    }
+  }
+  return { ctor: TrackedFakeEventSource, instances };
+}
+
+interface InstallReviewClientOptions {
+  eventSourceCtor?: unknown;
+  presetLocalStorage?: Record<string, string>;
+}
+
 function installReviewClient(
   html: string,
   baseUrl: string,
   clientFetch: ClientFetch,
   prompt: () => string | null = () => null,
+  options: InstallReviewClientOptions = {},
 ): Window {
   const window = new Window({ url: baseUrl });
+  for (const [key, value] of Object.entries(options.presetLocalStorage ?? {})) {
+    window.localStorage.setItem(key, value);
+  }
   window.document.write(html);
   const install = new Function(
     "window",
@@ -133,6 +191,8 @@ function installReviewClient(
     "HTMLElement",
     "HTMLInputElement",
     "prompt",
+    "localStorage",
+    "EventSource",
     interactivePlanReviewScript,
   ) as (...args: unknown[]) => void;
   install(
@@ -144,6 +204,8 @@ function installReviewClient(
     window.HTMLElement,
     window.HTMLInputElement,
     prompt,
+    window.localStorage,
+    options.eventSourceCtor,
   );
   return window;
 }
@@ -1902,7 +1964,7 @@ describe("interactive plan review state and handoff", () => {
 
         await secondStateRead.promise;
         coherentStateReleased.resolve();
-        await settleClientRequests(tracker, 4);
+        await settleClientRequests(tracker, 5);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         expect(window.document.querySelector("[data-review-comments]")?.textContent).toContain("Concurrent blocking comment. — Blocking");
@@ -1960,7 +2022,7 @@ describe("interactive plan review state and handoff", () => {
 
         await secondStateRead.promise;
         coherentStateReleased.resolve();
-        await settleClientRequests(tracker, 4);
+        await settleClientRequests(tracker, 5);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         const readiness = window.document.querySelector("[data-approval-readiness]");
@@ -2005,7 +2067,7 @@ describe("interactive plan review state and handoff", () => {
         };
         const tracker = trackClientFetch(baseUrl, clientFetch);
         window = installReviewClient(await (await fetch(baseUrl)).text(), baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 2);
+        await settleClientRequests(tracker, 3);
 
         const answer = window.document.querySelector('[data-plan-questions] input[name="runtime"]') as HappyHTMLInputElement;
         const answerFeedback = queryHtml(window.document, '[data-persistence-key="answer:runtime"]')!;
@@ -2014,7 +2076,7 @@ describe("interactive plan review state and handoff", () => {
         expect(answerFeedback.dataset.persistenceState).toBe("pending");
         expect(answerFeedback.querySelector("[data-persistence-message]")?.textContent).toBe("Saving…");
 
-        await settleClientRequests(tracker, 5);
+        await settleClientRequests(tracker, 6);
         expect(answer.value).toBe("Committed runtime");
         expect((await readReviewState(planDir)).answers.runtime).toBe("Committed runtime");
         expect(answerFeedback.querySelector("[data-persistence-message]")?.textContent).toContain("Injected answer write failure");
@@ -2027,7 +2089,7 @@ describe("interactive plan review state and handoff", () => {
         });
         clickReviewControl(window, '[data-persistence-key="answer:runtime"] [data-persistence-retry]');
         expect(answerFeedback.dataset.persistenceState).toBe("pending");
-        await settleClientRequests(tracker, 8);
+        await settleClientRequests(tracker, 9);
         expect((await readReviewState(planDir)).answers.runtime).toBe("Retried runtime");
         expect(answer.value).toBe("Retried runtime");
         expect(window.document.querySelector("[data-review-comments]")?.textContent).toContain("Concurrent blocker added before retry. — Blocking");
@@ -2040,7 +2102,7 @@ describe("interactive plan review state and handoff", () => {
         expect(checklistFeedback.dataset.persistenceState).toBe("pending");
         expect(checklistFeedback.querySelector("[data-persistence-message]")?.textContent).toBe("Saving…");
 
-        await settleClientRequests(tracker, 11);
+        await settleClientRequests(tracker, 12);
         expect(checklist.checked).toBe(false);
         expect((await readReviewState(planDir)).checklist.schema).toBe(false);
         expect(checklistFeedback.querySelector("[data-persistence-message]")?.textContent).toContain("Injected checklist write failure");
@@ -2048,7 +2110,7 @@ describe("interactive plan review state and handoff", () => {
 
         clickReviewControl(window, '[data-persistence-key="checklist:schema"] [data-persistence-retry]');
         expect(checklistFeedback.dataset.persistenceState).toBe("pending");
-        await settleClientRequests(tracker, 14);
+        await settleClientRequests(tracker, 15);
         expect((await readReviewState(planDir)).checklist.schema).toBe(true);
         expect(checklist.checked).toBe(true);
         expect(answerWrites).toBe(2);
@@ -2075,23 +2137,23 @@ describe("interactive plan review state and handoff", () => {
         const tracker = trackClientFetch(baseUrl);
         window = installReviewClient(html, baseUrl, tracker.fetch, () => "Canonical blocker");
         const detail = () => window?.document.querySelector("[data-review-sync-detail]")?.textContent;
-        await settleClientRequests(tracker, 2);
+        await settleClientRequests(tracker, 3);
         expect(detail()).toBe("Draft · 0 unresolved blocking comments");
 
         clickReviewControl(window, '[data-comment-anchor="component-anchor"]');
-        await settleClientRequests(tracker, 5);
+        await settleClientRequests(tracker, 6);
         expect(detail()).toBe("Draft · 1 unresolved blocking comment");
 
         clickReviewControl(window, "[data-resolve-comment]");
-        await settleClientRequests(tracker, 8);
+        await settleClientRequests(tracker, 9);
         expect(detail()).toBe("Draft · 0 unresolved blocking comments");
 
         clickReviewControl(window, "[data-needs-revision]");
-        await settleClientRequests(tracker, 11);
+        await settleClientRequests(tracker, 12);
         expect(detail()).toBe("Needs Revision · 0 unresolved blocking comments");
 
         clickReviewControl(window, "[data-approve-plan]");
-        await settleClientRequests(tracker, 14);
+        await settleClientRequests(tracker, 15);
         expect(detail()).toBe("Approved · 0 unresolved blocking comments");
       } finally {
         window?.close();
@@ -2119,7 +2181,7 @@ describe("interactive plan review state and handoff", () => {
         const baseUrl = `http://localhost:${server.port}/`;
         const tracker = trackClientFetch(baseUrl);
         window = installReviewClient(await (await fetch(baseUrl)).text(), baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 2);
+        await settleClientRequests(tracker, 3);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         const readiness = window.document.querySelector("[data-approval-readiness]");
@@ -5415,6 +5477,203 @@ describe("interactive plan live transport", () => {
         ]);
         expect(outcome.kind).toBe("settled");
       } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("POST /api/chat persists a user message readable via transcript (CR-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+
+        const response = await fetch(`${baseUrl}/api/chat`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ body: "Can you clarify the runtime choice?" }),
+        });
+        expect(response.ok).toBe(true);
+        const created = await response.json() as { id: string; role: string; body: string };
+        expect(created.role).toBe("user");
+        expect(created.body).toBe("Can you clarify the runtime choice?");
+
+        const transcript = await readTranscript(planDir);
+        expect(transcript).toHaveLength(1);
+        expect(transcript[0]).toMatchObject({ role: "user", body: "Can you clarify the runtime choice?" });
+
+        const getResponse = await fetch(`${baseUrl}/api/chat`);
+        expect(getResponse.ok).toBe(true);
+        expect(await getResponse.json()).toEqual(transcript);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("rejects a chat body that isn't exactly { body: nonblank string }", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+
+        for (const payload of [{}, { body: "" }, { body: "hi", extra: true }, { body: 3 }]) {
+          const response = await fetch(`${baseUrl}/api/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          expect(response.status).toBe(400);
+        }
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("POST /api/agent-reply persists an agent message and broadcasts an agent-reply SSE event", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const eventsResponse = await fetch(`${baseUrl}/api/events`);
+        const eventsPromise = collectSseEvents(
+          eventsResponse,
+          (events) => events.some((event) => event.event === "agent-reply"),
+        );
+
+        const response = await fetch(`${baseUrl}/api/agent-reply`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ body: "Using Bun for the runtime." }),
+        });
+        expect(response.ok).toBe(true);
+        const created = await response.json() as { id: string; role: string; body: string };
+        expect(created.role).toBe("agent");
+
+        const transcript = await readTranscript(planDir);
+        expect(transcript).toHaveLength(1);
+        expect(transcript[0]).toMatchObject({ role: "agent", body: "Using Bun for the runtime." });
+
+        const events = await eventsPromise;
+        const agentReplyEvent = events.find((event) => event.event === "agent-reply");
+        expect(agentReplyEvent?.data).toMatchObject({ type: "agent-reply", role: "agent", body: "Using Bun for the runtime.", id: created.id });
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+});
+
+describe("interactive plan chat drawer (client)", () => {
+  test("renders in both themes, loads the existing transcript, sends optimistically, and renders a live agent reply", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await appendChatMessage(planDir, { role: "agent", body: "Ready when you are." });
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+        const eventSource = trackedFakeEventSourceCtor();
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, { eventSourceCtor: eventSource.ctor });
+        // hydrateChat's GET /api/chat plus hydrateReviewState's GET plan-state.json + comments.json.
+        await settleClientRequests(tracker, 3);
+
+        const drawer = window.document.querySelector("[data-chat-drawer]");
+        expect(drawer).not.toBeNull();
+        expect(window.document.querySelector("[data-chat-panel]")?.hasAttribute("hidden")).toBe(true);
+
+        const messagesBefore = [...window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message")];
+        expect(messagesBefore).toHaveLength(1);
+        expect(messagesBefore[0].className).toContain("ve-ip-chat-message--agent");
+        expect(messagesBefore[0].textContent).toContain("Ready when you are.");
+
+        // Renders without error in both themes.
+        expect(window.document.documentElement.getAttribute("data-theme")).toBe("light");
+        window.document.documentElement.dataset.theme = "dark";
+        expect(window.document.querySelector("[data-chat-drawer]")).not.toBeNull();
+
+        const input = window.document.querySelector("[data-chat-input]") as HappyHTMLElement & { value: string };
+        input.value = "What's next?";
+        const composer = window.document.querySelector("[data-chat-composer]");
+        composer!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        const optimistic = [...window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message--user")];
+        expect(optimistic).toHaveLength(1);
+        expect(optimistic[0].textContent).toContain("What's next?");
+        expect(input.value).toBe("");
+
+        await settleClientRequests(tracker, 4);
+        const transcript = await readTranscript(planDir);
+        expect(transcript.map((message) => message.body)).toEqual(["Ready when you are.", "What's next?"]);
+
+        expect(eventSource.instances).toHaveLength(1);
+        expect(eventSource.instances[0]!.url).toBe("/api/events");
+        eventSource.instances[0]!.emit("agent-reply", {
+          type: "agent-reply",
+          id: "m-live-reply",
+          role: "agent",
+          body: "Incoming live reply.",
+          at: new Date().toISOString(),
+        });
+
+        const liveReply = [...window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message--agent")]
+          .find((message) => message.textContent?.includes("Incoming live reply."));
+        expect(liveReply).not.toBeUndefined();
+        expect(window.document.querySelector("[data-chat-unread]")?.hasAttribute("hidden")).toBe(false);
+        expect(window.document.querySelector("[data-chat-unread]")?.textContent).toBe("1");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("open/collapsed state persists across reload via localStorage", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 3);
+
+        expect(window.document.querySelector("[data-chat-panel]")?.hasAttribute("hidden")).toBe(true);
+        const toggle = window.document.querySelector("[data-chat-toggle]");
+        toggle!.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(window.document.querySelector("[data-chat-panel]")?.hasAttribute("hidden")).toBe(false);
+        expect(window.localStorage.getItem("ve-ip-chat-open")).toBe("true");
+
+        const messages = window.document.querySelector("[data-chat-messages]") as HappyHTMLElement & { scrollTop: number };
+        messages.scrollTop = 42;
+        messages.dispatchEvent(new window.Event("scroll", { bubbles: false }));
+        expect(window.localStorage.getItem("ve-ip-chat-scroll")).toBe("42");
+
+        const secondTracker = trackClientFetch(baseUrl);
+        const reloaded = installReviewClient(html, baseUrl, secondTracker.fetch, () => null, {
+          presetLocalStorage: {
+            "ve-ip-chat-open": window.localStorage.getItem("ve-ip-chat-open")!,
+            "ve-ip-chat-scroll": window.localStorage.getItem("ve-ip-chat-scroll")!,
+          },
+        });
+        try {
+          await settleClientRequests(secondTracker, 3);
+          expect(reloaded.document.querySelector("[data-chat-panel]")?.hasAttribute("hidden")).toBe(false);
+        } finally {
+          reloaded.close();
+        }
+      } finally {
+        window?.close();
         server.stop(true);
       }
     });

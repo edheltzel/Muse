@@ -25,6 +25,7 @@ const defaultShell = `<!DOCTYPE html>
     {{REVIEW_SYNC}}
     {{CONTENT}}
   </main>
+  {{CHAT_DRAWER}}
 <script src="{{MERMAID_URL}}" integrity="sha384-{{MERMAID_SRI}}" crossorigin="anonymous"></script>
 <script type="module">{{CLIENT}}</script>
 </body>
@@ -653,6 +654,138 @@ tr:last-child td { border-bottom: 0; }
 .ve-ip-third-party-notices article > p { margin: .35rem 0; }
 .ve-ip-third-party-notices pre { max-height: 24rem; border-radius: 14px; background: var(--surface-recessed); }
 .ve-ip-block[hidden] { display: none; }
+.ve-ip-chat {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .5rem;
+}
+.ve-ip-chat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: .82rem;
+}
+.ve-ip-chat-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 .3rem;
+  border-radius: 999px;
+  background: var(--accent-teal);
+  color: var(--surface);
+  font-size: .7rem;
+}
+.ve-ip-chat-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 2rem));
+  height: min(28rem, calc(100vh - 6rem));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in oklch, var(--surface) 96%, transparent);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+}
+.ve-ip-chat-panel[hidden] { display: none; }
+.ve-ip-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .7rem .9rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.ve-ip-chat-close {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 0;
+}
+.ve-ip-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: .8rem .9rem;
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.ve-ip-chat-message {
+  max-width: 88%;
+  padding: .5rem .7rem;
+  border-radius: 12px;
+  font-size: .88rem;
+  line-height: 1.4;
+}
+.ve-ip-chat-message p { margin: 0; white-space: pre-wrap; }
+.ve-ip-chat-message time {
+  display: block;
+  margin-top: .3rem;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: .68rem;
+}
+.ve-ip-chat-message--user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.ve-ip-chat-message--agent {
+  align-self: flex-start;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.ve-ip-chat-message--failed { border: 1px solid var(--danger); }
+.ve-ip-chat-empty {
+  margin: auto 0;
+  color: var(--text-dim);
+  font-size: .85rem;
+  text-align: center;
+}
+.ve-ip-chat-composer {
+  display: flex;
+  gap: .5rem;
+  padding: .7rem .9rem;
+  border-top: 1px solid var(--border);
+}
+.ve-ip-chat-composer textarea {
+  flex: 1;
+  resize: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: .5rem .65rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  font-family: var(--font-body);
+}
+.ve-ip-chat-composer button {
+  border: 0;
+  border-radius: 999px;
+  padding: .5rem .9rem;
+  background: var(--text);
+  color: var(--surface);
+  cursor: pointer;
+  align-self: flex-end;
+}
 @media (max-width: 860px) {
   .ve-ip-nav {
     position: sticky;
@@ -706,6 +839,26 @@ function componentExplorerFor(plan: LoadedPlanFolder): string {
   return `<section class="ve-ip-explorer" data-component-explorer data-component-example-count="${exampleCount}" data-component-count="${uniqueCount}" data-component-canonical-count="${MDX_COMPONENT_NAMES.length}" aria-labelledby="component-explorer-title"><div class="ve-ip-explorer-intro"><div><p class="ve-ip-label">Component reference</p><h2 id="component-explorer-title">Catalog</h2><p>Browse ${countLabel}. Search by component name or purpose, filter by family, inspect the rendered result, then copy the exact MDX source.</p></div><label class="ve-ip-search"><span>Search components</span><input type="search" data-component-search placeholder="Try “diagram”, “risk”, or “review”" autocomplete="off" /></label></div><div class="ve-ip-filter-row" role="group" aria-label="Component families">${filters}</div><p class="ve-ip-results" data-component-results aria-live="polite">${countLabel}</p></section>`;
 }
 
+function chatDrawerMarkup(): string {
+  return `<section class="ve-ip-chat" data-chat-drawer>
+    <button type="button" class="ve-ip-chat-toggle" data-chat-toggle aria-expanded="false" aria-controls="ve-ip-chat-panel">
+      <span data-chat-toggle-label>Chat</span>
+      <span class="ve-ip-chat-badge" data-chat-unread hidden>0</span>
+    </button>
+    <div class="ve-ip-chat-panel" id="ve-ip-chat-panel" data-chat-panel hidden>
+      <header class="ve-ip-chat-header">
+        <strong>Chat with agent</strong>
+        <button type="button" class="ve-ip-chat-close" data-chat-close aria-label="Collapse chat">&times;</button>
+      </header>
+      <div class="ve-ip-chat-messages" data-chat-messages role="log" aria-live="polite"></div>
+      <form class="ve-ip-chat-composer" data-chat-composer>
+        <textarea data-chat-input placeholder="Message the agent&hellip;" rows="2"></textarea>
+        <button type="submit" data-chat-send>Send</button>
+      </form>
+    </div>
+  </section>`;
+}
+
 function navFor(plan: LoadedPlanFolder): string {
   return plan.plan.blocks.map((block) => {
     const label = plan.manifest.kind === "styleguide" ? block.type : block.props.title ?? block.type;
@@ -741,6 +894,7 @@ export async function renderPlanHtml(plan: LoadedPlanFolder, staticMode = false,
     .replaceAll("{{REVIEW_AUTHORITY}}", staticMode ? "static" : "loading")
     .replaceAll("{{EXPLORER}}", componentExplorerFor(plan))
     .replaceAll("{{REVIEW_SYNC}}", reviewSync)
+    .replaceAll("{{CHAT_DRAWER}}", staticMode ? "" : chatDrawerMarkup())
     .replaceAll("{{NAV}}", navFor(plan))
     .replaceAll("{{CONTENT}}", content)
     .replaceAll("{{FONTS}}", fonts)

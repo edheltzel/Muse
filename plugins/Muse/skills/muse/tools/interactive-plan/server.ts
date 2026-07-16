@@ -1,9 +1,9 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { isFontAsset } from "./assets";
-import { createSessionEventStream, parkForNextGeneration, releaseSession } from "./live-sessions";
+import { createSessionEventStream, parkForNextGeneration, publishAgentReply, releaseSession } from "./live-sessions";
 import { renderPlanFolder } from "./render";
-import { addComment, approvePlan, readPublishedArtifact, readReviewSnapshot, resolveComment, ReviewOperationError, updateReviewState } from "./state-store";
+import { addComment, appendChatMessage, approvePlan, readPublishedArtifact, readReviewSnapshot, readTranscript, resolveComment, ReviewOperationError, updateReviewState } from "./state-store";
 import { validateReviewStatePatch } from "./schema";
 
 async function json(request: Request): Promise<unknown> {
@@ -77,6 +77,14 @@ function validateCommentBody(body: Record<string, unknown>, idempotencyKey: stri
   };
 }
 
+function validateChatBody(body: Record<string, unknown>): string {
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== "body" || typeof body.body !== "string" || body.body.trim().length === 0) {
+    throw new Response("Chat body must be exactly { body: nonblank string }", { status: 400 });
+  }
+  return body.body;
+}
+
 export async function servePlan(planDir: string, port = 7374, signal?: AbortSignal) {
   planDir = await realpath(planDir);
   await renderPlanFolder(planDir);
@@ -120,6 +128,9 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
           const { generation } = await parkForNextGeneration(planDir, since, request.signal);
           return Response.json({ generation }, { headers: { "x-muse-review-generation": generation } });
         }
+        if (url.pathname === "/api/chat" && request.method === "GET") {
+          return Response.json(await readTranscript(planDir));
+        }
         if (url.pathname === "/api/events" && request.method === "GET") {
           return new Response(createSessionEventStream(planDir, request.signal), {
             headers: {
@@ -153,6 +164,16 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
             anchor: body.anchor,
             body: body.body,
           }));
+        }
+        if (url.pathname === "/api/chat" && request.method === "POST") {
+          const body = validateChatBody(jsonObject(await json(request)));
+          return Response.json(await appendChatMessage(planDir, { role: "user", body }));
+        }
+        if (url.pathname === "/api/agent-reply" && request.method === "POST") {
+          const body = validateChatBody(jsonObject(await json(request)));
+          const message = await appendChatMessage(planDir, { role: "agent", body });
+          publishAgentReply(planDir, message);
+          return Response.json(message);
         }
         if (url.pathname === "/api/approve" && request.method === "POST") {
           const body = jsonObject(await json(request));
