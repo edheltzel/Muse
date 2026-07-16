@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { generateAgentHandoff, formatAgentHandoffMarkdown, parseAgentHandoffMarkdown } from "./handoff";
 import { type LoadedPlanFolder, loadPlanFolderFromSources } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
+import { notifyPlanMutated } from "./plan-events";
 import {
   createDefaultReviewState,
   type CommentThread,
@@ -775,6 +776,7 @@ async function publishSnapshot(
   await assertOwned();
   await rename(pointer, join(store, CURRENT_LINK));
   recordPublication?.(published);
+  notifyPlanMutated(planDir);
   let canonicalStore = false;
   let resolvedCurrent = false;
   try {

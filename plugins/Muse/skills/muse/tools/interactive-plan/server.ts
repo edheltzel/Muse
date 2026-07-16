@@ -1,6 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { isFontAsset } from "./assets";
+import { createSessionEventStream, parkForNextGeneration, releaseSession } from "./live-sessions";
 import { renderPlanFolder } from "./render";
 import { addComment, approvePlan, readPublishedArtifact, readReviewSnapshot, resolveComment, ReviewOperationError, updateReviewState } from "./state-store";
 import { validateReviewStatePatch } from "./schema";
@@ -113,6 +114,21 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
         if (url.pathname === "/agent-handoff.md") {
           return new Response(await readPublishedArtifact(planDir, "agent-handoff.md"), { headers: { "content-type": "text/markdown; charset=utf-8" } });
         }
+        if (url.pathname === "/api/wait" && request.method === "GET") {
+          const since = url.searchParams.get("since");
+          if (!since || since.trim().length === 0) throw new Response("since query parameter is required", { status: 400 });
+          const { generation } = await parkForNextGeneration(planDir, since, request.signal);
+          return Response.json({ generation }, { headers: { "x-muse-review-generation": generation } });
+        }
+        if (url.pathname === "/api/events" && request.method === "GET") {
+          return new Response(createSessionEventStream(planDir, request.signal), {
+            headers: {
+              "content-type": "text/event-stream",
+              "cache-control": "no-cache",
+              "connection": "keep-alive",
+            },
+          });
+        }
         if (url.pathname.startsWith("/api/") && request.method === "POST") {
           requireMutationRequest(request, url, server.port ?? port);
         }
@@ -162,6 +178,11 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
       }
     },
   });
+  const stop = server.stop.bind(server);
+  server.stop = ((closeActiveConnections?: boolean) => {
+    releaseSession(planDir);
+    return stop(closeActiveConnections);
+  }) as typeof server.stop;
   const stopOnAbort = () => server.stop(true);
   signal?.addEventListener("abort", stopOnAbort, { once: true });
   if (signal?.aborted) {

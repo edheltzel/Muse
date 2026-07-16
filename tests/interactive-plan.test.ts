@@ -4908,6 +4908,215 @@ describe("interactive plan review state and handoff", () => {
   });
 });
 
+interface CapturedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+async function collectSseEvents(
+  response: Response,
+  shouldStop: (events: CapturedSseEvent[]) => boolean,
+  timeoutMs = 4000,
+): Promise<CapturedSseEvent[]> {
+  if (!response.body) throw new Error("SSE response did not include a readable body");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events: CapturedSseEvent[] = [];
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (!shouldStop(events)) {
+      if (Date.now() > deadline) throw new Error(`Timed out collecting SSE events; got ${JSON.stringify(events)}`);
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let separatorIndex: number;
+      while ((separatorIndex = buffer.indexOf("\n\n")) !== -1) {
+        const rawEvent = buffer.slice(0, separatorIndex);
+        buffer = buffer.slice(separatorIndex + 2);
+        const eventLine = rawEvent.split("\n").find((line) => line.startsWith("event: "));
+        const dataLine = rawEvent.split("\n").find((line) => line.startsWith("data: "));
+        if (eventLine && dataLine) {
+          events.push({ event: eventLine.slice("event: ".length), data: JSON.parse(dataLine.slice("data: ".length)) });
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return events;
+}
+
+describe("interactive plan live transport", () => {
+  async function currentGeneration(server: { port: number | undefined }): Promise<string> {
+    if (server.port === undefined) throw new Error("Test server did not bind a port");
+    const response = await fetch(`http://localhost:${server.port}/plan-state.json`);
+    const generation = response.headers.get("x-muse-review-generation");
+    if (!generation) throw new Error("Missing x-muse-review-generation header");
+    return generation;
+  }
+
+  test("resolves a parked wait once a mutation publishes a new generation (CR-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const since = await currentGeneration(server);
+
+        const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        await addComment(planDir, { id: "c-wait-1", blockId: "summary", body: "Wake the waiter." });
+
+        const response = await waitPromise;
+        expect(response.ok).toBe(true);
+        const body = await response.json() as { generation: string };
+        expect(body.generation).not.toBe(since);
+        expect(response.headers.get("x-muse-review-generation")).toBe(body.generation);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("wakes two concurrent parked waiters from a single mutation", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const since = await currentGeneration(server);
+
+        const waitA = fetch(`${baseUrl}/api/wait?since=${since}`);
+        const waitB = fetch(`${baseUrl}/api/wait?since=${since}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        await addComment(planDir, { id: "c-wait-2", blockId: "summary", body: "Wake both waiters." });
+
+        const [responseA, responseB] = await Promise.all([waitA, waitB]);
+        expect(responseA.ok).toBe(true);
+        expect(responseB.ok).toBe(true);
+        const [bodyA, bodyB] = await Promise.all([
+          responseA.json() as Promise<{ generation: string }>,
+          responseB.json() as Promise<{ generation: string }>,
+        ]);
+        expect(bodyA.generation).not.toBe(since);
+        expect(bodyA.generation).toBe(bodyB.generation);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("returns 503 for the 65th concurrently parked wait request", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const since = await currentGeneration(server);
+
+        const waiters = Array.from({ length: 64 }, () => fetch(`${baseUrl}/api/wait?since=${since}`));
+        // 64 concurrent requests each briefly contend for the review store's file lock (10ms poll
+        // interval) before they can park, so give that serialization real headroom.
+        await new Promise((resolve) => setTimeout(resolve, 800));
+
+        const overflow = await fetch(`${baseUrl}/api/wait?since=${since}`);
+        expect(overflow.status).toBe(503);
+
+        await addComment(planDir, { id: "c-wait-cap", blockId: "summary", body: "Release the cap." });
+        const responses = await Promise.all(waiters);
+        expect(responses.every((response) => response.ok)).toBe(true);
+      } finally {
+        server.stop(true);
+      }
+    });
+  }, 15000);
+
+  test("returns immediately from /api/wait when since is already stale", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const staleGeneration = await currentGeneration(server);
+
+        await addComment(planDir, { id: "c-wait-stale", blockId: "summary", body: "Advance the generation first." });
+
+        const response = await fetch(`${baseUrl}/api/wait?since=${staleGeneration}`);
+        expect(response.ok).toBe(true);
+        const body = await response.json() as { generation: string };
+        expect(body.generation).not.toBe(staleGeneration);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("streams presence transitions over SSE as a wait parks and is delivered", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const eventsResponse = await fetch(`${baseUrl}/api/events`);
+        expect(eventsResponse.headers.get("content-type")).toContain("text/event-stream");
+
+        const since = await currentGeneration(server);
+        // 4 presence events: waiting (initial) -> listening (parked) -> working (delivered) -> listening (reparked).
+        const eventsPromise = collectSseEvents(
+          eventsResponse,
+          (events) => events.filter((event) => event.event === "presence").length >= 4,
+        );
+
+        const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await addComment(planDir, { id: "c-wait-sse", blockId: "summary", body: "Trigger presence transitions." });
+        const waitResponse = await waitPromise;
+        const { generation: nextGeneration } = await waitResponse.json() as { generation: string };
+
+        // Repark against the now-current generation so presence is observed returning to "listening".
+        // Fire-and-forget: its own response doesn't matter here, and the server may already have
+        // stopped (in this test's `finally`) by the time this connection would otherwise settle.
+        void fetch(`${baseUrl}/api/wait?since=${nextGeneration}`).catch(() => undefined);
+
+        const events = await eventsPromise;
+        const presenceStates = events
+          .filter((event) => event.event === "presence")
+          .map((event) => (event.data as { presence: string }).presence);
+        expect(presenceStates).toEqual(["waiting", "listening", "working", "listening"]);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("releases a parked wait request when the server stops instead of hanging", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const since = await currentGeneration(server);
+
+        const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        server.stop(true);
+
+        const outcome = await Promise.race([
+          waitPromise.then((response) => ({ kind: "settled" as const, response })).catch(() => ({ kind: "settled" as const, response: undefined })),
+          new Promise<{ kind: "timeout" }>((resolve) => setTimeout(() => resolve({ kind: "timeout" }), 3000)),
+        ]);
+        expect(outcome.kind).toBe("settled");
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+});
+
 describe("interactive command documentation contracts", () => {
   test("/generate-visual-plan documents MDX, local bridge review, and dependency boundaries", async () => {
     const doc = await readFile(join(repoRoot, "plugins", "Muse", "commands", "generate-visual-plan.md"), "utf8");
