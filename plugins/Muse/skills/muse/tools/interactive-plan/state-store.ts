@@ -3,6 +3,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readdir, readlink, realpath, rename, rm, symlink, writeFile, type FileHandle } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { resolveAnchors } from "./anchoring";
 import { generateAgentHandoff, formatAgentHandoffMarkdown, parseAgentHandoffMarkdown } from "./handoff";
 import { type LoadedPlanFolder, loadPlanFolderFromSources } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
@@ -1850,6 +1851,15 @@ export async function addFeedback(
   }, { mutating: true });
 }
 
+/** Looks up a block's current text by id across the plan and (if present) canvas sources, for
+ * re-resolving an anchor's drift status against what the plan actually says right now. A block id
+ * that no longer exists (e.g. the block was deleted) resolves to "", which anchoring.ts's
+ * resolveAnchor correctly classifies as orphaned. */
+function blockTextFor(plan: LoadedPlanFolder, blockId: string): string {
+  const blocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
+  return blocks.find((block) => block.id === blockId)?.body ?? "";
+}
+
 function assertApprovalReady(plan: LoadedPlanFolder, snapshot: ReviewSnapshot): void {
   const readinessBlocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const errors = [
@@ -1873,7 +1883,11 @@ export async function approvePlan(planDir: string, reviewer = "local-reviewer", 
     // Seal the session: batch every outstanding open feedback comment into the handoff and mark
     // it delivered in the same atomic publish, so it is never re-sent on a later approval.
     const outstandingFeedback = snapshot.feedback.filter((item) => item.status === "open");
-    const sealedFeedback: HandoffFeedbackItem[] = outstandingFeedback.map((item) => ({
+    // Re-resolve each anchor against the block's current text so the handoff carries an honest
+    // drift signal (exact/moved/orphaned) instead of silently forwarding a stale quote. Anchored
+    // items are never dropped, even when orphaned - only their anchor's status is downgraded.
+    const resolvedOutstandingFeedback = resolveAnchors(outstandingFeedback, (blockId) => blockTextFor(plan, blockId));
+    const sealedFeedback: HandoffFeedbackItem[] = resolvedOutstandingFeedback.map((item) => ({
       id: item.id,
       body: item.body,
       ...(item.anchor !== undefined ? { anchor: item.anchor } : {}),

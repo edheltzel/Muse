@@ -35,6 +35,7 @@ import {
   type TextCandidate,
 } from "../plugins/Muse/skills/muse/tools/interactive-plan/layout-audit.ts";
 import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, generateAgentHandoff, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/muse/tools/interactive-plan/handoff.ts";
+import { setIdleDemotionMsForTesting } from "../plugins/Muse/skills/muse/tools/interactive-plan/live-sessions.ts";
 import { loadPlanFolder } from "../plugins/Muse/skills/muse/tools/interactive-plan/mdx-loader.ts";
 import { acquirePlanLock, tryUnixFlockForTesting } from "../plugins/Muse/skills/muse/tools/interactive-plan/plan-lock.ts";
 import type { AgentHandoff, FeedbackItem, ReviewState } from "../plugins/Muse/skills/muse/tools/interactive-plan/schema.ts";
@@ -3135,8 +3136,11 @@ describe("interactive plan review state and handoff", () => {
 
       expect(handoff.overallComment).toBe("Ship it, nice work!");
       expect(handoff.feedback).toHaveLength(2);
+      // The sealed anchor is re-resolved against the block's current text (still "MDX" at the
+      // same spot), so it carries a corrected startOffset and an "exact" drift status rather than
+      // a verbatim copy of the anchor as originally captured.
       expect(handoff.feedback).toEqual(expect.arrayContaining([
-        { id: outstandingA.id, body: outstandingA.body, anchor: outstandingA.anchor, quote: outstandingA.anchor?.quote },
+        { id: outstandingA.id, body: outstandingA.body, anchor: { ...outstandingA.anchor, startOffset: 14, status: "exact" }, quote: outstandingA.anchor?.quote },
         { id: outstandingB.id, body: outstandingB.body },
       ]));
 
@@ -3150,6 +3154,45 @@ describe("interactive plan review state and handoff", () => {
       expect(markdown).toContain(encodeMarkdownText("Ship it, nice work!"));
       expect(markdown).toContain("Tighten this wording.");
       expect(parseAgentHandoffMarkdown(markdown)).toEqual(handoff);
+    });
+  });
+
+  test("resolves anchor drift into sealedFeedback when the block text changed before approval, without dropping either item", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      // Recorded at "Muse interactive pipeline"'s real position (35) in the original summary
+      // body, so the edit below - which shifts it well past the block - reads as "moved" rather
+      // than "exact".
+      const moved = await addFeedback(planDir, {
+        anchor: { blockId: "summary", quote: "Muse interactive pipeline", startOffset: 35 },
+        body: "Tighten this claim.",
+      });
+      const orphaned = await addFeedback(planDir, {
+        anchor: { blockId: "summary", quote: "local-first", startOffset: 2 },
+        body: "This point may no longer apply.",
+      });
+
+      const path = join(planDir, "plan.mdx");
+      const source = await readFile(path, "utf8");
+      // Rewrite the summary block's body: "local-first" is gone entirely (orphaning that anchor)
+      // and "Muse interactive pipeline" resurfaces far from its recorded offset (moving the other).
+      await writeFile(
+        path,
+        source.replace(
+          "A local-first MDX plan proving the Muse interactive pipeline.",
+          "A thoroughly-reworked MDX plan with new framing up front, before finally proving the Muse interactive pipeline.",
+        ),
+      );
+
+      const handoff = await approvePlan(planDir, "tester");
+
+      expect(handoff.feedback).toHaveLength(2);
+      const movedEntry = handoff.feedback.find((item) => item.id === moved.id);
+      const orphanedEntry = handoff.feedback.find((item) => item.id === orphaned.id);
+      expect(movedEntry?.anchor?.status).toBe("moved");
+      expect(orphanedEntry?.anchor?.status).toBe("orphaned");
+      // Neither anchored item was dropped from the handoff despite the drift.
+      expect(movedEntry?.body).toBe("Tighten this claim.");
+      expect(orphanedEntry?.body).toBe("This point may no longer apply.");
     });
   });
 
@@ -5655,6 +5698,110 @@ describe("interactive plan live transport", () => {
         expect(presenceStates).toEqual(["waiting", "listening", "working", "listening"]);
       } finally {
         server.stop(true);
+      }
+    });
+  });
+
+  test("presence returns to waiting (not stuck at listening) when a parked wait is aborted", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+        const eventsResponse = await fetch(`${baseUrl}/api/events`);
+        const since = await currentGeneration(server);
+        // 3 presence events: waiting (initial) -> listening (parked) -> waiting (aborted).
+        const eventsPromise = collectSseEvents(
+          eventsResponse,
+          (events) => events.filter((event) => event.event === "presence").length >= 3,
+        );
+
+        const controller = new AbortController();
+        const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`, { signal: controller.signal }).catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        controller.abort();
+        await waitPromise;
+
+        const events = await eventsPromise;
+        const presenceStates = events
+          .filter((event) => event.event === "presence")
+          .map((event) => (event.data as { presence: string }).presence);
+        expect(presenceStates).toEqual(["waiting", "listening", "waiting"]);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("presence demotes from working back to waiting when the agent never re-parks, then returns to listening on a fresh park", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      setIdleDemotionMsForTesting(30);
+      try {
+        const server = await servePlan(planDir, 0);
+        try {
+          if (server.port === undefined) throw new Error("Test server did not bind a port");
+          const baseUrl = `http://localhost:${server.port}`;
+          const eventsResponse = await fetch(`${baseUrl}/api/events`);
+          const since = await currentGeneration(server);
+          // waiting (initial) -> listening (parked) -> working (delivered) -> waiting (idle-demoted,
+          // no re-park) -> listening (a later park proves the demotion wasn't a one-way dead end).
+          const eventsPromise = collectSseEvents(
+            eventsResponse,
+            (events) => events.filter((event) => event.event === "presence").length >= 5,
+          );
+
+          const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          await addComment(planDir, { id: "c-idle-demote", blockId: "summary", body: "Deliver then go idle." });
+          const waitResponse = await waitPromise;
+          const { generation: nextGeneration } = await waitResponse.json() as { generation: string };
+
+          // Deliberately do NOT re-park immediately; wait past the (shortened) idle-demotion
+          // window before parking again, so the demotion-then-recovery sequence is observed.
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          void fetch(`${baseUrl}/api/wait?since=${nextGeneration}`).catch(() => undefined);
+
+          const events = await eventsPromise;
+          const presenceStates = events
+            .filter((event) => event.event === "presence")
+            .map((event) => (event.data as { presence: string }).presence);
+          expect(presenceStates).toEqual(["waiting", "listening", "working", "waiting", "listening"]);
+        } finally {
+          server.stop(true);
+        }
+      } finally {
+        setIdleDemotionMsForTesting();
+      }
+    });
+  });
+
+  test("the idle-demotion timer is cleared on releaseSession and does not leak past server shutdown", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      setIdleDemotionMsForTesting(20);
+      try {
+        const server = await servePlan(planDir, 0);
+        let stopped = false;
+        try {
+          if (server.port === undefined) throw new Error("Test server did not bind a port");
+          const baseUrl = `http://localhost:${server.port}`;
+          const since = await currentGeneration(server);
+
+          const waitPromise = fetch(`${baseUrl}/api/wait?since=${since}`);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          await addComment(planDir, { id: "c-idle-leak", blockId: "summary", body: "Arm the idle-demotion timer." });
+          await waitPromise; // delivered -> "working"; the idle-demotion timer is now armed.
+
+          const clearTimeoutSpy = spyOn(globalThis, "clearTimeout");
+          server.stop(true);
+          stopped = true;
+          // releaseSession must have cleared the armed idle-demotion timer as one of its releasers'
+          // terminal-path cleanups, not merely left it to fire later against a deleted session.
+          expect(clearTimeoutSpy).toHaveBeenCalled();
+        } finally {
+          if (!stopped) server.stop(true);
+        }
+      } finally {
+        setIdleDemotionMsForTesting();
       }
     });
   });

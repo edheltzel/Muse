@@ -11,6 +11,20 @@ import { subscribePlanMutations } from "./plan-events";
 
 const MAX_PARKED_WAITERS = 64;
 
+// How long a session may sit in "working" without a new waiter parking before it demotes back to
+// "waiting" - the agent is presumed gone (aborted, crashed, or simply slow) rather than still
+// processing. Configurable only for tests, via setIdleDemotionMsForTesting; production code never
+// calls the setter.
+const DEFAULT_IDLE_DEMOTION_MS = 120_000;
+let idleDemotionMs = DEFAULT_IDLE_DEMOTION_MS;
+
+/** Test-only seam: shortens (or restores) the idle-demotion window so tests can observe the
+ * "working" -> "waiting" demotion without waiting on the real production duration. Pass no
+ * argument to restore the default. */
+export function setIdleDemotionMsForTesting(ms?: number): void {
+  idleDemotionMs = ms ?? DEFAULT_IDLE_DEMOTION_MS;
+}
+
 export type Presence = "listening" | "working" | "waiting";
 
 export type SessionEvent =
@@ -25,6 +39,10 @@ interface LiveSession {
   // Callbacks that force-settle a parked /api/wait or close an /api/events
   // stream. Invoked on server shutdown so nothing is left hanging.
   releasers: Set<() => void>;
+  // Armed whenever presence enters "working" with no parked waiters; demotes presence back to
+  // "waiting" if nothing re-parks before it fires. Cleared on every terminal path (a new park, a
+  // settle back to "waiting", or releaseSession) so no timer ever outlives its session.
+  idleDemotionTimer?: ReturnType<typeof setTimeout>;
 }
 
 const sessions = new Map<string, LiveSession>();
@@ -48,6 +66,22 @@ function setPresence(session: LiveSession, presence: Presence): void {
   broadcast(session, { type: "presence", presence });
 }
 
+function clearIdleDemotionTimer(session: LiveSession): void {
+  if (session.idleDemotionTimer === undefined) return;
+  clearTimeout(session.idleDemotionTimer);
+  session.idleDemotionTimer = undefined;
+}
+
+/** Arms the idle-demotion timer: if no new waiter parks before it fires, the agent is treated as
+ * gone and presence demotes back to "waiting". */
+function armIdleDemotion(session: LiveSession): void {
+  clearIdleDemotionTimer(session);
+  session.idleDemotionTimer = setTimeout(() => {
+    session.idleDemotionTimer = undefined;
+    setPresence(session, "waiting");
+  }, idleDemotionMs);
+}
+
 /**
  * Parks until the review store's generation advances past `since`, or
  * resolves immediately if it already has. Throws a 503 Response, matching
@@ -68,6 +102,9 @@ export async function parkForNextGeneration(
   }
 
   session.parkedCount += 1;
+  // A new waiter parking always clears any pending idle-demotion, whether presence was already
+  // "waiting" or the agent re-parked in time to save a "working" session from demotion.
+  clearIdleDemotionTimer(session);
   setPresence(session, "listening");
 
   return new Promise((resolve, reject) => {
@@ -79,7 +116,20 @@ export async function parkForNextGeneration(
       signal.removeEventListener("abort", onAbort);
       session.releasers.delete(release);
       session.parkedCount -= 1;
-      if (delivered && session.parkedCount === 0) setPresence(session, "working");
+      if (session.parkedCount === 0) {
+        if (delivered) {
+          // Feedback delivered: the agent is expected to process it and re-park quickly. Start
+          // the idle-demotion window in case it doesn't (dies, hangs, or is simply slow).
+          setPresence(session, "working");
+          armIdleDemotion(session);
+        } else {
+          // Aborted or errored (delivered=false): the agent disconnected without ever seeing new
+          // feedback, so there is nothing for it to be "working" on. Return to "waiting" rather
+          // than leaving presence stuck at "listening"/"working" forever.
+          clearIdleDemotionTimer(session);
+          setPresence(session, "waiting");
+        }
+      }
       if (error !== undefined) reject(error as Error);
       else resolve(result);
     };
@@ -174,6 +224,7 @@ export function publishAgentReply(planDir: string, message: ChatMessage): void {
 export function releaseSession(planDir: string): void {
   const session = sessions.get(planDir);
   if (!session) return;
+  clearIdleDemotionTimer(session);
   for (const release of [...session.releasers]) release();
   sessions.delete(planDir);
 }
