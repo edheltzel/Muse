@@ -5678,6 +5678,71 @@ describe("interactive plan chat drawer (client)", () => {
       }
     });
   });
+
+  test("presence indicator gates the send control across waiting/listening/working transitions (CR-2)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+        const eventSource = trackedFakeEventSourceCtor();
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, { eventSourceCtor: eventSource.ctor });
+        await settleClientRequests(tracker, 3);
+
+        const presence = window.document.querySelector("[data-chat-presence]") as HappyHTMLElement;
+        const presenceLabel = window.document.querySelector("[data-chat-presence-label]");
+        const hint = window.document.querySelector("[data-chat-hint]") as HappyHTMLElement;
+        const send = window.document.querySelector("[data-chat-send]") as HappyHTMLElement & { disabled: boolean };
+        const input = window.document.querySelector("[data-chat-input]") as HappyHTMLElement & { disabled: boolean; value: string };
+        const composer = window.document.querySelector("[data-chat-composer]");
+        expect(eventSource.instances).toHaveLength(1);
+
+        // Defensive default before any SSE frame arrives: unknown/no agent, not "working".
+        expect(presence.getAttribute("data-presence-state")).toBe("waiting");
+        expect(presenceLabel?.textContent).toBe("No agent connected");
+        expect(hint.hasAttribute("hidden")).toBe(false);
+        expect(send.disabled).toBe(false);
+        expect(input.disabled).toBe(false);
+
+        eventSource.instances[0]!.emit("presence", { type: "presence", presence: "listening" });
+        expect(presence.getAttribute("data-presence-state")).toBe("listening");
+        expect(presenceLabel?.textContent).toBe("Agent listening");
+        expect(hint.hasAttribute("hidden")).toBe(true);
+        expect(send.disabled).toBe(false);
+        expect(input.disabled).toBe(false);
+
+        eventSource.instances[0]!.emit("presence", { type: "presence", presence: "working" });
+        expect(presence.getAttribute("data-presence-state")).toBe("working");
+        expect(presenceLabel?.textContent).toBe("Agent working");
+        expect(hint.hasAttribute("hidden")).toBe(true);
+        expect(send.disabled).toBe(true);
+        expect(input.disabled).toBe(true);
+
+        // A submit attempt while working is a no-op even if triggered (e.g. programmatically);
+        // no optimistic message should appear.
+        input.value = "Queued while the agent works";
+        composer!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+        expect(window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message--user")).toHaveLength(0);
+
+        eventSource.instances[0]!.emit("presence", { type: "presence", presence: "listening" });
+        expect(presence.getAttribute("data-presence-state")).toBe("listening");
+        expect(presenceLabel?.textContent).toBe("Agent listening");
+        expect(send.disabled).toBe(false);
+        expect(input.disabled).toBe(false);
+
+        input.value = "Now that the agent is listening";
+        composer!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+        expect(window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message--user")).toHaveLength(1);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
 });
 
 describe("interactive command documentation contracts", () => {

@@ -368,10 +368,32 @@ export const interactivePlanInteractionScript = `
     const chatMessages = chatRoot.querySelector("[data-chat-messages]");
     const chatComposer = chatRoot.querySelector("[data-chat-composer]");
     const chatInput = chatRoot.querySelector("[data-chat-input]");
+    const chatSend = chatRoot.querySelector("[data-chat-send]");
     const chatBadge = chatRoot.querySelector("[data-chat-unread]");
+    const chatPresence = chatRoot.querySelector("[data-chat-presence]");
+    const chatPresenceLabel = chatRoot.querySelector("[data-chat-presence-label]");
+    const chatHint = chatRoot.querySelector("[data-chat-hint]");
     const CHAT_OPEN_KEY = "ve-ip-chat-open";
     const CHAT_SCROLL_KEY = "ve-ip-chat-scroll";
     let unreadCount = 0;
+
+    // Presence indicator + send-gating (U5). Defaults to "waiting" (no agent connected) until
+    // the first /api/events "presence" frame arrives, matching live-sessions.ts's initial state.
+    // "working" disables the composer so a reply can't be sent mid-turn; "listening"/"waiting"
+    // re-enable it. The no-agent hint is presence-driven, not send-state-driven, since sending
+    // while waiting is still allowed (it just queues until an agent connects).
+    const PRESENCE_LABELS = { listening: "Agent listening", working: "Agent working", waiting: "No agent connected" };
+    const applyPresence = (presence) => {
+      const known = presence in PRESENCE_LABELS ? presence : "waiting";
+      if (chatPresence) chatPresence.dataset.presenceState = known;
+      if (chatPresenceLabel) chatPresenceLabel.textContent = PRESENCE_LABELS[known];
+      const working = known === "working";
+      if (chatSend) chatSend.disabled = working;
+      if (chatInput) chatInput.disabled = working;
+      if (chatHint) chatHint.hidden = known !== "waiting";
+    };
+    applyPresence("waiting");
+    onSessionEvent("presence", (event) => applyPresence(event.presence));
 
     const setUnreadCount = (count) => {
       unreadCount = count;
@@ -449,6 +471,7 @@ export const interactivePlanInteractionScript = `
 
     chatComposer?.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (chatSend?.disabled) return;
       const body = chatInput?.value.trim();
       if (!body || !chatInput) return;
       chatInput.value = "";

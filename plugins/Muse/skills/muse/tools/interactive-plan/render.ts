@@ -720,6 +720,30 @@ tr:last-child td { border-bottom: 0; }
   line-height: 1;
   padding: 0;
 }
+.ve-ip-chat-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: .72rem;
+}
+.ve-ip-chat-presence-dot {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 999px;
+  background: var(--text-dim);
+}
+.ve-ip-chat-presence[data-presence-state="listening"] { color: var(--accent-teal); }
+.ve-ip-chat-presence[data-presence-state="listening"] .ve-ip-chat-presence-dot { background: var(--ok); }
+.ve-ip-chat-presence[data-presence-state="working"] { color: var(--warn); }
+.ve-ip-chat-presence[data-presence-state="working"] .ve-ip-chat-presence-dot { background: var(--warn); }
+.ve-ip-chat-hint {
+  margin: 0;
+  padding: .45rem .9rem 0;
+  color: var(--text-dim);
+  font-size: .76rem;
+}
 .ve-ip-chat-messages {
   flex: 1;
   overflow-y: auto;
@@ -786,6 +810,11 @@ tr:last-child td { border-bottom: 0; }
   cursor: pointer;
   align-self: flex-end;
 }
+.ve-ip-chat-composer button:disabled,
+.ve-ip-chat-composer textarea:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
 @media (max-width: 860px) {
   .ve-ip-nav {
     position: sticky;
@@ -848,9 +877,14 @@ function chatDrawerMarkup(): string {
     <div class="ve-ip-chat-panel" id="ve-ip-chat-panel" data-chat-panel hidden>
       <header class="ve-ip-chat-header">
         <strong>Chat with agent</strong>
+        <span class="ve-ip-chat-presence" data-chat-presence data-presence-state="waiting">
+          <span class="ve-ip-chat-presence-dot" aria-hidden="true"></span>
+          <span data-chat-presence-label>No agent connected</span>
+        </span>
         <button type="button" class="ve-ip-chat-close" data-chat-close aria-label="Collapse chat">&times;</button>
       </header>
       <div class="ve-ip-chat-messages" data-chat-messages role="log" aria-live="polite"></div>
+      <p class="ve-ip-chat-hint" data-chat-hint hidden>No agent connected. Messages will be waiting when one joins.</p>
       <form class="ve-ip-chat-composer" data-chat-composer>
         <textarea data-chat-input placeholder="Message the agent&hellip;" rows="2"></textarea>
         <button type="submit" data-chat-send>Send</button>
