@@ -6224,6 +6224,267 @@ describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", ()
   });
 });
 
+describe("Mermaid sketch-over (client) (U12)", () => {
+  test("entering sketch on a diagram in annotate mode and submitting posts a whiteboard-sketch feedback item identifying the diagram and intent (WB-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        // hydrateChat (1) + hydrateFeedback (1) + hydrateReviewState (2).
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(window.document.body.dataset.annotateMode).toBe("annotate");
+
+        const sketchToggle = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        expect(sketchToggle).not.toBeNull();
+        expect(sketchToggle.hasAttribute("hidden")).toBe(false);
+        sketchToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(sketchToggle.getAttribute("aria-pressed")).toBe("true");
+        expect(queryHtml(window.document, '[data-diagram-id="flow"] .ve-ip-sketch-overlay')).not.toBeNull();
+
+        const composer = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-composer]')!;
+        expect(composer).not.toBeNull();
+        const textarea = composer.querySelector("[data-sketch-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Make the auth box branch to the cache.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]!.anchor).toBeUndefined();
+        expect(feedback[0]!.body).toContain("Whiteboard sketch on diagram #0");
+        expect(feedback[0]!.body).toContain("(block flow)");
+        expect(feedback[0]!.body).toContain("Make the auth box branch to the cache.");
+        expect(feedback[0]!.body).toMatch(/sketch snapshot/i);
+
+        // The overlay/composer tear down once the sketch is delivered.
+        expect(queryHtml(window.document, '[data-diagram-id="flow"] .ve-ip-sketch-overlay')).toBeNull();
+        expect(queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-composer]')).toBeNull();
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("explore mode: the draw layer is inactive and pointer events on the diagram pass through untouched", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        expect(window.document.body.dataset.annotateMode).toBe("explore");
+        const sketchToggle = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        expect(sketchToggle).not.toBeNull();
+        expect(sketchToggle.hasAttribute("hidden")).toBe(true);
+
+        const viewport = queryHtml(window.document, '[data-diagram-id="flow"] .mermaid-viewport')!;
+        viewport.dispatchEvent(new window.PointerEvent("pointerdown", { pointerId: 1, clientX: 5, clientY: 5, bubbles: true, cancelable: true }));
+        viewport.dispatchEvent(new window.PointerEvent("pointermove", { pointerId: 1, clientX: 10, clientY: 10, bubbles: true, cancelable: true }));
+        viewport.dispatchEvent(new window.PointerEvent("pointerup", { pointerId: 1, bubbles: true }));
+        expect(window.document.querySelector('[data-diagram-id="flow"] .ve-ip-sketch-overlay')).toBeNull();
+
+        // A normal control unrelated to sketch mode still works: nothing in explore mode
+        // intercepts it.
+        const checklist = window.document.querySelector('[data-checklist-id="schema"]') as HappyHTMLInputElement;
+        checklist.checked = true;
+        checklist.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await settleClientRequests(tracker, 7);
+        expect((await readReviewState(planDir)).checklist.schema).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("toggling annotate to explore cleanly removes an active sketch overlay and composer", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const sketchToggle = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        sketchToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(window.document.querySelector('[data-diagram-id="flow"] .ve-ip-sketch-overlay')).not.toBeNull();
+        expect(window.document.querySelector('[data-diagram-id="flow"] [data-sketch-composer]')).not.toBeNull();
+
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(window.document.body.dataset.annotateMode).toBe("explore");
+        expect(window.document.querySelector('[data-diagram-id="flow"] .ve-ip-sketch-overlay')).toBeNull();
+        expect(window.document.querySelector('[data-diagram-id="flow"] [data-sketch-composer]')).toBeNull();
+        expect(sketchToggle.hasAttribute("hidden")).toBe(true);
+        expect(sketchToggle.getAttribute("aria-pressed")).toBe("false");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("a zoom/pan transform change on the diagram's canvas exits sketch mode cleanly (alignment safety)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const sketchToggle = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        sketchToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(window.document.querySelector('[data-diagram-id="flow"] .ve-ip-sketch-overlay')).not.toBeNull();
+        expect(sketchToggle.getAttribute("aria-pressed")).toBe("true");
+
+        // Simulate what the base script's zoom/pan/reset does: it is the only code that ever
+        // writes .mermaid-canvas's transform. The sketch feature observes that same attribute
+        // (decoupled from the base script's own closures - see client.ts) so this directly
+        // exercises the alignment-safety mechanism without needing the base script loaded too.
+        const canvas = queryHtml(window.document, '[data-diagram-id="flow"] .mermaid-canvas') as (HappyHTMLElement & { style: { transform: string } });
+        canvas.style.transform = "translate(40px, 0px) scale(1.1)";
+
+        // MutationObserver callbacks fire as a microtask, not synchronously.
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(window.document.querySelector('[data-diagram-id="flow"] .ve-ip-sketch-overlay')).toBeNull();
+        expect(window.document.querySelector('[data-diagram-id="flow"] [data-sketch-composer]')).toBeNull();
+        expect(sketchToggle.getAttribute("aria-pressed")).toBe("false");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("diagram identity resolves correctly with two diagrams: a sketch entered on the second targets index 1", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const planPath = join(planDir, "plan.mdx");
+      const original = await readFile(planPath, "utf8");
+      await writeFile(
+        planPath,
+        `${original}\n<ArchitectureDiagram id="flow2" title="Second flow">\nflowchart TD\n  X --> Y\n</ArchitectureDiagram>\n`,
+      );
+
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const wraps = Array.from(window.document.querySelectorAll(".mermaid-wrap")) as HappyHTMLElement[];
+        expect(wraps).toHaveLength(2);
+        expect(wraps[1]!.getAttribute("data-diagram-id")).toBe("flow2");
+        const secondToggle = wraps[1]!.querySelector("[data-sketch-toggle]") as HappyHTMLElement;
+        secondToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const composer = wraps[1]!.querySelector("[data-sketch-composer]") as HappyHTMLElement;
+        const textarea = composer.querySelector("[data-sketch-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Split this node in two.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]!.body).toContain("diagram #1");
+        expect(feedback[0]!.body).toContain("(block flow2)");
+        expect(feedback[0]!.body).not.toContain("diagram #0");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("sketch setup does not throw when the canvas 2d context is unavailable, and drawing/submitting still no-ops safely", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const activeWindow = window;
+        const sketchToggle = queryHtml(activeWindow.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        // happy-dom has no registered canvas adapter, so getContext("2d") returns null here -
+        // exactly the "canvas 2d unavailable" condition this test is proving is handled safely.
+        expect(() => sketchToggle.dispatchEvent(new activeWindow.MouseEvent("click", { bubbles: true, cancelable: true }))).not.toThrow();
+
+        const overlay = queryHtml(activeWindow.document, '[data-diagram-id="flow"] .ve-ip-sketch-overlay')!;
+        expect(overlay).not.toBeNull();
+        expect(() => {
+          overlay.dispatchEvent(new activeWindow.PointerEvent("pointerdown", { pointerId: 1, clientX: 3, clientY: 4, bubbles: true, cancelable: true }));
+          overlay.dispatchEvent(new activeWindow.PointerEvent("pointermove", { pointerId: 1, clientX: 8, clientY: 9, bubbles: true, cancelable: true }));
+          overlay.dispatchEvent(new activeWindow.PointerEvent("pointerup", { pointerId: 1, bubbles: true }));
+        }).not.toThrow();
+
+        const composer = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-composer]')!;
+        const textarea = composer.querySelector("[data-sketch-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Note only, no drawable canvas here.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]!.body).toContain("Note only, no drawable canvas here.");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
 describe("copy-everything-as-a-prompt (client) (U8)", () => {
   test("copies a readable prompt combining open anchored feedback and the chat transcript (EH-1)", async () => {
     await withFixture("minimal-plan", async (planDir) => {

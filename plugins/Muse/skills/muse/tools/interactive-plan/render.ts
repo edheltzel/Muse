@@ -536,6 +536,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .zoom-controls button { min-width: 2.1rem; padding: .32rem .55rem; }
 .mermaid-viewport {
+  position: relative;
   min-height: 24rem;
   overflow: hidden;
   display: grid;
@@ -562,6 +563,55 @@ tr:last-child td { border-bottom: 0; }
 .mermaid-error {
   color: var(--danger);
   white-space: pre-wrap;
+}
+[data-sketch-toggle][aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.ve-ip-sketch-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.ve-ip-sketch-composer {
+  position: absolute;
+  z-index: 5;
+  left: .6rem;
+  right: .6rem;
+  bottom: .6rem;
+  display: grid;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--surface) 96%, transparent);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(18px);
+}
+.ve-ip-sketch-composer textarea {
+  min-height: 3.5rem;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: .5rem .65rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  font-family: var(--font-body);
+}
+.ve-ip-sketch-composer-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+.ve-ip-sketch-composer-actions button {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: .35rem .75rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  cursor: pointer;
+}
+.ve-ip-sketch-composer-actions button[data-sketch-submit] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
 }
 .ve-ip-question, .ve-ip-check {
   display: grid;

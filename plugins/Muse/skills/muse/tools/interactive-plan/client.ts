@@ -899,6 +899,10 @@ export const interactivePlanInteractionScript = `
     let affordanceEl;
     let composerEl;
     let pendingAnchor = null;
+    // Reassigned once the Mermaid sketch-over feature (U12) finishes initializing below; kept as
+    // a no-op placeholder here so setAnnotateMode(false) below can call it immediately without a
+    // temporal-dead-zone reference error, regardless of definition order.
+    let onSketchAnnotateModeChange = () => {};
 
     const hideAffordance = () => {
       if (affordanceEl) affordanceEl.hidden = true;
@@ -918,6 +922,7 @@ export const interactivePlanInteractionScript = `
         hideComposer();
         window.getSelection()?.removeAllRanges();
       }
+      onSketchAnnotateModeChange();
     };
     setAnnotateMode(false);
 
@@ -1107,6 +1112,186 @@ export const interactivePlanInteractionScript = `
     });
 
     hydrateFeedback();
+
+    // Reduced-fidelity Mermaid sketch-over (U12). In annotate mode, each rendered diagram gets a
+    // "Sketch" toggle in its zoom-controls bar that overlays a transparent <canvas> spanning its
+    // viewport for freehand strokes, plus a small composer for a typed intent. Submitting posts a
+    // whiteboard-sketch feedback item through the same /api/feedback endpoint the text-anchor
+    // flow above uses (body-only, no anchor) - the human never edits the Mermaid source directly,
+    // only the agent does, from this feedback. Alignment: the overlay exactly covers
+    // .mermaid-viewport (the fixed on-screen window the reviewer is actually looking through), so
+    // whatever they draw lines up with what they saw. Rather than continuously re-tracking
+    // zoom/pan (which would also require rescaling already-drawn strokes), sketch mode takes the
+    // simpler, robust option: a MutationObserver on .mermaid-canvas's style attribute - the single
+    // place the base script's zoom/pan/reset ever writes the transform - exits sketch mode the
+    // instant the diagram moves, so the overlay is never left showing misaligned strokes. The
+    // reviewer just re-enters sketch after framing the diagram how they want it. Everything below
+    // is wrapped in a try/catch: a throw here (unexpected diagram markup, missing canvas APIs)
+    // must never abort the persistence/approval wiring that follows this block.
+    try {
+      const sketchState = new WeakMap();
+      const diagramWraps = () => Array.from(document.querySelectorAll(".mermaid-wrap"));
+
+      const exitSketch = (wrap) => {
+        const state = sketchState.get(wrap);
+        if (!state) return;
+        state.observer?.disconnect();
+        state.overlay?.remove();
+        state.composer?.remove();
+        sketchState.delete(wrap);
+        const toggle = wrap.querySelector("[data-sketch-toggle]");
+        if (toggle) toggle.setAttribute("aria-pressed", "false");
+      };
+
+      const enterSketch = (wrap) => {
+        if (!annotateMode || sketchState.has(wrap)) return;
+        const viewport = wrap.querySelector(".mermaid-viewport");
+        const canvasEl = wrap.querySelector(".mermaid-canvas");
+        const toggle = wrap.querySelector("[data-sketch-toggle]");
+        if (!viewport || !canvasEl) return;
+
+        let overlay = null;
+        let ctx = null;
+        try {
+          overlay = document.createElement("canvas");
+          overlay.className = "ve-ip-sketch-overlay";
+          const rect = viewport.getBoundingClientRect();
+          overlay.width = Math.max(1, Math.round(viewport.clientWidth || rect.width || 0));
+          overlay.height = Math.max(1, Math.round(viewport.clientHeight || rect.height || 0));
+          viewport.append(overlay);
+          ctx = typeof overlay.getContext === "function" ? overlay.getContext("2d") : null;
+        } catch {
+          // Canvas APIs unavailable (e.g. a limited test DOM). The overlay stays a no-op sketch
+          // pad - the composer below still lets a note-only submission through.
+        }
+
+        let drawing = false;
+        let last = null;
+        const strokeColor = document.documentElement.dataset.theme === "dark" ? "#f1f3f5" : "#252b33";
+        const pointFor = (event) => {
+          const overlayRect = overlay.getBoundingClientRect();
+          return { x: event.clientX - overlayRect.left, y: event.clientY - overlayRect.top };
+        };
+        const onPointerDown = (event) => {
+          event.stopPropagation();
+          if (!ctx) return;
+          drawing = true;
+          last = pointFor(event);
+          overlay.setPointerCapture?.(event.pointerId);
+        };
+        const onPointerMove = (event) => {
+          event.stopPropagation();
+          if (!drawing || !ctx) return;
+          const point = pointFor(event);
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = 2.5;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(last.x, last.y);
+          ctx.lineTo(point.x, point.y);
+          ctx.stroke();
+          last = point;
+        };
+        const onPointerUp = (event) => {
+          event.stopPropagation();
+          drawing = false;
+          last = null;
+        };
+        if (overlay) {
+          overlay.addEventListener("pointerdown", onPointerDown);
+          overlay.addEventListener("pointermove", onPointerMove);
+          overlay.addEventListener("pointerup", onPointerUp);
+          overlay.addEventListener("pointerleave", onPointerUp);
+        }
+
+        const composer = document.createElement("form");
+        composer.className = "ve-ip-sketch-composer";
+        composer.dataset.sketchComposer = "";
+        composer.innerHTML = '<textarea data-sketch-input placeholder="What should this sketch tell the agent to change?" rows="2"></textarea>'
+          + '<div class="ve-ip-sketch-composer-actions">'
+          + '<button type="button" data-sketch-clear>Clear</button>'
+          + '<button type="button" data-sketch-cancel>Cancel</button>'
+          + '<button type="submit" data-sketch-submit>Send sketch</button>'
+          + "</div>";
+        viewport.append(composer);
+
+        composer.querySelector("[data-sketch-clear]").addEventListener("click", () => {
+          if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
+        });
+        composer.querySelector("[data-sketch-cancel]").addEventListener("click", () => exitSketch(wrap));
+        composer.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const input = composer.querySelector("[data-sketch-input]");
+          const intent = input.value.trim();
+          if (!intent) return;
+          const index = diagramWraps().indexOf(wrap);
+          const blockId = wrap.getAttribute("data-diagram-id") || "";
+          let snapshot = null;
+          try {
+            snapshot = overlay && typeof overlay.toDataURL === "function" ? overlay.toDataURL("image/png") : null;
+          } catch {
+            snapshot = null;
+          }
+          const maxSnapshotChars = 200000;
+          const snapshotNote = !snapshot
+            ? "(No sketch snapshot could be captured; act on the intent alone.)"
+            : snapshot.length > maxSnapshotChars
+              ? "(A sketch was drawn but the snapshot (" + snapshot.length + " chars) was too large to attach; act on the intent alone.)"
+              : "Sketch snapshot (PNG data URL):\\n" + snapshot;
+          const body = "Whiteboard sketch on diagram #" + index + (blockId ? " (block " + blockId + ")" : "") + ". "
+            + "This is a freehand sketch over a rendered Mermaid diagram, not an edit to its source - "
+            + "update the Mermaid diagram source to match the reviewer's intent.\\nIntent: " + intent + "\\n\\n" + snapshotNote;
+          try {
+            await postJson("/api/feedback", { body });
+          } catch {
+            // Best-effort like the text-anchor feedback path above; the reviewer can retry.
+          } finally {
+            exitSketch(wrap);
+          }
+        });
+
+        let observer = null;
+        try {
+          observer = new window.MutationObserver(() => exitSketch(wrap));
+          observer.observe(canvasEl, { attributes: true, attributeFilter: ["style"] });
+        } catch {
+          observer = null;
+        }
+
+        sketchState.set(wrap, { overlay, composer, observer });
+        if (toggle) toggle.setAttribute("aria-pressed", "true");
+      };
+
+      diagramWraps().forEach((wrap) => {
+        const controls = wrap.querySelector(".zoom-controls");
+        if (!controls || controls.querySelector("[data-sketch-toggle]")) return;
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.dataset.sketchToggle = "";
+        toggle.setAttribute("aria-pressed", "false");
+        toggle.setAttribute("aria-label", "Sketch on this diagram");
+        toggle.textContent = "Sketch";
+        toggle.hidden = !annotateMode;
+        controls.append(toggle);
+        toggle.addEventListener("click", () => {
+          if (sketchState.has(wrap)) exitSketch(wrap);
+          else enterSketch(wrap);
+        });
+      });
+
+      onSketchAnnotateModeChange = () => {
+        diagramWraps().forEach((wrap) => {
+          const toggle = wrap.querySelector("[data-sketch-toggle]");
+          if (toggle) toggle.hidden = !annotateMode;
+          if (!annotateMode) exitSketch(wrap);
+        });
+      };
+      onSketchAnnotateModeChange();
+    } catch {
+      // Sketch affordance failed to initialize (e.g. unexpected diagram markup); annotate mode
+      // and the text-anchor feedback flow above still work independently.
+    }
   }
 
   let committedState;
