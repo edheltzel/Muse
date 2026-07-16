@@ -68,6 +68,8 @@ For prose accents, see "Prose Page Elements" in `./references/css-patterns.md`. 
 
 Vary the choice each time. If the last diagram was dark and technical, make the next one light and editorial. The swap test: if you replaced your styling with a generic dark theme and nobody would notice the difference, you haven't designed anything.
 
+**When the page is about a specific project** (a recap, diff review, plan review, or anything depicting that project's own UI or brand), inspect that project's actual design system — its Tailwind config, CSS custom properties, theme file, or brand colors — and reflect them in the content that represents it (a mockup of its dashboard, a brand-accurate callout about its interface). This is distinct from the aesthetic direction above: Muse's own page chrome, typography, and layout still follow Muse's own aesthetic choices and forbidden-palette rules — never restyle the whole page to match the subject project's theme. Match the subject's design only within the content that depicts it.
+
 ### 2. Structure
 
 **Read the reference material** before generating. Don't memorize it — read it each time to absorb the patterns.
