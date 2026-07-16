@@ -499,6 +499,228 @@ export const interactivePlanInteractionScript = `
     hydrateChat();
   }
 
+  // Annotate/explore mode toggle + anchored feedback (U6). Defaults to "explore" so the page
+  // stays fully usable; a selection inside a [data-block-id] block only surfaces the "Comment to
+  // agent" affordance in "annotate" mode. Feedback is an instruction to the agent, never a
+  // document edit - submitting only ever posts to /api/feedback (addFeedback keeps it out of the
+  // approval digest), it never touches plan source.
+  const modeToggle = document.querySelector("[data-mode-toggle]");
+  if (modeToggle) {
+    const modeToggleLabel = document.querySelector("[data-mode-toggle-label]");
+    let annotateMode = false;
+    let affordanceEl;
+    let composerEl;
+    let pendingAnchor = null;
+
+    const hideAffordance = () => {
+      if (affordanceEl) affordanceEl.hidden = true;
+      pendingAnchor = null;
+    };
+    const hideComposer = () => {
+      if (composerEl) composerEl.hidden = true;
+    };
+
+    const setAnnotateMode = (on) => {
+      annotateMode = on;
+      document.body.dataset.annotateMode = on ? "annotate" : "explore";
+      modeToggle.setAttribute("aria-pressed", String(on));
+      if (modeToggleLabel) modeToggleLabel.textContent = on ? "Annotate" : "Explore";
+      if (!on) {
+        hideAffordance();
+        hideComposer();
+        window.getSelection()?.removeAllRanges();
+      }
+    };
+    setAnnotateMode(false);
+
+    modeToggle.addEventListener("click", () => setAnnotateMode(!annotateMode));
+    document.addEventListener("keydown", (event) => {
+      if ((event.key === "i" || event.key === "I") && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        setAnnotateMode(!annotateMode);
+      }
+    });
+
+    const positionNear = (el, rect) => {
+      const top = Math.max(8, rect.top + window.scrollY - el.offsetHeight - 10);
+      const maxLeft = window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8;
+      const left = Math.min(Math.max(8, rect.left + window.scrollX), Math.max(8, maxLeft));
+      el.style.top = top + "px";
+      el.style.left = left + "px";
+    };
+
+    const ensureAffordance = () => {
+      if (affordanceEl) return affordanceEl;
+      affordanceEl = document.createElement("button");
+      affordanceEl.type = "button";
+      affordanceEl.className = "ve-ip-annotate-affordance";
+      affordanceEl.dataset.feedbackAffordance = "";
+      affordanceEl.textContent = "Comment to agent";
+      affordanceEl.hidden = true;
+      document.body.append(affordanceEl);
+      affordanceEl.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (pendingAnchor) openComposer(pendingAnchor);
+      });
+      return affordanceEl;
+    };
+
+    const updateAffordance = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+        hideAffordance();
+        return;
+      }
+      const anchor = window.__museAnchoring.captureSelectionAnchor(selection);
+      if (!anchor) {
+        hideAffordance();
+        return;
+      }
+      pendingAnchor = anchor;
+      const el = ensureAffordance();
+      el.hidden = false;
+      positionNear(el, selection.getRangeAt(0).getBoundingClientRect());
+    };
+
+    document.addEventListener("selectionchange", () => {
+      if (!annotateMode) return;
+      updateAffordance();
+    });
+
+    // Anchor re-resolution mirrors resolveAnchor (anchoring.ts) - kept in lockstep manually since
+    // this client script is inlined standalone with no bundler step to import the shared module.
+    const ANCHOR_OFFSET_TOLERANCE = 40;
+    const resolveFeedbackAnchor = (anchor) => {
+      const quote = anchor.quote;
+      if (typeof quote !== "string" || quote.trim().length === 0) return { ...anchor, status: "orphaned" };
+      const text = blockTextFor(anchor.blockId);
+      const firstIndex = text.indexOf(quote);
+      if (firstIndex === -1) return { ...anchor, status: "orphaned" };
+      let bestIndex = firstIndex;
+      let bestDistance = Math.abs(firstIndex - anchor.startOffset);
+      for (let index = text.indexOf(quote, firstIndex + 1); index !== -1; index = text.indexOf(quote, index + 1)) {
+        const distance = Math.abs(index - anchor.startOffset);
+        if (distance < bestDistance) {
+          bestIndex = index;
+          bestDistance = distance;
+        }
+      }
+      return { ...anchor, startOffset: bestIndex, status: bestDistance <= ANCHOR_OFFSET_TOLERANCE ? "exact" : "moved" };
+    };
+
+    const feedbackListFor = (blockEl) => {
+      let list = Array.from(blockEl.children).find((child) => child.hasAttribute("data-feedback-list"));
+      if (!list) {
+        list = document.createElement("div");
+        list.className = "ve-ip-feedback-list";
+        list.dataset.feedbackList = "";
+        blockEl.append(list);
+      }
+      return list;
+    };
+
+    const renderFeedbackItem = (item) => {
+      const blockId = item.anchor?.blockId;
+      const blockEl = blockId && document.querySelector('[data-block-id="' + CSS.escape(blockId) + '"]');
+      if (!blockEl) return;
+      const list = feedbackListFor(blockEl);
+      let el = list.querySelector('[data-feedback-id="' + CSS.escape(item.id) + '"]');
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "ve-ip-feedback-item";
+        el.dataset.feedbackId = item.id;
+        list.append(el);
+      }
+      const status = item.anchor?.status || "exact";
+      el.dataset.anchorStatus = status;
+      el.replaceChildren();
+      if (item.anchor?.quote) {
+        const quote = document.createElement("blockquote");
+        quote.textContent = "“" + item.anchor.quote + "”";
+        el.append(quote);
+      }
+      const body = document.createElement("p");
+      body.textContent = item.body;
+      el.append(body);
+      if (status === "moved" || status === "orphaned") {
+        const tag = document.createElement("span");
+        tag.className = "ve-ip-feedback-tag";
+        tag.textContent = status === "moved" ? "Moved" : "Unanchored";
+        el.append(tag);
+      }
+    };
+
+    const renderFeedbackList = (feedback) => {
+      feedback.forEach((item) => renderFeedbackItem(item.anchor ? { ...item, anchor: resolveFeedbackAnchor(item.anchor) } : item));
+    };
+
+    const hydrateFeedback = async () => {
+      try {
+        const { value: feedback } = await getJson("/api/feedback");
+        renderFeedbackList(feedback);
+      } catch {
+        // Feedback failed to load; annotate mode still works, and new comments still render
+        // optimistically as they're submitted.
+      }
+    };
+
+    onSessionEvent("review-update", () => { hydrateFeedback(); });
+
+    const ensureComposer = () => {
+      if (composerEl) return composerEl;
+      composerEl = document.createElement("form");
+      composerEl.className = "ve-ip-annotate-composer";
+      composerEl.dataset.feedbackComposer = "";
+      composerEl.hidden = true;
+      composerEl.innerHTML = "<blockquote data-feedback-quote></blockquote>"
+        + '<textarea data-feedback-input placeholder="Tell the agent what to do here…" rows="3"></textarea>'
+        + '<div class="ve-ip-annotate-composer-actions">'
+        + '<button type="button" data-feedback-cancel>Cancel</button>'
+        + '<button type="submit" data-feedback-submit>Comment</button>'
+        + "</div>";
+      document.body.append(composerEl);
+      composerEl.querySelector("[data-feedback-cancel]").addEventListener("click", () => hideComposer());
+      composerEl.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const input = composerEl.querySelector("[data-feedback-input]");
+        const body = input.value.trim();
+        const anchor = pendingAnchor;
+        if (!body || !anchor) return;
+        input.value = "";
+        hideComposer();
+        hideAffordance();
+        window.getSelection()?.removeAllRanges();
+        try {
+          const created = await postJson("/api/feedback", { anchor, body });
+          renderFeedbackItem(created);
+        } catch {
+          // Submission failed; the reviewer can reselect and try again. Feedback is best-effort
+          // and never blocks the rest of the page.
+        }
+      });
+      return composerEl;
+    };
+
+    function openComposer(anchor) {
+      const el = ensureComposer();
+      const quote = el.querySelector("[data-feedback-quote]");
+      if (quote) quote.textContent = "“" + anchor.quote + "”";
+      el.hidden = false;
+      positionNear(el, affordanceEl.getBoundingClientRect());
+      el.querySelector("[data-feedback-input]")?.focus();
+      affordanceEl.hidden = true;
+    }
+
+    document.addEventListener("mousedown", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !composerEl || composerEl.hidden) return;
+      if (!composerEl.contains(target)) hideComposer();
+    });
+
+    hydrateFeedback();
+  }
+
   let committedState;
   let committedComments = [];
   let hydrationPromise;

@@ -18,7 +18,7 @@ const defaultShell = `<!DOCTYPE html>
 </head>
 <body data-review-status="draft" data-review-authority="{{REVIEW_AUTHORITY}}">
   <aside class="ve-ip-nav"><strong>{{KIND}}</strong>{{NAV}}</aside>
-  <div class="ve-ip-chrome" aria-label="Display settings"><span>Theme</span><button type="button" class="ve-ip-theme-toggle" data-theme-toggle aria-pressed="false"><span data-theme-toggle-label>Light</span></button></div>
+  <div class="ve-ip-chrome" aria-label="Display settings"><span>Theme</span><button type="button" class="ve-ip-theme-toggle" data-theme-toggle aria-pressed="false"><span data-theme-toggle-label>Light</span></button>{{MODE_TOGGLE}}</div>
   <main class="ve-ip-main">
     <header class="ve-ip-page-header"><p class="ve-ip-kicker">Muse interactive {{KIND}}</p><h1>{{TITLE}}</h1><p>{{SUBTITLE}}</p></header>
     {{EXPLORER}}
@@ -144,6 +144,105 @@ code, pre, .ve-ip-label, .ve-ip-kicker, .ve-ip-nav, .code-file__header { font-fa
   cursor: pointer;
 }
 .ve-ip-theme-toggle { padding: .35rem .75rem; }
+[data-mode-toggle][aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.ve-ip-annotate-affordance {
+  position: fixed;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: .4rem .8rem;
+  background: var(--text);
+  color: var(--surface);
+  box-shadow: var(--shadow-soft);
+  font-family: var(--font-mono);
+  font-size: .78rem;
+  cursor: pointer;
+}
+.ve-ip-annotate-affordance[hidden] { display: none; }
+.ve-ip-annotate-composer {
+  position: fixed;
+  z-index: 8;
+  display: grid;
+  gap: .5rem;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--surface) 96%, transparent);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(18px);
+}
+.ve-ip-annotate-composer[hidden] { display: none; }
+.ve-ip-annotate-composer blockquote {
+  margin: 0;
+  max-height: 4.5rem;
+  overflow: auto;
+  padding: .5rem .65rem;
+  border-left: 3px solid var(--accent-teal);
+  background: var(--surface-recessed);
+  color: var(--text-dim);
+  font-size: .82rem;
+}
+.ve-ip-annotate-composer textarea {
+  min-height: 4rem;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: .5rem .65rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  font-family: var(--font-body);
+}
+.ve-ip-annotate-composer-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+.ve-ip-annotate-composer-actions button {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: .35rem .75rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  cursor: pointer;
+}
+.ve-ip-annotate-composer-actions button[data-feedback-submit] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
+.ve-ip-feedback-list {
+  display: grid;
+  gap: .5rem;
+  margin: .85rem 1.15rem 1.15rem;
+  padding-top: .75rem;
+  border-top: 1px dashed var(--border);
+}
+.ve-ip-feedback-list:empty { display: none; }
+.ve-ip-feedback-item {
+  display: grid;
+  gap: .3rem;
+  padding: .55rem .7rem;
+  border-left: 3px solid var(--accent-teal);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface-recessed);
+  font-size: .85rem;
+}
+.ve-ip-feedback-item blockquote { margin: 0; color: var(--text-dim); font-style: italic; }
+.ve-ip-feedback-item p { margin: 0; }
+.ve-ip-feedback-tag {
+  justify-self: start;
+  border-radius: 999px;
+  padding: .1rem .5rem;
+  color: var(--text-dim);
+  background: var(--surface-elevated);
+  font-family: var(--font-mono);
+  font-size: .68rem;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+.ve-ip-feedback-item[data-anchor-status="moved"], .ve-ip-feedback-item[data-anchor-status="orphaned"] {
+  border-left-color: var(--text-dim);
+  opacity: .62;
+}
 .ve-ip-review-sync {
   display: flex;
   flex-wrap: wrap;
@@ -868,6 +967,10 @@ function componentExplorerFor(plan: LoadedPlanFolder): string {
   return `<section class="ve-ip-explorer" data-component-explorer data-component-example-count="${exampleCount}" data-component-count="${uniqueCount}" data-component-canonical-count="${MDX_COMPONENT_NAMES.length}" aria-labelledby="component-explorer-title"><div class="ve-ip-explorer-intro"><div><p class="ve-ip-label">Component reference</p><h2 id="component-explorer-title">Catalog</h2><p>Browse ${countLabel}. Search by component name or purpose, filter by family, inspect the rendered result, then copy the exact MDX source.</p></div><label class="ve-ip-search"><span>Search components</span><input type="search" data-component-search placeholder="Try “diagram”, “risk”, or “review”" autocomplete="off" /></label></div><div class="ve-ip-filter-row" role="group" aria-label="Component families">${filters}</div><p class="ve-ip-results" data-component-results aria-live="polite">${countLabel}</p></section>`;
 }
 
+function modeToggleMarkup(): string {
+  return `<span>Mode</span><button type="button" class="ve-ip-theme-toggle" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span data-mode-toggle-label>Explore</span></button>`;
+}
+
 function chatDrawerMarkup(): string {
   return `<section class="ve-ip-chat" data-chat-drawer>
     <button type="button" class="ve-ip-chat-toggle" data-chat-toggle aria-expanded="false" aria-controls="ve-ip-chat-panel">
@@ -928,6 +1031,7 @@ export async function renderPlanHtml(plan: LoadedPlanFolder, staticMode = false,
     .replaceAll("{{REVIEW_AUTHORITY}}", staticMode ? "static" : "loading")
     .replaceAll("{{EXPLORER}}", componentExplorerFor(plan))
     .replaceAll("{{REVIEW_SYNC}}", reviewSync)
+    .replaceAll("{{MODE_TOGGLE}}", staticMode ? "" : modeToggleMarkup())
     .replaceAll("{{CHAT_DRAWER}}", staticMode ? "" : chatDrawerMarkup())
     .replaceAll("{{NAV}}", navFor(plan))
     .replaceAll("{{CONTENT}}", content)

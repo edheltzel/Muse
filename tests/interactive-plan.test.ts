@@ -1958,13 +1958,13 @@ describe("interactive plan review state and handoff", () => {
 
         const tracker = trackClientFetch(baseUrl, clientFetch);
         window = installReviewClient(html, baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 2);
+        await settleClientRequests(tracker, 3);
         expect(window.document.body.dataset.reviewAuthority).toBe("loading");
         expect(window.document.querySelector("[data-approve-plan]")?.hasAttribute("disabled")).toBe(true);
 
         await secondStateRead.promise;
         coherentStateReleased.resolve();
-        await settleClientRequests(tracker, 5);
+        await settleClientRequests(tracker, 6);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         expect(window.document.querySelector("[data-review-comments]")?.textContent).toContain("Concurrent blocking comment. — Blocking");
@@ -2016,13 +2016,13 @@ describe("interactive plan review state and handoff", () => {
 
         const tracker = trackClientFetch(baseUrl, clientFetch);
         window = installReviewClient(html, baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 2);
+        await settleClientRequests(tracker, 3);
         expect(window.document.body.dataset.reviewAuthority).toBe("loading");
         expect(window.document.querySelector("[data-approve-plan]")?.hasAttribute("disabled")).toBe(true);
 
         await secondStateRead.promise;
         coherentStateReleased.resolve();
-        await settleClientRequests(tracker, 5);
+        await settleClientRequests(tracker, 6);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         const readiness = window.document.querySelector("[data-approval-readiness]");
@@ -2067,7 +2067,7 @@ describe("interactive plan review state and handoff", () => {
         };
         const tracker = trackClientFetch(baseUrl, clientFetch);
         window = installReviewClient(await (await fetch(baseUrl)).text(), baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 3);
+        await settleClientRequests(tracker, 4);
 
         const answer = window.document.querySelector('[data-plan-questions] input[name="runtime"]') as HappyHTMLInputElement;
         const answerFeedback = queryHtml(window.document, '[data-persistence-key="answer:runtime"]')!;
@@ -2076,7 +2076,7 @@ describe("interactive plan review state and handoff", () => {
         expect(answerFeedback.dataset.persistenceState).toBe("pending");
         expect(answerFeedback.querySelector("[data-persistence-message]")?.textContent).toBe("Saving…");
 
-        await settleClientRequests(tracker, 6);
+        await settleClientRequests(tracker, 7);
         expect(answer.value).toBe("Committed runtime");
         expect((await readReviewState(planDir)).answers.runtime).toBe("Committed runtime");
         expect(answerFeedback.querySelector("[data-persistence-message]")?.textContent).toContain("Injected answer write failure");
@@ -2089,7 +2089,7 @@ describe("interactive plan review state and handoff", () => {
         });
         clickReviewControl(window, '[data-persistence-key="answer:runtime"] [data-persistence-retry]');
         expect(answerFeedback.dataset.persistenceState).toBe("pending");
-        await settleClientRequests(tracker, 9);
+        await settleClientRequests(tracker, 10);
         expect((await readReviewState(planDir)).answers.runtime).toBe("Retried runtime");
         expect(answer.value).toBe("Retried runtime");
         expect(window.document.querySelector("[data-review-comments]")?.textContent).toContain("Concurrent blocker added before retry. — Blocking");
@@ -2102,7 +2102,7 @@ describe("interactive plan review state and handoff", () => {
         expect(checklistFeedback.dataset.persistenceState).toBe("pending");
         expect(checklistFeedback.querySelector("[data-persistence-message]")?.textContent).toBe("Saving…");
 
-        await settleClientRequests(tracker, 12);
+        await settleClientRequests(tracker, 13);
         expect(checklist.checked).toBe(false);
         expect((await readReviewState(planDir)).checklist.schema).toBe(false);
         expect(checklistFeedback.querySelector("[data-persistence-message]")?.textContent).toContain("Injected checklist write failure");
@@ -2110,7 +2110,7 @@ describe("interactive plan review state and handoff", () => {
 
         clickReviewControl(window, '[data-persistence-key="checklist:schema"] [data-persistence-retry]');
         expect(checklistFeedback.dataset.persistenceState).toBe("pending");
-        await settleClientRequests(tracker, 15);
+        await settleClientRequests(tracker, 16);
         expect((await readReviewState(planDir)).checklist.schema).toBe(true);
         expect(checklist.checked).toBe(true);
         expect(answerWrites).toBe(2);
@@ -2137,23 +2137,23 @@ describe("interactive plan review state and handoff", () => {
         const tracker = trackClientFetch(baseUrl);
         window = installReviewClient(html, baseUrl, tracker.fetch, () => "Canonical blocker");
         const detail = () => window?.document.querySelector("[data-review-sync-detail]")?.textContent;
-        await settleClientRequests(tracker, 3);
+        await settleClientRequests(tracker, 4);
         expect(detail()).toBe("Draft · 0 unresolved blocking comments");
 
         clickReviewControl(window, '[data-comment-anchor="component-anchor"]');
-        await settleClientRequests(tracker, 6);
+        await settleClientRequests(tracker, 7);
         expect(detail()).toBe("Draft · 1 unresolved blocking comment");
 
         clickReviewControl(window, "[data-resolve-comment]");
-        await settleClientRequests(tracker, 9);
+        await settleClientRequests(tracker, 10);
         expect(detail()).toBe("Draft · 0 unresolved blocking comments");
 
         clickReviewControl(window, "[data-needs-revision]");
-        await settleClientRequests(tracker, 12);
+        await settleClientRequests(tracker, 13);
         expect(detail()).toBe("Needs Revision · 0 unresolved blocking comments");
 
         clickReviewControl(window, "[data-approve-plan]");
-        await settleClientRequests(tracker, 15);
+        await settleClientRequests(tracker, 16);
         expect(detail()).toBe("Approved · 0 unresolved blocking comments");
       } finally {
         window?.close();
@@ -2181,7 +2181,7 @@ describe("interactive plan review state and handoff", () => {
         const baseUrl = `http://localhost:${server.port}/`;
         const tracker = trackClientFetch(baseUrl);
         window = installReviewClient(await (await fetch(baseUrl)).text(), baseUrl, tracker.fetch);
-        await settleClientRequests(tracker, 3);
+        await settleClientRequests(tracker, 4);
         expect(window.document.body.dataset.reviewAuthority).toBe("ready");
 
         const readiness = window.document.querySelector("[data-approval-readiness]");
@@ -5568,6 +5568,97 @@ describe("interactive plan live transport", () => {
   });
 });
 
+describe("anchored feedback endpoint (AF-4)", () => {
+  test("POST /api/feedback persists an anchored feedback item, readable via readFeedback and GET /api/feedback (AF-4)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+
+        const response = await fetch(`${baseUrl}/api/feedback`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            body: "Tighten the runtime rationale.",
+            anchor: { blockId: "summary", quote: "Muse interactive pipeline", startOffset: 45 },
+          }),
+        });
+        expect(response.ok).toBe(true);
+        const created = await response.json() as FeedbackItem;
+        expect(created).toMatchObject({
+          body: "Tighten the runtime rationale.",
+          status: "open",
+          anchor: { blockId: "summary", quote: "Muse interactive pipeline", startOffset: 45 },
+        });
+
+        const stored = await readFeedback(planDir);
+        expect(stored).toEqual([created]);
+
+        const getResponse = await fetch(`${baseUrl}/api/feedback`);
+        expect(getResponse.ok).toBe(true);
+        expect(await getResponse.json()).toEqual(stored);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("persists feedback without an anchor as a general note", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+
+        const response = await fetch(`${baseUrl}/api/feedback`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ body: "General note for the agent." }),
+        });
+        expect(response.ok).toBe(true);
+        const created = await response.json() as FeedbackItem;
+        expect(created.anchor).toBeUndefined();
+
+        const stored = await readFeedback(planDir);
+        expect(stored).toEqual([created]);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+
+  test("rejects a feedback body missing a nonblank body or with a malformed anchor", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}`;
+
+        for (const payload of [
+          {},
+          { body: "" },
+          { body: "hi", extra: true },
+          { body: "hi", anchor: { blockId: "", quote: "x", startOffset: 0 } },
+          { body: "hi", anchor: { blockId: "summary", quote: "", startOffset: 0 } },
+          { body: "hi", anchor: { blockId: "summary", quote: "x", startOffset: -1 } },
+        ]) {
+          const response = await fetch(`${baseUrl}/api/feedback`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          expect(response.status).toBe(400);
+        }
+
+        expect(await readFeedback(planDir)).toEqual([]);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
+});
+
 describe("interactive plan chat drawer (client)", () => {
   test("renders in both themes, loads the existing transcript, sends optimistically, and renders a live agent reply", async () => {
     await withFixture("minimal-plan", async (planDir) => {
@@ -5737,6 +5828,193 @@ describe("interactive plan chat drawer (client)", () => {
         input.value = "Now that the agent is listening";
         composer!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
         expect(window.document.querySelectorAll("[data-chat-messages] .ve-ip-chat-message--user")).toHaveLength(1);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
+describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", () => {
+  test("annotate mode surfaces a comment affordance for a text selection; submitting persists the anchored feedback (AF-1, AF-4)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        // hydrateChat (1) + hydrateFeedback (1) + hydrateReviewState (2).
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("false");
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("true");
+        expect(window.document.body.dataset.annotateMode).toBe("annotate");
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const bodyText = paragraph.textContent!;
+        const quote = "Muse interactive pipeline";
+        const start = bodyText.indexOf(quote);
+        selectTextRange(window, paragraph.firstChild!, start, start + quote.length);
+        window.document.dispatchEvent(new window.Event("selectionchange"));
+
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+
+        affordance.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain(quote);
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Tighten this line for the agent.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]).toMatchObject({
+          body: "Tighten this line for the agent.",
+          anchor: { blockId: "summary", quote, startOffset: start },
+        });
+
+        const rendered = queryHtml(window.document, `[data-feedback-id="${feedback[0]!.id}"]`)!;
+        expect(rendered.textContent).toContain("Tighten this line for the agent.");
+        expect(rendered.getAttribute("data-anchor-status")).toBe("exact");
+        expect(composer.hasAttribute("hidden")).toBe(true);
+        expect(affordance.hasAttribute("hidden")).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("explore mode suppresses the affordance for a selection, and a normal click still passes through (AF-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        expect(window.document.body.dataset.annotateMode).toBe("explore");
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const bodyText = paragraph.textContent!;
+        const quote = "Muse interactive pipeline";
+        const start = bodyText.indexOf(quote);
+        selectTextRange(window, paragraph.firstChild!, start, start + quote.length);
+        window.document.dispatchEvent(new window.Event("selectionchange"));
+
+        expect(window.document.querySelector("[data-feedback-affordance]")).toBeNull();
+
+        // A normal control unrelated to annotate mode still works: our new handlers never
+        // intercept it.
+        const checklist = window.document.querySelector('[data-checklist-id="schema"]') as HappyHTMLInputElement;
+        checklist.checked = true;
+        checklist.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await settleClientRequests(tracker, 7);
+        expect((await readReviewState(planDir)).checklist.schema).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("Cmd/Ctrl+I toggles annotate mode even while focus is inside a text field", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("false");
+
+        const chatInput = queryHtml(window.document, "[data-chat-input]")!;
+        chatInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "i", metaKey: true, bubbles: true, cancelable: true }));
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("true");
+
+        chatInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "I", ctrlKey: true, bubbles: true, cancelable: true }));
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("false");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("a drifted (moved/orphaned) feedback item still renders, visually downgraded", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await addFeedback(planDir, {
+        body: "This used to point at the intro sentence.",
+        anchor: { blockId: "summary", quote: "no longer present anywhere", startOffset: 0 },
+      });
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const item = queryHtml(window.document, "[data-feedback-list] .ve-ip-feedback-item")!;
+        expect(item).not.toBeNull();
+        expect(item.getAttribute("data-anchor-status")).toBe("orphaned");
+        expect(item.textContent).toContain("This used to point at the intro sentence.");
+        expect(item.querySelector(".ve-ip-feedback-tag")?.textContent).toBe("Unanchored");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("a feedback item whose quote resurfaced far from its recorded offset renders as moved, visually downgraded", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await addFeedback(planDir, {
+        body: "This quote is still there, just relocated.",
+        anchor: { blockId: "summary", quote: "Muse interactive pipeline", startOffset: 500 },
+      });
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const item = queryHtml(window.document, "[data-feedback-list] .ve-ip-feedback-item")!;
+        expect(item).not.toBeNull();
+        expect(item.getAttribute("data-anchor-status")).toBe("moved");
+        expect(item.textContent).toContain("This quote is still there, just relocated.");
+        expect(item.querySelector(".ve-ip-feedback-tag")?.textContent).toBe("Moved");
       } finally {
         window?.close();
         server.stop(true);

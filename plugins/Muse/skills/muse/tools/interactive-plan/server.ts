@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { isFontAsset } from "./assets";
 import { createSessionEventStream, parkForNextGeneration, publishAgentReply, releaseSession } from "./live-sessions";
 import { renderPlanFolder } from "./render";
-import { addComment, appendChatMessage, approvePlan, readPublishedArtifact, readReviewSnapshot, readTranscript, resolveComment, ReviewOperationError, updateReviewState } from "./state-store";
-import { validateReviewStatePatch } from "./schema";
+import { addComment, addFeedback, appendChatMessage, approvePlan, readFeedback, readPublishedArtifact, readReviewSnapshot, readTranscript, resolveComment, ReviewOperationError, updateReviewState } from "./state-store";
+import { type Anchor, validateAnchor, validateReviewStatePatch } from "./schema";
 
 async function json(request: Request): Promise<unknown> {
   try {
@@ -85,6 +85,33 @@ function validateChatBody(body: Record<string, unknown>): string {
   return body.body;
 }
 
+function validateFeedbackBody(body: Record<string, unknown>, idempotencyKey: string | null): {
+  id?: string;
+  anchor?: Anchor;
+  body: string;
+} {
+  const keys = Object.keys(body);
+  const id = body.id ?? idempotencyKey ?? undefined;
+  if (
+    keys.some((key) => key !== "id" && key !== "anchor" && key !== "body")
+    || (id !== undefined && (typeof id !== "string" || id.trim().length === 0))
+    || (idempotencyKey !== null && (idempotencyKey.trim().length === 0 || id !== idempotencyKey))
+    || typeof body.body !== "string"
+    || body.body.trim().length === 0
+  ) {
+    throw new Response("Feedback body must contain matching optional id/idempotency-key plus nonblank body and optional anchor", { status: 400 });
+  }
+  if (body.anchor !== undefined) {
+    const anchorErrors = validateAnchor(body.anchor);
+    if (anchorErrors.length) throw new Response(anchorErrors.join("\n"), { status: 400 });
+  }
+  return {
+    id: id as string | undefined,
+    anchor: body.anchor as Anchor | undefined,
+    body: body.body,
+  };
+}
+
 export async function servePlan(planDir: string, port = 7374, signal?: AbortSignal) {
   planDir = await realpath(planDir);
   await renderPlanFolder(planDir);
@@ -131,6 +158,9 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
         if (url.pathname === "/api/chat" && request.method === "GET") {
           return Response.json(await readTranscript(planDir));
         }
+        if (url.pathname === "/api/feedback" && request.method === "GET") {
+          return Response.json(await readFeedback(planDir));
+        }
         if (url.pathname === "/api/events" && request.method === "GET") {
           return new Response(createSessionEventStream(planDir, request.signal), {
             headers: {
@@ -168,6 +198,10 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
         if (url.pathname === "/api/chat" && request.method === "POST") {
           const body = validateChatBody(jsonObject(await json(request)));
           return Response.json(await appendChatMessage(planDir, { role: "user", body }));
+        }
+        if (url.pathname === "/api/feedback" && request.method === "POST") {
+          const body = validateFeedbackBody(jsonObject(await json(request)), request.headers.get("idempotency-key"));
+          return Response.json(await addFeedback(planDir, { id: body.id, anchor: body.anchor, body: body.body }));
         }
         if (url.pathname === "/api/agent-reply" && request.method === "POST") {
           const body = validateChatBody(jsonObject(await json(request)));
