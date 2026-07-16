@@ -168,6 +168,7 @@ function trackedFakeEventSourceCtor(): { ctor: new (url: string) => FakeEventSou
 interface InstallReviewClientOptions {
   eventSourceCtor?: unknown;
   presetLocalStorage?: Record<string, string>;
+  navigatorOverride?: unknown;
 }
 
 function installReviewClient(
@@ -193,6 +194,7 @@ function installReviewClient(
     "prompt",
     "localStorage",
     "EventSource",
+    "navigator",
     interactivePlanReviewScript,
   ) as (...args: unknown[]) => void;
   install(
@@ -206,6 +208,7 @@ function installReviewClient(
     prompt,
     window.localStorage,
     options.eventSourceCtor,
+    options.navigatorOverride ?? window.navigator,
   );
   return window;
 }
@@ -6124,6 +6127,153 @@ describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", ()
         expect(item.getAttribute("data-anchor-status")).toBe("moved");
         expect(item.textContent).toContain("This quote is still there, just relocated.");
         expect(item.querySelector(".ve-ip-feedback-tag")?.textContent).toBe("Moved");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
+describe("copy-everything-as-a-prompt (client) (U8)", () => {
+  test("copies a readable prompt combining open anchored feedback and the chat transcript (EH-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await addFeedback(planDir, {
+        body: "Tighten this decision rationale.",
+        anchor: { blockId: "decisions", quote: "Use local MDX", startOffset: 0 },
+      });
+      await appendChatMessage(planDir, { role: "user", body: "Why local MDX over React?" });
+      await appendChatMessage(planDir, { role: "agent", body: "Keeps the pipeline dependency-free." });
+
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        // hydrateChat (1) + hydrateFeedback (1) + hydrateReviewState (2).
+        await settleClientRequests(tracker, 4);
+
+        const copyButton = queryHtml(window.document, "[data-copy-prompt]")!;
+        copyButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        // composeAgentPrompt issues 2 more fetches at click time: GET /api/feedback, GET /api/chat.
+        await settleClientRequests(tracker, 6);
+
+        const copied = await window.navigator.clipboard.readText();
+        expect(copied).toContain("Review feedback for Minimal Interactive Plan: apply the following changes.");
+        expect(copied).toContain("### Decisions");
+        expect(copied).toContain("> Use local MDX");
+        expect(copied).toContain("Tighten this decision rationale.");
+        expect(copied).toContain("**You:** Why local MDX over React?");
+        expect(copied).toContain("**Agent:** Keeps the pipeline dependency-free.");
+        expect(copyButton.textContent).toBe("Copied");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("the control is surfaced near the no-agent hint while presence is waiting, and stays available once an agent connects", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+        const eventSource = trackedFakeEventSourceCtor();
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, { eventSourceCtor: eventSource.ctor });
+        await settleClientRequests(tracker, 4);
+
+        const chromeButton = queryHtml(window.document, "[data-copy-prompt]")!;
+        const hintButton = queryHtml(window.document, "[data-copy-prompt-hint]")!;
+        expect(eventSource.instances).toHaveLength(1);
+
+        // Default presence is "waiting" until the first SSE frame: the emphasized control near
+        // the no-agent hint is surfaced, and the always-available chrome control is too.
+        expect(hintButton.hasAttribute("hidden")).toBe(false);
+        expect(chromeButton.hasAttribute("hidden")).toBe(false);
+
+        eventSource.instances[0]!.emit("presence", { type: "presence", presence: "listening" });
+        expect(hintButton.hasAttribute("hidden")).toBe(true);
+        expect(chromeButton.hasAttribute("hidden")).toBe(false);
+
+        eventSource.instances[0]!.emit("presence", { type: "presence", presence: "waiting" });
+        expect(hintButton.hasAttribute("hidden")).toBe(false);
+        expect(chromeButton.hasAttribute("hidden")).toBe(false);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("produces a minimal, non-crashing prompt when there is no feedback or chat history", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const copyButton = queryHtml(window.document, "[data-copy-prompt]")!;
+        copyButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        await settleClientRequests(tracker, 6);
+
+        const copied = await window.navigator.clipboard.readText();
+        expect(copied).toContain("Review feedback for Minimal Interactive Plan: apply the following changes.");
+        expect(copied).toContain("No open feedback or chat messages yet.");
+        expect(copyButton.textContent).toBe("Copied");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("falls back to a hidden textarea + execCommand when navigator.clipboard is unavailable", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      await addFeedback(planDir, {
+        body: "Use the fallback path here.",
+        anchor: { blockId: "decisions", quote: "Use local MDX", startOffset: 0 },
+      });
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, { navigatorOverride: {} });
+        await settleClientRequests(tracker, 4);
+
+        let executedCommand: string | undefined;
+        let copiedValue: string | undefined;
+        (window.document as unknown as { execCommand: (command: string) => boolean }).execCommand = (command) => {
+          executedCommand = command;
+          copiedValue = (window!.document.querySelector("textarea[readonly]") as (HappyHTMLElement & { value?: string }) | null)?.value;
+          return true;
+        };
+
+        const copyButton = queryHtml(window.document, "[data-copy-prompt]")!;
+        copyButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        await settleClientRequests(tracker, 6);
+
+        expect(executedCommand).toBe("copy");
+        expect(copiedValue).toContain("Use the fallback path here.");
+        expect(copyButton.textContent).toBe("Copied");
       } finally {
         window?.close();
         server.stop(true);

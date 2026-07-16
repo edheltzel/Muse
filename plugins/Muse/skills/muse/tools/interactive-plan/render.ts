@@ -857,6 +857,19 @@ tr:last-child td { border-bottom: 0; }
   color: var(--text-dim);
   font-size: .76rem;
 }
+.ve-ip-copy-prompt-hint {
+  align-self: flex-start;
+  margin: .55rem .9rem 0;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: .4rem .85rem;
+  color: var(--text);
+  background: var(--accent-soft);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: .78rem;
+}
+.ve-ip-copy-prompt-hint[hidden] { display: none; }
 .ve-ip-chat-messages {
   flex: 1;
   overflow-y: auto;
@@ -982,7 +995,7 @@ function componentExplorerFor(plan: LoadedPlanFolder): string {
 }
 
 function modeToggleMarkup(): string {
-  return `<span>Mode</span><button type="button" class="ve-ip-theme-toggle" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span data-mode-toggle-label>Explore</span></button>`;
+  return `<span>Mode</span><button type="button" class="ve-ip-theme-toggle" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span data-mode-toggle-label>Explore</span></button><button type="button" class="ve-ip-theme-toggle" data-copy-prompt title="Copy the review feedback and chat transcript as a prompt for a manual agent">Copy as prompt</button>`;
 }
 
 function chatDrawerMarkup(): string {
@@ -1002,6 +1015,7 @@ function chatDrawerMarkup(): string {
       </header>
       <div class="ve-ip-chat-messages" data-chat-messages role="log" aria-live="polite"></div>
       <p class="ve-ip-chat-hint" data-chat-hint hidden>No agent connected. Messages will be waiting when one joins.</p>
+      <button type="button" class="ve-ip-copy-prompt-hint" data-copy-prompt-hint hidden>Copy feedback as a prompt for a manual agent</button>
       <form class="ve-ip-chat-composer" data-chat-composer>
         <textarea data-chat-input placeholder="Message the agent&hellip;" rows="2"></textarea>
         <button type="submit" data-chat-send>Send</button>

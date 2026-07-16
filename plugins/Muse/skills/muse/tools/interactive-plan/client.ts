@@ -499,6 +499,97 @@ export const interactivePlanInteractionScript = `
     hydrateChat();
   }
 
+  // Copy-everything-as-a-prompt escape hatch (U8). Serializes the accumulated review feedback
+  // (open, undelivered anchored comments) and the chat transcript into one paste-ready prompt a
+  // human can hand an agent manually - the fallback for when presence is "waiting" (U5) and no
+  // agent is connected. Reads fresh via GET at click time, never at load, so it never perturbs
+  // startup fetch counts.
+  const planTitleFor = () => document.title.trim() || "this plan";
+
+  const blockLabelFor = (blockId) => {
+    const heading = document.querySelector('[data-block-id="' + CSS.escape(blockId) + '"] h2');
+    return heading?.textContent?.trim() || blockId;
+  };
+
+  const composeAgentPrompt = async () => {
+    const [feedback, transcript] = await Promise.all([
+      getJson("/api/feedback").then((result) => result.value).catch(() => []),
+      getJson("/api/chat").then((result) => result.value).catch(() => []),
+    ]);
+    const openFeedback = feedback.filter((item) => item.status === "open");
+    const lines = ["Review feedback for " + planTitleFor() + ": apply the following changes."];
+    if (openFeedback.length > 0) {
+      lines.push("", "## Feedback");
+      openFeedback.forEach((item) => {
+        lines.push("");
+        if (item.anchor?.quote) {
+          lines.push("### " + blockLabelFor(item.anchor.blockId));
+          lines.push("> " + item.anchor.quote);
+          lines.push("");
+        }
+        lines.push(item.body);
+      });
+    }
+    if (transcript.length > 0) {
+      lines.push("", "## Conversation so far");
+      transcript.forEach((message) => {
+        lines.push((message.role === "user" ? "**You:** " : "**Agent:** ") + message.body);
+      });
+    }
+    if (openFeedback.length === 0 && transcript.length === 0) {
+      lines.push("", "No open feedback or chat messages yet.");
+    }
+    return lines.join("\\n");
+  };
+
+  const copyTextToClipboard = async (text) => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to the legacy fallback below (e.g. an insecure context).
+      }
+    }
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand("copy");
+      textarea.remove();
+      return copied;
+    } catch {
+      return false;
+    }
+  };
+
+  const copyPromptHint = document.querySelector("[data-copy-prompt-hint]");
+  const applyCopyPromptEmphasis = (presence) => {
+    if (copyPromptHint) copyPromptHint.hidden = presence !== "waiting";
+  };
+  applyCopyPromptEmphasis("waiting");
+  onSessionEvent("presence", (event) => applyCopyPromptEmphasis(event.presence));
+
+  document.addEventListener("click", async (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const trigger = target.closest("[data-copy-prompt], [data-copy-prompt-hint]");
+    if (!trigger) return;
+    const original = trigger.textContent;
+    try {
+      const prompt = await composeAgentPrompt();
+      const copied = await copyTextToClipboard(prompt);
+      trigger.textContent = copied ? "Copied" : "Copy failed";
+    } catch {
+      trigger.textContent = "Copy failed";
+    }
+    window.setTimeout(() => { trigger.textContent = original; }, 1600);
+  });
+
   // Annotate/explore mode toggle + anchored feedback (U6). Defaults to "explore" so the page
   // stays fully usable; a selection inside a [data-block-id] block only surfaces the "Comment to
   // agent" affordance in "annotate" mode. Feedback is an instruction to the agent, never a
