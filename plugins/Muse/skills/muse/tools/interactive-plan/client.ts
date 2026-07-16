@@ -296,6 +296,303 @@ export const interactivePlanInteractionScript = `
     return response.json();
   };
 
+  // Open-time layout-audit gate (U9). Holds a curtain over the page while rendered geometry is
+  // checked for severe failures - never a scroll-size heuristic, only double-sampled rendered
+  // rects, so a transient animation frame can't trip it. Always fails OPEN: a bounded timeout
+  // and the "Show anyway" button both lift the curtain unconditionally. Deliberately placed
+  // first, right after the fetch helpers it needs and before every other feature below - if a
+  // later block ever throws synchronously, the curtain's only two exits (the timeout and the
+  // button) must already be wired, or the reviewer would be trapped behind a curtain that can
+  // never lift. The whole block is also wrapped so a throw here can never take down anything
+  // that follows - the same lesson the EventSource setup below already learned.
+  try {
+    const layoutCurtain = document.querySelector("[data-layout-curtain]");
+    if (layoutCurtain) {
+      const curtainMessage = layoutCurtain.querySelector("[data-curtain-message]");
+      const showAnywayButton = layoutCurtain.querySelector("[data-curtain-show-anyway]");
+      const auditConfig = Object.assign({ settleMs: 150, sampleGapMs: 120, failOpenMs: 4000 }, window.__museLayoutAuditConfig || {});
+      const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+      let auditState = "pending";
+      let curtainLifted = false;
+      let reported = false;
+
+      // Cleared the moment the audit reaches any terminal state (clean or failed) so this
+      // timer never lingers as a live background wake for seconds after the page (or, in
+      // tests, the whole window) has moved on - only "still pending at the deadline" should
+      // ever actually leave it to fire.
+      const clearFailOpenTimer = () => {
+        if (typeof window.clearTimeout === "function") window.clearTimeout(failOpenTimer);
+      };
+
+      const liftCurtain = () => {
+        if (curtainLifted) return;
+        curtainLifted = true;
+        layoutCurtain.hidden = true;
+        clearFailOpenTimer();
+      };
+
+      showAnywayButton?.addEventListener("click", () => liftCurtain());
+
+      const failOpenTimer = window.setTimeout(() => {
+        if (auditState === "pending") liftCurtain();
+      }, auditConfig.failOpenMs);
+
+      // Pure classifiers (LA-1..LA-4). Mirrors layout-audit.ts's classify* functions exactly -
+      // kept in lockstep manually, the same pattern the anchor re-resolution below uses, since
+      // this script is inlined standalone with no bundler step to import that module.
+      const OFFSCREEN_MIN_PX = 24;
+      const TEXT_ESCAPE_MIN_PX = 24;
+      const CLIP_MIN_PX = 4;
+      const CORRELATION_MIN_PX = 24;
+      const OCCLUSION_RATIO_THRESHOLD = 0.85;
+      const VISUALLY_HIDDEN_MAX = 2;
+      const hasArea = (rect) => rect.width > 0 && rect.height > 0;
+      const looksVisuallyHidden = (rect) => rect.width <= VISUALLY_HIDDEN_MAX && rect.height <= VISUALLY_HIDDEN_MAX;
+
+      const classifyClippedControl = (candidate) => {
+        if (candidate.intentional || !hasArea(candidate.rect) || looksVisuallyHidden(candidate.rect)) return null;
+        const pushedOffLeft = -candidate.rect.right;
+        if (pushedOffLeft > OFFSCREEN_MIN_PX) {
+          return { kind: "clipped-control", selector: candidate.selector, axis: "x", overflowPx: Math.round(pushedOffLeft), severity: "error" };
+        }
+        if (candidate.ancestorClips && (candidate.ancestorClipPx || 0) > CLIP_MIN_PX) {
+          return { kind: "clipped-control", selector: candidate.selector, axis: candidate.ancestorClipAxis || "x", overflowPx: Math.round(candidate.ancestorClipPx || 0), severity: "error" };
+        }
+        return null;
+      };
+      const classifyEscapedText = (candidate) => {
+        if (candidate.intentional || !hasArea(candidate.rect) || looksVisuallyHidden(candidate.rect)) return null;
+        if (-candidate.rect.left > TEXT_ESCAPE_MIN_PX) {
+          return { kind: "text-off-viewport", selector: candidate.selector, axis: "x", overflowPx: Math.round(-candidate.rect.left), severity: "error" };
+        }
+        return null;
+      };
+      const classifyHorizontalOverflow = (sample) => {
+        const overflowPx = sample.scrollWidth - sample.viewport.width;
+        const threshold = Math.max(24, sample.viewport.width * 0.05);
+        if (overflowPx <= threshold) return null;
+        const correlated = [...sample.controls, ...sample.texts].some((candidate) => {
+          if (candidate.intentional || !hasArea(candidate.rect)) return false;
+          return candidate.rect.right > sample.viewport.width + CORRELATION_MIN_PX || candidate.rect.left < -CORRELATION_MIN_PX;
+        });
+        if (!correlated) return null;
+        return { kind: "horizontal-overflow", selector: "body", axis: "x", overflowPx: Math.round(overflowPx), severity: "error" };
+      };
+      const intersectionArea = (a, b) => {
+        const width = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const height = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return width * height;
+      };
+      const classifyOcclusion = (candidate) => {
+        if (candidate.intentional || !candidate.siblingOpaque || !hasArea(candidate.textRect)) return null;
+        const area = candidate.textRect.width * candidate.textRect.height;
+        const covered = intersectionArea(candidate.textRect, candidate.siblingRect) / area;
+        if (covered < OCCLUSION_RATIO_THRESHOLD) return null;
+        return { kind: "text-occluded", selector: candidate.selector, axis: "y", overflowPx: Math.round(covered * 100), severity: "error" };
+      };
+      const classifyLayoutFindings = (sample) => {
+        const findings = [];
+        sample.controls.forEach((control) => {
+          const finding = classifyClippedControl(control);
+          if (finding) findings.push(finding);
+        });
+        sample.texts.forEach((text) => {
+          const finding = classifyEscapedText(text);
+          if (finding) findings.push(finding);
+        });
+        const overflow = classifyHorizontalOverflow(sample);
+        if (overflow) findings.push(overflow);
+        sample.occlusions.forEach((occlusion) => {
+          const finding = classifyOcclusion(occlusion);
+          if (finding) findings.push(finding);
+        });
+        return findings;
+      };
+      const layoutFindingKey = (finding) => finding.kind + ":" + finding.selector + ":" + finding.axis;
+      const intersectLayoutFindings = (a, b) => {
+        const keysB = new Set(b.map(layoutFindingKey));
+        return a.filter((finding) => keysB.has(layoutFindingKey(finding)));
+      };
+      const describeLayoutFinding = (finding, viewport) => finding.kind + " at " + finding.selector + " — " + finding.axis + "-axis, ~" + finding.overflowPx + "px overflow (viewport " + viewport.width + "px wide).";
+
+      // Rendered-geometry collection. Only exercised in a real browser - happy-dom does no real
+      // layout, so tests instead inject a synthetic sample via window.__museLayoutAuditConfig.collectSample.
+      const toRect = (domRect) => ({ top: domRect.top, left: domRect.left, right: domRect.right, bottom: domRect.bottom, width: domRect.width, height: domRect.height });
+      const describeElementSelector = (el) => {
+        if (el.id) return "#" + el.id;
+        const block = el.closest("[data-block-id]");
+        const blockId = block ? block.getAttribute("data-block-id") : null;
+        const tag = el.tagName.toLowerCase();
+        return blockId ? tag + " in " + blockId : tag;
+      };
+      const computedStyleOf = (el) => {
+        try {
+          return window.getComputedStyle(el);
+        } catch {
+          return null;
+        }
+      };
+      const isIntentionalElement = (el, rect) => {
+        if (el.getAttribute("aria-hidden") === "true") return true;
+        const classAttr = (el.getAttribute("class") || "").toLowerCase();
+        if (/(^|\s)(sr-only|visually-hidden|visuallyhidden|screen-reader-only)(\s|$)/.test(classAttr)) return true;
+        if (rect.width <= VISUALLY_HIDDEN_MAX && rect.height <= VISUALLY_HIDDEN_MAX) return true;
+        const style = computedStyleOf(el);
+        if (!style) return false;
+        if (style.textOverflow === "ellipsis") return true;
+        const lineClamp = style.getPropertyValue("-webkit-line-clamp") || style.getPropertyValue("line-clamp");
+        if (lineClamp && lineClamp !== "none") return true;
+        if (style.clipPath && style.clipPath !== "none") return true;
+        const mask = style.getPropertyValue("mask-image") || style.getPropertyValue("-webkit-mask-image");
+        if (mask && mask !== "none") return true;
+        return false;
+      };
+      const isInsideIntentionalScroller = (el) => {
+        let node = el.parentElement;
+        while (node && node !== document.body) {
+          const style = computedStyleOf(node);
+          if (style && (style.overflowX === "auto" || style.overflowX === "scroll")) return true;
+          node = node.parentElement;
+        }
+        return false;
+      };
+      const findClippingAncestor = (el, rect) => {
+        let node = el.parentElement;
+        while (node && node !== document.documentElement) {
+          const style = computedStyleOf(node);
+          if (style) {
+            const clipsX = style.overflowX === "hidden" || style.overflowX === "clip";
+            const clipsY = style.overflowY === "hidden" || style.overflowY === "clip";
+            if (clipsX || clipsY) {
+              const ancestorRect = node.getBoundingClientRect();
+              if (clipsX && (rect.left < ancestorRect.left - 1 || rect.right > ancestorRect.right + 1)) {
+                return { axis: "x", px: Math.max(ancestorRect.left - rect.left, rect.right - ancestorRect.right, 0) };
+              }
+              if (clipsY && (rect.top < ancestorRect.top - 1 || rect.bottom > ancestorRect.bottom + 1)) {
+                return { axis: "y", px: Math.max(ancestorRect.top - rect.top, rect.bottom - ancestorRect.bottom, 0) };
+              }
+            }
+          }
+          node = node.parentElement;
+        }
+        return null;
+      };
+
+      const collectRealSample = () => {
+        const viewport = { width: window.innerWidth || document.documentElement.clientWidth || 0, height: window.innerHeight || document.documentElement.clientHeight || 0 };
+
+        const controls = [];
+        document.querySelectorAll("main.ve-ip-main button, main.ve-ip-main a[href], main.ve-ip-main input, main.ve-ip-main select, main.ve-ip-main textarea, .ve-ip-chat button, .ve-ip-chat input, .ve-ip-chat textarea, .ve-ip-chrome button, .ve-ip-nav a").forEach((el) => {
+          if (el.closest("[data-layout-curtain]")) return;
+          const rect = toRect(el.getBoundingClientRect());
+          const clip = findClippingAncestor(el, rect);
+          controls.push({
+            selector: describeElementSelector(el),
+            rect,
+            ancestorClips: Boolean(clip),
+            ancestorClipAxis: clip ? clip.axis : undefined,
+            ancestorClipPx: clip ? clip.px : undefined,
+            intentional: isIntentionalElement(el, rect) || isInsideIntentionalScroller(el),
+          });
+        });
+
+        // Text-bearing content, restricted to the plan's own rendered blocks - this naturally
+        // excludes Muse's own floating chrome (chat drawer, annotate composer/affordance, the
+        // curtain itself), which live outside <main> and are never audit evidence.
+        const textEntries = [];
+        document.querySelectorAll("main.ve-ip-main p, main.ve-ip-main li, main.ve-ip-main h1, main.ve-ip-main h2, main.ve-ip-main h3, main.ve-ip-main td, main.ve-ip-main blockquote").forEach((el) => {
+          if (!el.textContent || !el.textContent.trim()) return;
+          const rect = toRect(el.getBoundingClientRect());
+          textEntries.push({ el, selector: describeElementSelector(el), rect, intentional: isIntentionalElement(el, rect) || isInsideIntentionalScroller(el) });
+        });
+
+        const occlusions = [];
+        document.querySelectorAll("main.ve-ip-main *").forEach((overlay) => {
+          const style = computedStyleOf(overlay);
+          if (!style || (style.position !== "absolute" && style.position !== "fixed")) return;
+          const overlayRect = toRect(overlay.getBoundingClientRect());
+          const backgroundColor = style.backgroundColor || "";
+          const opaque = backgroundColor !== "" && backgroundColor !== "transparent" && !/rgba\([^)]*,\s*0\s*\)/.test(backgroundColor);
+          textEntries.forEach((text) => {
+            if (overlay.contains(text.el) || text.el.contains(overlay)) return;
+            occlusions.push({ selector: text.selector, textRect: text.rect, siblingRect: overlayRect, siblingOpaque: opaque, intentional: text.intentional });
+          });
+        });
+
+        return {
+          viewport,
+          scrollWidth: document.documentElement.scrollWidth || 0,
+          controls,
+          texts: textEntries.map(({ el, ...rest }) => rest),
+          occlusions,
+        };
+      };
+
+      const collectSample = () => {
+        const override = window.__museLayoutAuditConfig && window.__museLayoutAuditConfig.collectSample;
+        return typeof override === "function" ? override() : collectRealSample();
+      };
+
+      const showIssueBanner = (findings) => {
+        if (curtainMessage) {
+          curtainMessage.textContent = findings.length === 1
+            ? "A layout issue was detected and reported to the agent."
+            : findings.length + " layout issues were detected and reported to the agent.";
+        }
+        layoutCurtain.dataset.curtainState = "failed";
+      };
+
+      const reportFindings = async (findings, viewport) => {
+        if (reported || findings.length === 0) return;
+        reported = true;
+        const body = "Layout audit found a severe rendering issue on open:\\n"
+          + findings.map((finding) => describeLayoutFinding(finding, viewport)).join("\\n");
+        try {
+          await postJson("/api/feedback", { body });
+        } catch {
+          // Best-effort; the held curtain plus banner is the primary signal to a human reviewer.
+        }
+      };
+
+      const runAudit = async () => {
+        try {
+          const fontsReady = (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function")
+            ? document.fonts.ready
+            : Promise.resolve();
+          await fontsReady.catch(() => {});
+          await wait(auditConfig.settleMs);
+          const sampleA = collectSample();
+          const findingsA = classifyLayoutFindings(sampleA);
+          await wait(auditConfig.sampleGapMs);
+          const sampleB = collectSample();
+          const findingsB = classifyLayoutFindings(sampleB);
+          const proven = intersectLayoutFindings(findingsA, findingsB);
+          if (proven.length === 0) {
+            auditState = "clean";
+            liftCurtain();
+            return;
+          }
+          auditState = "failed";
+          clearFailOpenTimer();
+          showIssueBanner(proven);
+          await reportFindings(proven, sampleB.viewport);
+        } catch {
+          // Never let the audit throw and take down the rest of this script; the fail-open
+          // timeout above still lifts the curtain if this never resolves.
+        }
+      };
+
+      window.__museLayoutAudit = { runAudit };
+      runAudit();
+    }
+  } catch {
+    // Synchronous setup failed (e.g. an unexpected DOM shape); fail open rather than trap the
+    // reviewer behind a curtain that will now never lift.
+    const layoutCurtain = document.querySelector("[data-layout-curtain]");
+    if (layoutCurtain) layoutCurtain.hidden = true;
+  }
+
   const blockTextFor = (blockId) => {
     const block = document.querySelector('[data-block-id="' + CSS.escape(blockId) + '"]');
     const body = block?.querySelector(".ve-ip-body") || block;

@@ -17,6 +17,7 @@ const defaultShell = `<!DOCTYPE html>
 <style>{{STYLE}}</style>
 </head>
 <body data-review-status="draft" data-review-authority="{{REVIEW_AUTHORITY}}">
+  {{LAYOUT_CURTAIN}}
   <aside class="ve-ip-nav"><strong>{{KIND}}</strong>{{NAV}}</aside>
   <div class="ve-ip-chrome" aria-label="Display settings"><span>Theme</span><button type="button" class="ve-ip-theme-toggle" data-theme-toggle aria-pressed="false"><span data-theme-toggle-label>Light</span></button>{{MODE_TOGGLE}}</div>
   <main class="ve-ip-main">
@@ -941,6 +942,46 @@ tr:last-child td { border-bottom: 0; }
   opacity: .55;
   cursor: not-allowed;
 }
+.ve-ip-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in oklch, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+.ve-ip-curtain[hidden] { display: none; }
+.ve-ip-curtain-panel {
+  display: grid;
+  gap: .75rem;
+  justify-items: center;
+  max-width: 24rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  text-align: center;
+}
+.ve-ip-curtain-message {
+  margin: 0;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: .88rem;
+}
+.ve-ip-curtain[data-curtain-state="failed"] .ve-ip-curtain-message { color: var(--warn); }
+.ve-ip-curtain-show-anyway {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: .45rem .9rem;
+  color: var(--text);
+  background: var(--surface-elevated);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: .8rem;
+}
 @media (max-width: 860px) {
   .ve-ip-nav {
     position: sticky;
@@ -992,6 +1033,15 @@ function componentExplorerFor(plan: LoadedPlanFolder): string {
   const uniqueCount = new Set(plan.plan.blocks.map((block) => block.type)).size;
   const countLabel = `${exampleCount} ${exampleCount === 1 ? "example" : "examples"} · ${uniqueCount} unique of canonical ${MDX_COMPONENT_NAMES.length}`;
   return `<section class="ve-ip-explorer" data-component-explorer data-component-example-count="${exampleCount}" data-component-count="${uniqueCount}" data-component-canonical-count="${MDX_COMPONENT_NAMES.length}" aria-labelledby="component-explorer-title"><div class="ve-ip-explorer-intro"><div><p class="ve-ip-label">Component reference</p><h2 id="component-explorer-title">Catalog</h2><p>Browse ${countLabel}. Search by component name or purpose, filter by family, inspect the rendered result, then copy the exact MDX source.</p></div><label class="ve-ip-search"><span>Search components</span><input type="search" data-component-search placeholder="Try “diagram”, “risk”, or “review”" autocomplete="off" /></label></div><div class="ve-ip-filter-row" role="group" aria-label="Component families">${filters}</div><p class="ve-ip-results" data-component-results aria-live="polite">${countLabel}</p></section>`;
+}
+
+function layoutCurtainMarkup(): string {
+  return `<div class="ve-ip-curtain" data-layout-curtain role="status" aria-live="polite">
+    <div class="ve-ip-curtain-panel">
+      <p class="ve-ip-curtain-message" data-curtain-message>Checking layout&hellip;</p>
+      <button type="button" class="ve-ip-curtain-show-anyway" data-curtain-show-anyway>Show anyway</button>
+    </div>
+  </div>`;
 }
 
 function modeToggleMarkup(): string {
@@ -1057,6 +1107,7 @@ export async function renderPlanHtml(plan: LoadedPlanFolder, staticMode = false,
     .replaceAll("{{KIND}}", escapeHtml(plan.manifest.kind))
     .replaceAll("{{SUBTITLE}}", componentExplorer ? "A human-facing reference for every renderer-owned MDX component." : staticMode ? "Static export. Interactive persistence requires the local review bridge." : "Local interactive review surface.")
     .replaceAll("{{REVIEW_AUTHORITY}}", staticMode ? "static" : "loading")
+    .replaceAll("{{LAYOUT_CURTAIN}}", staticMode ? "" : layoutCurtainMarkup())
     .replaceAll("{{EXPLORER}}", componentExplorerFor(plan))
     .replaceAll("{{REVIEW_SYNC}}", reviewSync)
     .replaceAll("{{MODE_TOGGLE}}", staticMode ? "" : modeToggleMarkup())

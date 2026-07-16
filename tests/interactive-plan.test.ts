@@ -20,6 +20,20 @@ import {
 import { resolveAnchor, resolveAnchors } from "../plugins/Muse/skills/muse/tools/interactive-plan/anchoring.ts";
 import { renderBlock } from "../plugins/Muse/skills/muse/tools/interactive-plan/components.ts";
 import { interactivePlanInteractionScript, interactivePlanReviewScript, staticPlanClientScript } from "../plugins/Muse/skills/muse/tools/interactive-plan/client.ts";
+import {
+  classifyClippedControl,
+  classifyEscapedText,
+  classifyHorizontalOverflow,
+  classifyLayoutFindings,
+  classifyOcclusion,
+  describeLayoutFinding,
+  intersectLayoutFindings,
+  type ControlCandidate,
+  type LayoutAuditSample,
+  type LayoutFinding,
+  type Rect,
+  type TextCandidate,
+} from "../plugins/Muse/skills/muse/tools/interactive-plan/layout-audit.ts";
 import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, generateAgentHandoff, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/muse/tools/interactive-plan/handoff.ts";
 import { loadPlanFolder } from "../plugins/Muse/skills/muse/tools/interactive-plan/mdx-loader.ts";
 import { acquirePlanLock, tryUnixFlockForTesting } from "../plugins/Muse/skills/muse/tools/interactive-plan/plan-lock.ts";
@@ -169,7 +183,29 @@ interface InstallReviewClientOptions {
   eventSourceCtor?: unknown;
   presetLocalStorage?: Record<string, string>;
   navigatorOverride?: unknown;
+  /** Test-only seam for the layout-audit gate (U9): overrides its timing constants and/or
+   * injects a synthetic geometry sample so the curtain state machine is exercisable without
+   * happy-dom's lack of real layout. Read once by the client script at install time. Tests that
+   * don't care about this feature get INERT_LAYOUT_AUDIT_CONFIG by default (see its comment). */
+  layoutAuditConfig?: Record<string, unknown>;
 }
+
+/** Default layout-audit config for every install that doesn't explicitly opt into exercising it.
+ * Without this, the real 150ms/120ms/4000ms production timers would fire for every one of the
+ * hundreds of unrelated tests in this file - happy-dom's window.close() does not cancel a
+ * pending window.setTimeout (verified directly against happy-dom), so those real timers keep
+ * running in the background past each test's teardown, and enough of them piling up across a
+ * full suite run measurably contends for the event loop and made an unrelated timing-sensitive
+ * test (the chat drawer's send-and-read-back assertion) intermittently flake. Resolving
+ * instantly with zero findings sidesteps that entirely for tests that never look at the curtain,
+ * exactly like eventSourceCtor defaulting to undefined lets most tests skip real EventSource
+ * setup. Tests that actually exercise the curtain pass their own layoutAuditConfig instead. */
+const INERT_LAYOUT_AUDIT_CONFIG = {
+  settleMs: 0,
+  sampleGapMs: 0,
+  failOpenMs: 0,
+  collectSample: () => ({ viewport: { width: 0, height: 0 }, scrollWidth: 0, controls: [], texts: [], occlusions: [] }),
+};
 
 function installReviewClient(
   html: string,
@@ -182,6 +218,7 @@ function installReviewClient(
   for (const [key, value] of Object.entries(options.presetLocalStorage ?? {})) {
     window.localStorage.setItem(key, value);
   }
+  (window as unknown as { __museLayoutAuditConfig?: unknown }).__museLayoutAuditConfig = options.layoutAuditConfig ?? INERT_LAYOUT_AUDIT_CONFIG;
   window.document.write(html);
   const install = new Function(
     "window",
@@ -6274,6 +6311,390 @@ describe("copy-everything-as-a-prompt (client) (U8)", () => {
         expect(executedCommand).toBe("copy");
         expect(copiedValue).toContain("Use the fallback path here.");
         expect(copyButton.textContent).toBe("Copied");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
+function rect(partial: { left: number; top: number; width: number; height: number }): Rect {
+  return {
+    top: partial.top,
+    left: partial.left,
+    width: partial.width,
+    height: partial.height,
+    right: partial.left + partial.width,
+    bottom: partial.top + partial.height,
+  };
+}
+
+describe("layout-audit heuristics (pure) (U9)", () => {
+  test("a synthetic clipped required control is classified as a severe failure; an intentional ellipsis case is not (GP-1)", () => {
+    const clipped: ControlCandidate = {
+      selector: "button.submit",
+      rect: rect({ left: 40, top: 40, width: 30, height: 20 }),
+      ancestorClips: true,
+      ancestorClipAxis: "x",
+      ancestorClipPx: 26,
+      intentional: false,
+    };
+    expect(classifyClippedControl(clipped)).toMatchObject({
+      kind: "clipped-control",
+      selector: "button.submit",
+      axis: "x",
+      overflowPx: 26,
+      severity: "error",
+    });
+
+    const ellipsisIntentional: ControlCandidate = { ...clipped, intentional: true };
+    expect(classifyClippedControl(ellipsisIntentional)).toBeNull();
+  });
+
+  test("a control pushed materially past the left edge is a severe failure; a small subpixel offset is not", () => {
+    const pushedOff: ControlCandidate = {
+      selector: "a.skip-link",
+      rect: rect({ left: -120, top: 10, width: 80, height: 20 }),
+      ancestorClips: false,
+      intentional: false,
+    };
+    expect(classifyClippedControl(pushedOff)).toMatchObject({ kind: "clipped-control", axis: "x", overflowPx: 40 });
+
+    const subtle: ControlCandidate = {
+      selector: "a.skip-link",
+      rect: rect({ left: -3, top: 10, width: 80, height: 20 }),
+      ancestorClips: false,
+      intentional: false,
+    };
+    expect(classifyClippedControl(subtle)).toBeNull();
+  });
+
+  test("text escaping materially past the left edge is a severe failure; a visually-hidden accessibility node is not", () => {
+    const escaped: TextCandidate = {
+      selector: "p in intro",
+      rect: rect({ left: -60, top: 10, width: 200, height: 20 }),
+      intentional: false,
+    };
+    expect(classifyEscapedText(escaped)).toMatchObject({ kind: "text-off-viewport", axis: "x", overflowPx: 60 });
+
+    const visuallyHidden: TextCandidate = {
+      selector: "span.sr-only",
+      rect: rect({ left: -9999, top: 0, width: 1, height: 1 }),
+      intentional: true,
+    };
+    expect(classifyEscapedText(visuallyHidden)).toBeNull();
+  });
+
+  test("material page horizontal overflow correlated with an escaping element is a severe failure; pure scrollWidth drift is not", () => {
+    const viewport = { width: 1000, height: 800 };
+    const escapingControl: ControlCandidate = {
+      selector: "button.wide",
+      rect: rect({ left: 950, top: 10, width: 120, height: 20 }),
+      ancestorClips: false,
+      intentional: false,
+    };
+    const sample: LayoutAuditSample = {
+      viewport,
+      scrollWidth: 1090,
+      controls: [escapingControl],
+      texts: [],
+      occlusions: [],
+    };
+    expect(classifyHorizontalOverflow(sample)).toMatchObject({ kind: "horizontal-overflow", axis: "x", overflowPx: 90 });
+
+    const driftOnly: LayoutAuditSample = {
+      ...sample,
+      controls: [{ ...escapingControl, rect: rect({ left: 10, top: 10, width: 50, height: 20 }) }],
+    };
+    expect(classifyHorizontalOverflow(driftOnly)).toBeNull();
+  });
+
+  test("near-total occlusion of text by an opaque sibling is a severe failure; partial overlap is not", () => {
+    const textRect = rect({ left: 10, top: 10, width: 100, height: 20 });
+    const covering = classifyOcclusion({
+      selector: "p in intro",
+      textRect,
+      siblingRect: rect({ left: 8, top: 8, width: 104, height: 24 }),
+      siblingOpaque: true,
+      intentional: false,
+    });
+    expect(covering).toMatchObject({ kind: "text-occluded", axis: "y" });
+
+    const partial = classifyOcclusion({
+      selector: "p in intro",
+      textRect,
+      siblingRect: rect({ left: 90, top: 10, width: 100, height: 20 }),
+      siblingOpaque: true,
+      intentional: false,
+    });
+    expect(partial).toBeNull();
+  });
+
+  test("double-sample intersection keeps only findings present in both samples, rejecting a transient one-frame finding", () => {
+    const stable: LayoutFinding = { kind: "clipped-control", selector: "button.submit", axis: "x", overflowPx: 30, severity: "error" };
+    const transient: LayoutFinding = { kind: "text-off-viewport", selector: "p in intro", axis: "x", overflowPx: 40, severity: "error" };
+    expect(intersectLayoutFindings([stable, transient], [stable])).toEqual([stable]);
+  });
+
+  test("describeLayoutFinding produces a concise selector/kind/axis/overflow/viewport description", () => {
+    const finding: LayoutFinding = { kind: "clipped-control", selector: "button.submit", axis: "x", overflowPx: 30, severity: "error" };
+    const text = describeLayoutFinding(finding, { width: 1024, height: 768 });
+    expect(text).toContain("clipped-control");
+    expect(text).toContain("button.submit");
+    expect(text).toContain("x-axis");
+    expect(text).toContain("30px");
+    expect(text).toContain("1024px");
+  });
+
+  test("classifyLayoutFindings orchestrates every candidate kind in one sample", () => {
+    const sample: LayoutAuditSample = {
+      viewport: { width: 1000, height: 800 },
+      scrollWidth: 1000,
+      controls: [{
+        selector: "button.submit",
+        rect: rect({ left: 40, top: 40, width: 30, height: 20 }),
+        ancestorClips: true,
+        ancestorClipAxis: "x",
+        ancestorClipPx: 26,
+        intentional: false,
+      }],
+      texts: [{
+        selector: "p in intro",
+        rect: rect({ left: -60, top: 10, width: 200, height: 20 }),
+        intentional: false,
+      }],
+      occlusions: [],
+    };
+    const findings = classifyLayoutFindings(sample);
+    expect(findings.map((finding) => finding.kind).sort()).toEqual(["clipped-control", "text-off-viewport"]);
+  });
+});
+
+describe("open-time layout-audit gate (client) (U9)", () => {
+  test("lifts the curtain once the double-sampled audit finds nothing (clean result)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: {
+            settleMs: 1,
+            sampleGapMs: 1,
+            failOpenMs: 10_000,
+            collectSample: () => ({ viewport: { width: 1024, height: 768 }, scrollWidth: 1024, controls: [], texts: [], occlusions: [] }),
+          },
+        });
+        // hydrateChat (1) + hydrateFeedback (1) + hydrateReviewState (2). The injected 1ms
+        // timers race ahead of these real network round trips, so the curtain may already be
+        // lifted by the time this settles - only the eventual state is asserted below.
+        await settleClientRequests(tracker, 4);
+
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+        expect(await readFeedback(planDir)).toHaveLength(0);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("the real DOM collector (no injected sample) runs against the rendered page without throwing and lifts the curtain", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        // No collectSample override: this exercises the actual collectRealSample DOM scrape
+        // (getBoundingClientRect/getComputedStyle walk) against the rendered happy-dom document.
+        // happy-dom does no real layout, so every rect comes back zero-area and the audit finds
+        // nothing - the point here is that the collector itself runs end to end without
+        // throwing, not that it detects anything.
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: { settleMs: 1, sampleGapMs: 1, failOpenMs: 5000 },
+        });
+        await settleClientRequests(tracker, 4);
+
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+        expect(await readFeedback(planDir)).toHaveLength(0);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("keeps the curtain up with an issue banner and posts exactly one deduped feedback warning when a severe failure is proven in both samples; Show anyway then overrides it", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        const failingSample = () => ({
+          viewport: { width: 1024, height: 768 },
+          scrollWidth: 1024,
+          controls: [{
+            selector: "button.submit",
+            rect: { top: 10, left: 30, right: 60, bottom: 30, width: 30, height: 20 },
+            ancestorClips: true,
+            ancestorClipAxis: "x",
+            ancestorClipPx: 40,
+            intentional: false,
+          }],
+          texts: [],
+          occlusions: [],
+        });
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: { settleMs: 1, sampleGapMs: 1, failOpenMs: 10_000, collectSample: failingSample },
+        });
+        // hydrateChat (1) + hydrateFeedback (1) + hydrateReviewState (2) + the audit's own POST /api/feedback.
+        await settleClientRequests(tracker, 5);
+
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        const showAnyway = queryHtml(window.document, "[data-curtain-show-anyway]")!;
+        expect(curtain.hasAttribute("hidden")).toBe(false);
+        expect(curtain.getAttribute("data-curtain-state")).toBe("failed");
+        expect(queryHtml(window.document, "[data-curtain-message]")?.textContent).toContain("reported to the agent");
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]!.body).toContain("clipped-control");
+        expect(feedback[0]!.body).toContain("button.submit");
+        expect(feedback[0]!.body).toContain("x-axis");
+        expect(feedback[0]!.body).toContain("1024px");
+
+        showAnyway.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+
+        // Re-samples never post a second time (de-duped): confirm no extra fetch snuck in.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(await readFeedback(planDir)).toHaveLength(1);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("lifts via the bounded fail-open timeout when the audit is still inconclusive at the deadline, without posting any feedback", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: {
+            settleMs: 100_000,
+            sampleGapMs: 100_000,
+            failOpenMs: 20,
+            collectSample: () => {
+              throw new Error("should never be called before fail-open fires");
+            },
+          },
+        });
+        await settleClientRequests(tracker, 4);
+
+        // The 20ms fail-open deadline may already have fired by the time these real network
+        // fetches settle, so only the eventual lifted state is asserted below.
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+        expect(await readFeedback(planDir)).toHaveLength(0);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("Show anyway immediately overrides the curtain even while the audit is still pending", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: {
+            settleMs: 100_000,
+            sampleGapMs: 100_000,
+            failOpenMs: 100_000,
+            collectSample: () => {
+              throw new Error("should never be called");
+            },
+          },
+        });
+        await settleClientRequests(tracker, 4);
+
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        const showAnyway = queryHtml(window.document, "[data-curtain-show-anyway]")!;
+        expect(curtain.hasAttribute("hidden")).toBe(false);
+
+        showAnyway.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("the audit never throws when document.fonts is unavailable, and still resolves to a clean lift", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        // happy-dom has no document.fonts at all (unlike a real browser) - installing here
+        // exercises the guard for free, with no extra setup needed.
+        window = installReviewClient(html, baseUrl, tracker.fetch, () => null, {
+          layoutAuditConfig: {
+            settleMs: 1,
+            sampleGapMs: 1,
+            failOpenMs: 10_000,
+            collectSample: () => ({ viewport: { width: 1024, height: 768 }, scrollWidth: 1024, controls: [], texts: [], occlusions: [] }),
+          },
+        });
+        expect((window.document as unknown as { fonts?: unknown }).fonts).toBeUndefined();
+        await settleClientRequests(tracker, 4);
+
+        const curtain = queryHtml(window.document, "[data-layout-curtain]")!;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(curtain.hasAttribute("hidden")).toBe(true);
+
+        // The rest of the client still works: no exception broke initialization.
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        expect(modeToggle.getAttribute("aria-pressed")).toBe("true");
       } finally {
         window?.close();
         server.stop(true);
