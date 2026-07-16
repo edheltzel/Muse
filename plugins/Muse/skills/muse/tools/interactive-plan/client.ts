@@ -296,6 +296,36 @@ export const interactivePlanInteractionScript = `
     return response.json();
   };
 
+  const blockTextFor = (blockId) => {
+    const block = document.querySelector('[data-block-id="' + CSS.escape(blockId) + '"]');
+    const body = block?.querySelector(".ve-ip-body") || block;
+    return body?.textContent ?? "";
+  };
+
+  // Text-selection anchoring engine (AF-1). Captures the current DOM Selection into an
+  // Anchor-shaped { blockId, quote, startOffset } so a later annotation UI (not built here) can
+  // record it. The offset is the selection's start position within the enclosing block's text
+  // content (see blockTextFor), matching how resolveAnchor (anchoring.ts) re-resolves it later.
+  const captureSelectionAnchor = (selection = window.getSelection()) => {
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const quote = selection.toString();
+    if (!quote.trim()) return null;
+    const range = selection.getRangeAt(0);
+    const anchorNode = range.startContainer.nodeType === window.Node.ELEMENT_NODE
+      ? range.startContainer
+      : range.startContainer.parentElement;
+    const blockEl = anchorNode?.closest("[data-block-id]");
+    if (!blockEl) return null;
+    const blockId = blockEl.getAttribute("data-block-id");
+    const bodyEl = blockEl.querySelector(".ve-ip-body") || blockEl;
+    const preRange = document.createRange();
+    preRange.selectNodeContents(bodyEl);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    return { blockId, quote, startOffset: preRange.toString().length };
+  };
+
+  window.__museAnchoring = { blockTextFor, captureSelectionAnchor };
+
   let committedState;
   let committedComments = [];
   let hydrationPromise;

@@ -14,14 +14,16 @@ import {
   type HTMLInputElement as HappyHTMLInputElement,
   type IKeyboardEventInit,
   type KeyboardEvent as HappyKeyboardEvent,
+  type Node as HappyNode,
 } from "happy-dom";
 
+import { resolveAnchor, resolveAnchors } from "../plugins/Muse/skills/muse/tools/interactive-plan/anchoring.ts";
 import { renderBlock } from "../plugins/Muse/skills/muse/tools/interactive-plan/components.ts";
 import { interactivePlanInteractionScript, interactivePlanReviewScript, staticPlanClientScript } from "../plugins/Muse/skills/muse/tools/interactive-plan/client.ts";
 import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/muse/tools/interactive-plan/handoff.ts";
 import { loadPlanFolder } from "../plugins/Muse/skills/muse/tools/interactive-plan/mdx-loader.ts";
 import { acquirePlanLock, tryUnixFlockForTesting } from "../plugins/Muse/skills/muse/tools/interactive-plan/plan-lock.ts";
-import type { AgentHandoff, ReviewState } from "../plugins/Muse/skills/muse/tools/interactive-plan/schema.ts";
+import type { AgentHandoff, FeedbackItem, ReviewState } from "../plugins/Muse/skills/muse/tools/interactive-plan/schema.ts";
 import { validateRenderedHtmlIds } from "../plugins/Muse/skills/muse/tools/interactive-plan/schema.ts";
 import { renderPlanFolder, renderPlanHtml } from "../plugins/Muse/skills/muse/tools/interactive-plan/render.ts";
 import { servePlan } from "../plugins/Muse/skills/muse/tools/interactive-plan/server.ts";
@@ -5036,6 +5038,177 @@ describe("interactive plan review state and handoff", () => {
       }
       expect(await readFeedback(planDir)).toEqual([]);
     });
+  });
+});
+
+describe("anchor re-resolution engine (AF-1)", () => {
+  const QUOTE = "picked Bun for the runtime";
+  const BASE_TEXT = `Intro filler that sets the scene. The team ${QUOTE}. Trailing wrap-up sentence.`;
+  const ORIGINAL_OFFSET = BASE_TEXT.indexOf(QUOTE);
+
+  test("marks exact when the quote is unchanged at its recorded offset (AF-1)", () => {
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET }, BASE_TEXT);
+
+    expect(resolved).toEqual({ blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET, status: "exact" });
+  });
+
+  test("stays exact within a small drift window when unrelated upstream text shifts the offset (AF-1)", () => {
+    const prefix = "Short lead-in. ";
+    const drifted = prefix + BASE_TEXT;
+
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET }, drifted);
+
+    expect(resolved.status).toBe("exact");
+    expect(resolved.startOffset).toBe(ORIGINAL_OFFSET + prefix.length);
+  });
+
+  test("marks moved when the quote appears elsewhere in the block, away from the recorded offset (AF-1)", () => {
+    const relocated = "Padding text so the quote lands far from its original offset. ".repeat(2) + QUOTE + " Trailing.";
+
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: 0 }, relocated);
+
+    expect(resolved.status).toBe("moved");
+    expect(resolved.startOffset).toBe(relocated.indexOf(QUOTE));
+  });
+
+  test("marks orphaned and keeps the original quote/offset when the quote is no longer present (AF-1)", () => {
+    const rewritten = "The team switched frameworks entirely; no trace of the old wording remains.";
+
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET }, rewritten);
+
+    expect(resolved).toEqual({ blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET, status: "orphaned" });
+  });
+
+  test("treats an empty or whitespace-only quote as orphaned (AF-1)", () => {
+    for (const quote of ["", "   ", "\n\t"]) {
+      const resolved = resolveAnchor({ blockId: "summary", quote, startOffset: 0 }, "Any block text at all.");
+
+      expect(resolved.status).toBe("orphaned");
+    }
+  });
+
+  test("resolves without crashing when the recorded offset is past the end of the current text (AF-1)", () => {
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: 9_999 }, BASE_TEXT);
+
+    expect(resolved.status).toBe("moved");
+    expect(resolved.startOffset).toBe(ORIGINAL_OFFSET);
+  });
+
+  test("picks the occurrence closest to the recorded offset when the quote repeats (AF-1)", () => {
+    const repeated = `${QUOTE}${" filler ".repeat(3)}${QUOTE}${" more filler ".repeat(6)}${QUOTE}`;
+    const firstIndex = repeated.indexOf(QUOTE);
+    const secondIndex = repeated.indexOf(QUOTE, firstIndex + 1);
+
+    const resolved = resolveAnchor({ blockId: "summary", quote: QUOTE, startOffset: secondIndex + 2 }, repeated);
+
+    expect(resolved.startOffset).toBe(secondIndex);
+    expect(resolved.status).toBe("exact");
+  });
+
+  test("resolveAnchors keeps an orphaned anchor's feedback item instead of dropping it, and passes unanchored items through (AF-1)", () => {
+    const anchoredItem: FeedbackItem = {
+      id: "f-1",
+      body: "Tighten this.",
+      status: "open",
+      createdAt: "2024-01-01T00:00:00Z",
+      anchor: { blockId: "summary", quote: QUOTE, startOffset: ORIGINAL_OFFSET },
+    };
+    const unanchoredItem: FeedbackItem = {
+      id: "f-2",
+      body: "General note.",
+      status: "open",
+      createdAt: "2024-01-01T00:00:00Z",
+    };
+
+    const resolved = resolveAnchors(
+      [anchoredItem, unanchoredItem],
+      (blockId) => (blockId === "summary" ? "Nothing here resembles the old wording anymore." : ""),
+    );
+
+    expect(resolved).toHaveLength(2);
+    expect(resolved[0].id).toBe("f-1");
+    expect(resolved[0].anchor?.status).toBe("orphaned");
+    expect(resolved[1]).toEqual(unanchoredItem);
+  });
+});
+
+interface CapturedAnchor {
+  blockId: string;
+  quote: string;
+  startOffset: number;
+}
+
+function captureAnchor(window: Window): CapturedAnchor | null {
+  return (window as unknown as { __museAnchoring: { captureSelectionAnchor(): CapturedAnchor | null } })
+    .__museAnchoring.captureSelectionAnchor();
+}
+
+function selectTextRange(window: Window, node: HappyNode, start: number, end: number): void {
+  const range = window.document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function installAnchoringScript(bodyHtml: string): Window {
+  const window = new Window();
+  window.document.write(`<!doctype html><html><body>${bodyHtml}</body></html>`);
+  const install = new Function(
+    "window",
+    "document",
+    "CSS",
+    "HTMLElement",
+    "HTMLInputElement",
+    interactivePlanInteractionScript,
+  ) as (...args: unknown[]) => void;
+  install(window, window.document, window.CSS, window.HTMLElement, window.HTMLInputElement);
+  return window;
+}
+
+describe("text-selection capture in the review client (AF-1)", () => {
+  test("captures blockId, quote, and a .ve-ip-body-relative startOffset for a selection inside a block (AF-1)", () => {
+    const block = renderBlock(
+      { id: "summary", type: "Callout", props: {}, body: "Hello world, this plan needs a nudge." },
+      { staticMode: false },
+    );
+    const window = installAnchoringScript(block);
+    const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+    const bodyText = paragraph.textContent!;
+    const start = bodyText.indexOf("world");
+    selectTextRange(window, paragraph.firstChild!, start, start + "world".length);
+
+    expect(captureAnchor(window)).toEqual({ blockId: "summary", quote: "world", startOffset: start });
+  });
+
+  test("computes startOffset relative to .ve-ip-body only, excluding the block label and title (AF-1)", () => {
+    const block = renderBlock(
+      { id: "summary", type: "Callout", props: { title: "Custom heading" }, body: "Second sentence follows." },
+      { staticMode: false },
+    );
+    const window = installAnchoringScript(block);
+    const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+    selectTextRange(window, paragraph.firstChild!, 0, "Second".length);
+
+    expect(captureAnchor(window)).toEqual({ blockId: "summary", quote: "Second", startOffset: 0 });
+  });
+
+  test("returns null for a collapsed selection (AF-1)", () => {
+    const block = renderBlock({ id: "summary", type: "Callout", props: {}, body: "Some content here." }, { staticMode: false });
+    const window = installAnchoringScript(block);
+    const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+    selectTextRange(window, paragraph.firstChild!, 2, 2);
+
+    expect(captureAnchor(window)).toBeNull();
+  });
+
+  test("returns null when the selection falls outside any [data-block-id] element (AF-1)", () => {
+    const window = installAnchoringScript('<p id="outside">Not inside a block.</p>');
+    const paragraph = queryHtml(window.document, "#outside")!;
+    selectTextRange(window, paragraph.firstChild!, 0, "Not".length);
+
+    expect(captureAnchor(window)).toBeNull();
   });
 });
 
