@@ -6467,6 +6467,105 @@ describe("hover-to-select element annotation (client) (AF-1)", () => {
     });
   });
 
+  test("annotate mode: hovering a block's title (h2) outlines it, shows the affordance, and submitting persists the title-quote anchor (AF-1)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const title = queryHtml(window.document, "#decisions h2")!;
+        hoverElement(window, title);
+
+        expect(title.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+
+        affordance.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain("Decisions");
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Rename this section.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]).toMatchObject({
+          body: "Rename this section.",
+          anchor: { blockId: "decisions", quote: "Decisions" },
+        });
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("annotate mode: hovering a non-hoverable element inside a block falls back to outlining the whole block, and submitting persists the block's title as the anchor quote (whole-block fallback)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        // The PlanSummary status pill is a <span> that sits directly inside the block's body
+        // wrapper - not a heading, paragraph, list item, or any other fine HOVERABLE_SELECTOR
+        // match - so it exercises the whole-block fallback rather than a fine-element match.
+        const pill = queryHtml(window.document, "#summary .ve-ip-pill")!;
+        const blockSection = queryHtml(window.document, "#summary")!;
+        hoverElement(window, pill);
+
+        expect(pill.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+        expect(blockSection.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+
+        affordance.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain("Minimal Interactive Plan");
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Needs a stronger status callout.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]).toMatchObject({
+          body: "Needs a stronger status callout.",
+          anchor: { blockId: "summary", quote: "Minimal Interactive Plan", startOffset: 0 },
+        });
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
   test("explore mode: hovering the same element shows no affordance", async () => {
     await withFixture("minimal-plan", async (planDir) => {
       const server = await servePlan(planDir, 0);
@@ -6569,6 +6668,171 @@ describe("hover-to-select element annotation (client) (AF-1)", () => {
   });
 });
 
+describe("annotate target lock (client) (U-annotate-lock)", () => {
+  test("clicking a hovered qualifying target locks it: a later hover on a different element neither moves the outline nor changes the pending anchor, and submitting persists the locked target", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const fullText = paragraph.textContent!;
+        hoverElement(window, paragraph);
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+
+        // Click the currently-outlined target to lock onto it; this opens the composer directly,
+        // the same way clicking the affordance does.
+        paragraph.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain(fullText);
+
+        // Moving the pointer toward a different qualifying element (the decisions title) must
+        // not steal the lock: the paragraph stays outlined and the title never does.
+        const title = queryHtml(window.document, "#decisions h2")!;
+        hoverElement(window, title);
+
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+        expect(title.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain(fullText);
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Comment on the locked paragraph.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]).toMatchObject({
+          body: "Comment on the locked paragraph.",
+          anchor: { blockId: "summary", quote: fullText },
+        });
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("submitting a locked annotation unlocks: hovering afterward outlines a fresh element again", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        hoverElement(window, paragraph);
+        paragraph.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Done with this one.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+        await settleClientRequests(tracker, 5);
+
+        expect(composer.hasAttribute("hidden")).toBe(true);
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+
+        const title = queryHtml(window.document, "#decisions h2")!;
+        hoverElement(window, title);
+        expect(title.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+        expect(queryHtml(window.document, "[data-feedback-affordance]")!.hasAttribute("hidden")).toBe(false);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("Escape cancels a locked composer and clears the lock: hovering afterward works again", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        hoverElement(window, paragraph);
+        paragraph.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+
+        window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+        expect(composer.hasAttribute("hidden")).toBe(true);
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+
+        const title = queryHtml(window.document, "#decisions h2")!;
+        hoverElement(window, title);
+        expect(title.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("clicking a Mermaid sketch toggle in annotate mode still toggles sketch mode instead of locking an annotation (native-control exclusion)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const sketchToggle = queryHtml(window.document, '[data-diagram-id="flow"] [data-sketch-toggle]')!;
+        sketchToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        expect(sketchToggle.getAttribute("aria-pressed")).toBe("true");
+        expect(queryHtml(window.document, '[data-diagram-id="flow"] .ve-ip-sketch-overlay')).not.toBeNull();
+        expect(queryHtml(window.document, "[data-feedback-composer]")).toBeNull();
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
 describe("captureElementAnchor (client) (AF-1)", () => {
   function captureElementAnchorFor(window: Window, el: HappyElement): CapturedAnchor | null {
     return (window as unknown as { __museAnchoring: { captureElementAnchor(el: HappyElement): CapturedAnchor | null } })
@@ -6615,6 +6879,42 @@ describe("captureElementAnchor (client) (AF-1)", () => {
     emptyLabel.textContent = "";
 
     expect(captureElementAnchorFor(window, emptyLabel)).toBeNull();
+  });
+
+  test("returns the block's title as the quote when given the whole block section (whole-block fallback), not the section's full text", () => {
+    const block = renderBlock(
+      {
+        id: "dashboard",
+        type: "StatusDashboard",
+        props: { title: "Ship Readiness" },
+        body: "Tests | 92% | good\nCoverage | 81% | warn",
+      },
+      { staticMode: false },
+    );
+    const window = installAnchoringScript(block);
+    const section = queryHtml(window.document, "#dashboard")!;
+
+    expect(captureElementAnchorFor(window, section)).toEqual({
+      blockId: "dashboard",
+      quote: "Ship Readiness",
+      startOffset: 0,
+    });
+    // Not the giant full-section text (every KPI row concatenated together).
+    expect(section.textContent).not.toBe("Ship Readiness");
+    expect(section.textContent!.length).toBeGreaterThan("Ship Readiness".length);
+  });
+
+  test("falls back to the block's type label when the title heading is missing from the section", () => {
+    const block = renderBlock({ id: "summary", type: "Callout", props: {}, body: "Some content." }, { staticMode: false });
+    const window = installAnchoringScript(block);
+    const section = queryHtml(window.document, "#summary")!;
+    section.querySelector("h2")?.remove();
+
+    expect(captureElementAnchorFor(window, section)).toEqual({
+      blockId: "summary",
+      quote: "Callout",
+      startOffset: 0,
+    });
   });
 });
 

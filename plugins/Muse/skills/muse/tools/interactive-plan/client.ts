@@ -629,12 +629,22 @@ export const interactivePlanInteractionScript = `
   // text won't share verbatim; startOffset falls back to 0 when that normalized quote isn't a
   // literal substring of the block's text (resolveAnchor in anchoring.ts still renders it, just
   // downgraded to "moved"/"orphaned" on next resolution).
+  //
+  // When el IS the whole block section (the whole-block hover fallback, U-annotate-coverage),
+  // el.textContent would be the entire block - every row of a table, every KPI in a dashboard -
+  // which makes a useless, giant quote. Use the block's own title (its <h2>, which the renderer
+  // always places as the section's own direct child) instead, or its type label if the block has
+  // no title, so the quote stays short and identifies the block the same way blockLabelFor
+  // (further below) identifies a block for the copy-as-prompt feature.
   const captureElementAnchor = (el) => {
     if (!(el instanceof HTMLElement)) return null;
     const blockEl = el.closest("[data-block-id]");
     if (!blockEl) return null;
     const blockId = blockEl.getAttribute("data-block-id");
-    const quote = el.textContent.replace(/\\s+/g, " ").trim();
+    const quoteSource = el === blockEl
+      ? (blockEl.querySelector("h2")?.textContent || blockEl.querySelector(".ve-ip-label")?.textContent || "")
+      : el.textContent;
+    const quote = (quoteSource || "").replace(/\\s+/g, " ").trim();
     if (!quote) return null;
     const text = blockTextFor(blockId);
     const startOffset = text.indexOf(quote);
@@ -942,15 +952,27 @@ export const interactivePlanInteractionScript = `
       if (composerEl) composerEl.hidden = true;
     };
 
+    // Target lock (U-annotate-lock). Once a hover- or click-picked target is locked, it stays put
+    // - moving the pointer toward the affordance/composer never changes or drops it - so a
+    // reviewer can reliably comment on what they picked. unlockTarget is the single exit: it
+    // clears the lock, the outline, the affordance, and the composer together so every unlock
+    // trigger (submit, cancel, Escape, outside click, leaving annotate mode) resets to the same
+    // clean state.
+    let locked = false;
+    const unlockTarget = () => {
+      locked = false;
+      clearHoverOutline();
+      hideAffordance();
+      hideComposer();
+    };
+
     const setAnnotateMode = (on) => {
       annotateMode = on;
       document.body.dataset.annotateMode = on ? "annotate" : "explore";
       modeToggle.setAttribute("aria-pressed", String(on));
       if (modeToggleLabel) modeToggleLabel.textContent = on ? "on" : "off";
       if (!on) {
-        hideAffordance();
-        hideComposer();
-        clearHoverOutline();
+        unlockTarget();
         window.getSelection()?.removeAllRanges();
       }
       onSketchAnnotateModeChange();
@@ -988,7 +1010,10 @@ export const interactivePlanInteractionScript = `
       affordanceEl.addEventListener("mousedown", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (pendingAnchor) openComposer(pendingAnchor);
+        if (pendingAnchor) {
+          locked = true;
+          openComposer(pendingAnchor);
+        }
       });
       return affordanceEl;
     };
@@ -1014,7 +1039,7 @@ export const interactivePlanInteractionScript = `
     };
 
     document.addEventListener("selectionchange", () => {
-      if (!annotateMode) return;
+      if (!annotateMode || locked) return;
       updateAffordance();
     });
 
@@ -1028,22 +1053,31 @@ export const interactivePlanInteractionScript = `
     // never treated as "leaving" a qualifying element, so the affordance doesn't flicker while
     // the reviewer moves the pointer toward it. Wrapped in try/catch so a hover handler can never
     // throw and abort the rest of this inline script.
-    const HOVERABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,dt,dd";
+    const HOVERABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,dt,dd,figcaption,caption";
     const hasActiveSelection = () => {
       const selection = window.getSelection();
       return Boolean(selection && !selection.isCollapsed && selection.rangeCount > 0);
     };
+    // Whole-block fallback coverage (U-annotate-coverage): most block content (a title <h2>,
+    // a StatusDashboard KPI <div>, a Callout's own body wrapper) isn't a fine HOVERABLE_SELECTOR
+    // match. Rather than showing nothing, fall back to the enclosing block section itself so
+    // every block is annotatable - hovering/clicking anywhere inside a [data-block-id] block
+    // always resolves to *something*: the finest qualifying element, or the whole block.
+    const resolveAnnotateTarget = (target) => {
+      const fine = target.closest(HOVERABLE_SELECTOR);
+      if (fine && fine.closest("[data-block-id]")) return fine;
+      return target.closest("[data-block-id]");
+    };
     const handleAnnotateHover = (event) => {
       try {
-        if (!annotateMode) return;
+        if (!annotateMode || locked) return;
         const target = event.target;
         if (!(target instanceof HTMLElement)) return;
         if (affordanceEl && affordanceEl.contains(target)) return;
         if (composerEl && composerEl.contains(target)) return;
         if (hasActiveSelection()) return;
-        const candidate = target.closest(HOVERABLE_SELECTOR);
-        const qualifies = candidate && candidate.closest("[data-block-id]");
-        if (!qualifies) {
+        const candidate = resolveAnnotateTarget(target);
+        if (!candidate) {
           clearHoverOutline();
           hideAffordance();
           return;
@@ -1063,6 +1097,56 @@ export const interactivePlanInteractionScript = `
     };
     document.addEventListener("pointerover", handleAnnotateHover);
     document.addEventListener("pointermove", handleAnnotateHover);
+
+    // Click-to-lock (U-annotate-lock). A click on a currently qualifying target (the same fine-
+    // element-or-whole-block resolution the hover handler uses) locks onto it and opens the
+    // composer directly, so a reviewer can also pick a target by tapping/clicking it rather than
+    // only via the affordance. Native interactive controls (buttons, form fields, labels - e.g.
+    // the Mermaid sketch toggle, checklist checkboxes, approval buttons) are excluded so their
+    // normal click behavior is never hijacked; this exclusion holds regardless of hover state,
+    // since several of those controls are exercised in tests via a direct click with no preceding
+    // hover event. A qualifying click still calls preventDefault so a link or heading annotates
+    // instead of navigating. Wrapped in try/catch so this can never abort the rest of the script.
+    const ANNOTATE_CLICK_EXCLUDED_SELECTOR = "button, input, select, textarea, label";
+    document.addEventListener("click", (event) => {
+      try {
+        if (!annotateMode || locked) return;
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        if (affordanceEl && affordanceEl.contains(target)) return;
+        if (composerEl && composerEl.contains(target)) return;
+        if (target.closest(ANNOTATE_CLICK_EXCLUDED_SELECTOR)) return;
+        if (hasActiveSelection()) return;
+        const candidate = resolveAnnotateTarget(target);
+        if (!candidate) return;
+        const anchor = window.__museAnchoring.captureElementAnchor(candidate);
+        if (!anchor) return;
+        event.preventDefault();
+        clearHoverOutline();
+        hoverEl = candidate;
+        candidate.classList.add(HOVER_OUTLINE_CLASS);
+        pendingAnchor = anchor;
+        locked = true;
+        const el = ensureAffordance();
+        el.hidden = false;
+        positionNear(el, candidate.getBoundingClientRect());
+        openComposer(anchor);
+      } catch {
+        // Never let a click handler throw and abort the rest of this inline script.
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      try {
+        if (event.key !== "Escape") return;
+        if (!annotateMode) return;
+        if (!locked && (!composerEl || composerEl.hidden)) return;
+        event.preventDefault();
+        unlockTarget();
+      } catch {
+        // Never let a keydown handler throw and abort the rest of this inline script.
+      }
+    });
 
     // Anchor re-resolution mirrors resolveAnchor (anchoring.ts) - kept in lockstep manually since
     // this client script is inlined standalone with no bundler step to import the shared module.
@@ -1156,7 +1240,7 @@ export const interactivePlanInteractionScript = `
         + '<button type="submit" data-feedback-submit>Comment</button>'
         + "</div>";
       document.body.append(composerEl);
-      composerEl.querySelector("[data-feedback-cancel]").addEventListener("click", () => hideComposer());
+      composerEl.querySelector("[data-feedback-cancel]").addEventListener("click", () => unlockTarget());
       composerEl.addEventListener("submit", async (event) => {
         event.preventDefault();
         const input = composerEl.querySelector("[data-feedback-input]");
@@ -1164,8 +1248,7 @@ export const interactivePlanInteractionScript = `
         const anchor = pendingAnchor;
         if (!body || !anchor) return;
         input.value = "";
-        hideComposer();
-        hideAffordance();
+        unlockTarget();
         window.getSelection()?.removeAllRanges();
         try {
           const created = await postJson("/api/feedback", { anchor, body });
@@ -1191,7 +1274,7 @@ export const interactivePlanInteractionScript = `
     document.addEventListener("mousedown", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement) || !composerEl || composerEl.hidden) return;
-      if (!composerEl.contains(target)) hideComposer();
+      if (!composerEl.contains(target)) unlockTarget();
     });
 
     hydrateFeedback();
