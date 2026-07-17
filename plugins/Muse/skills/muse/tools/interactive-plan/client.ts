@@ -916,7 +916,7 @@ export const interactivePlanInteractionScript = `
       annotateMode = on;
       document.body.dataset.annotateMode = on ? "annotate" : "explore";
       modeToggle.setAttribute("aria-pressed", String(on));
-      if (modeToggleLabel) modeToggleLabel.textContent = on ? "Annotate" : "Explore";
+      if (modeToggleLabel) modeToggleLabel.textContent = on ? "on" : "off";
       if (!on) {
         hideAffordance();
         hideComposer();
@@ -935,9 +935,12 @@ export const interactivePlanInteractionScript = `
     });
 
     const positionNear = (el, rect) => {
-      const top = Math.max(8, rect.top + window.scrollY - el.offsetHeight - 10);
-      const maxLeft = window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8;
-      const left = Math.min(Math.max(8, rect.left + window.scrollX), Math.max(8, maxLeft));
+      // The affordance and composer are position:fixed, so getBoundingClientRect's
+      // viewport coordinates are used directly. Adding scrollX/scrollY would double-count
+      // the scroll offset and strand the element far below the selection it belongs to.
+      const top = Math.max(8, rect.top - el.offsetHeight - 10);
+      const maxLeft = document.documentElement.clientWidth - el.offsetWidth - 8;
+      const left = Math.min(Math.max(8, rect.left), Math.max(8, maxLeft));
       el.style.top = top + "px";
       el.style.left = left + "px";
     };

@@ -145,7 +145,13 @@ code, pre, .ve-ip-label, .ve-ip-kicker, .ve-ip-nav, .code-file__header { font-fa
   cursor: pointer;
 }
 .ve-ip-theme-toggle { padding: .35rem .75rem; }
-[data-mode-toggle][aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.ve-ip-switch { display: inline-flex; align-items: center; gap: .5rem; padding: .3rem .7rem; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.ve-ip-switch[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.ve-ip-switch-track { position: relative; width: 1.8rem; height: 1rem; border-radius: 999px; background: var(--border-strong); transition: background .15s ease; flex: none; }
+.ve-ip-switch[aria-pressed="true"] .ve-ip-switch-track { background: var(--accent); }
+.ve-ip-switch-thumb { position: absolute; top: 2px; left: 2px; width: calc(1rem - 4px); height: calc(1rem - 4px); border-radius: 50%; background: var(--surface); transition: transform .15s ease; }
+.ve-ip-switch[aria-pressed="true"] .ve-ip-switch-thumb { transform: translateX(.8rem); }
+.ve-ip-switch-text { font-family: var(--font-mono); font-size: .78rem; white-space: nowrap; }
 .ve-ip-annotate-affordance {
   position: fixed;
   z-index: 8;
@@ -1095,7 +1101,7 @@ function layoutCurtainMarkup(): string {
 }
 
 function modeToggleMarkup(): string {
-  return `<span>Mode</span><button type="button" class="ve-ip-theme-toggle" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span data-mode-toggle-label>Explore</span></button><button type="button" class="ve-ip-theme-toggle" data-copy-prompt title="Copy the review feedback and chat transcript as a prompt for a manual agent">Copy as prompt</button>`;
+  return `<button type="button" class="ve-ip-switch" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span class="ve-ip-switch-track" aria-hidden="true"><span class="ve-ip-switch-thumb"></span></span><span class="ve-ip-switch-text">Annotate <span data-mode-toggle-label>off</span></span></button><button type="button" class="ve-ip-theme-toggle" data-copy-prompt title="Copy the review feedback and chat transcript as a prompt for a manual agent">Copy as prompt</button>`;
 }
 
 function chatDrawerMarkup(): string {
