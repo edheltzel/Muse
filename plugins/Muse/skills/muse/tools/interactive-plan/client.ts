@@ -901,20 +901,46 @@ export const interactivePlanInteractionScript = `
   applyCopyPromptEmphasis("waiting");
   onSessionEvent("presence", (event) => applyCopyPromptEmphasis(event.presence));
 
+  // Confirmation glyph for the hint control (U8 fix 3): swapped in for the copy icon on a
+  // successful copy, then reverted after COPY_PROMPT_HINT_CONFIRM_MS so the calm confirmation
+  // doesn't linger.
+  const COPY_PROMPT_HINT_CHECK_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  const COPY_PROMPT_HINT_CONFIRM_MS = 1600;
+
   document.addEventListener("click", async (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const trigger = target.closest("[data-copy-prompt], [data-copy-prompt-hint]");
     if (!trigger) return;
-    const original = trigger.textContent;
+    // The chrome control (data-copy-prompt) is a plain text button; the drawer hint control
+    // (data-copy-prompt-hint) has an icon + label span (U8 fix 3) - swap only the label text and
+    // icon so the confirmation never clobbers that structure.
+    const hintIcon = trigger.querySelector("[data-copy-prompt-hint-icon]");
+    const hintLabel = trigger.querySelector("[data-copy-prompt-hint-label]");
+    const originalText = trigger.textContent;
+    const originalIcon = hintIcon ? hintIcon.innerHTML : null;
+    const originalLabel = hintLabel ? hintLabel.textContent : null;
+    let copied = false;
     try {
       const prompt = await composeAgentPrompt();
-      const copied = await copyTextToClipboard(prompt);
-      trigger.textContent = copied ? "Copied" : "Copy failed";
+      copied = await copyTextToClipboard(prompt);
     } catch {
-      trigger.textContent = "Copy failed";
+      copied = false;
     }
-    window.setTimeout(() => { trigger.textContent = original; }, 1600);
+    if (hintLabel) {
+      hintLabel.textContent = copied ? "Copied" : "Copy failed";
+      if (copied && hintIcon) hintIcon.innerHTML = COPY_PROMPT_HINT_CHECK_ICON;
+    } else {
+      trigger.textContent = copied ? "Copied" : "Copy failed";
+    }
+    window.setTimeout(() => {
+      if (hintLabel) {
+        hintLabel.textContent = originalLabel;
+        if (hintIcon) hintIcon.innerHTML = originalIcon;
+      } else {
+        trigger.textContent = originalText;
+      }
+    }, COPY_PROMPT_HINT_CONFIRM_MS);
   });
 
   // Annotate/explore mode toggle + anchored feedback (U6). Defaults to "explore" so the page

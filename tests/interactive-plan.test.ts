@@ -6182,6 +6182,56 @@ describe("interactive plan chat drawer (client)", () => {
       }
     });
   });
+
+  test("waiting presence state (no agent connected) is colored via --danger and the hint explains how to connect (P1 fixes)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        // The rendered stylesheet must carry a waiting-state rule - previously absent, leaving
+        // the no-agent state an unstyled, easy-to-miss gray identical to the resting label color.
+        expect(html).toContain('.ve-ip-chat-presence[data-presence-state="waiting"] { color: var(--danger); }');
+        expect(html).toContain('.ve-ip-chat-presence[data-presence-state="waiting"] .ve-ip-chat-presence-dot { background: var(--danger); }');
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 3);
+
+        const presence = window.document.querySelector("[data-chat-presence]") as HappyHTMLElement;
+        const hint = window.document.querySelector("[data-chat-hint]");
+        expect(presence.getAttribute("data-presence-state")).toBe("waiting");
+        // The teach-copy explains HOW an agent connects, not just that one hasn't yet.
+        expect(hint?.textContent).toMatch(/connects|watching/i);
+        expect(hint?.textContent).toContain("waits for it");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("composer bottom-aligns the textarea and send button on a shared baseline (P2 fix 4)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        expect(html).toContain(".ve-ip-chat-composer {\n  display: flex;\n  align-items: flex-end;");
+        // The button no longer needs its own align-self now that the composer bottom-aligns
+        // every child; its rule should carry a min-height instead so it doesn't look tiny next
+        // to a taller textarea.
+        expect(html).not.toContain("align-self: flex-end;\n  background: var(--text);");
+        expect(html).toMatch(/\.ve-ip-chat-composer button \{[^}]*min-height: 2\.35rem;/);
+      } finally {
+        server.stop(true);
+      }
+    });
+  });
 });
 
 describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", () => {
@@ -7318,6 +7368,46 @@ describe("copy-everything-as-a-prompt (client) (U8)", () => {
         expect(executedCommand).toBe("copy");
         expect(copiedValue).toContain("Use the fallback path here.");
         expect(copyButton.textContent).toBe("Copied");
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("the hint control's confirmation swaps icon + label to a checkmark and reverts after a short delay (P2 fix 3)", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const hintButton = queryHtml(window.document, "[data-copy-prompt-hint]")!;
+        const hintIcon = queryHtml(window.document, "[data-copy-prompt-hint-icon]")!;
+        const hintLabel = queryHtml(window.document, "[data-copy-prompt-hint-label]")!;
+        expect(hintIcon.querySelector("svg")).not.toBeNull();
+        expect(hintLabel.textContent).toBe("Copy as a prompt for a manual agent");
+
+        hintButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+        await settleClientRequests(tracker, 6);
+
+        const copied = await window.navigator.clipboard.readText();
+        expect(copied).toContain("Review feedback for Minimal Interactive Plan: apply the following changes.");
+        // Calm confirmation: label + icon swap to a checkmark, and the trigger stays a single
+        // stable button (no separate "copied" element grafted on) so its accessible action never
+        // splits in two.
+        expect(hintLabel.textContent).toBe("Copied");
+        expect(hintIcon.innerHTML).toContain("polyline");
+
+        await new Promise((resolve) => setTimeout(resolve, 1700));
+        expect(hintLabel.textContent).toBe("Copy as a prompt for a manual agent");
+        expect(hintIcon.innerHTML).not.toContain("polyline");
       } finally {
         window?.close();
         server.stop(true);

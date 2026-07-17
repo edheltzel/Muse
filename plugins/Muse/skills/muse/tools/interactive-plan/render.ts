@@ -909,6 +909,8 @@ tr:last-child td { border-bottom: 0; }
 .ve-ip-chat-presence[data-presence-state="listening"] .ve-ip-chat-presence-dot { background: var(--ok); }
 .ve-ip-chat-presence[data-presence-state="working"] { color: var(--warn); }
 .ve-ip-chat-presence[data-presence-state="working"] .ve-ip-chat-presence-dot { background: var(--warn); }
+.ve-ip-chat-presence[data-presence-state="waiting"] { color: var(--danger); }
+.ve-ip-chat-presence[data-presence-state="waiting"] .ve-ip-chat-presence-dot { background: var(--danger); }
 .ve-ip-chat-hint {
   margin: 0;
   padding: .45rem .9rem 0;
@@ -917,16 +919,23 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-copy-prompt-hint {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
   margin: .55rem .9rem 0;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  padding: .4rem .85rem;
-  color: var(--text);
-  background: var(--accent-soft);
+  border: 0;
+  border-radius: 6px;
+  padding: .15rem .1rem;
+  color: var(--accent);
+  background: transparent;
   cursor: pointer;
   font-family: var(--font-mono);
-  font-size: .78rem;
+  font-size: .76rem;
 }
+.ve-ip-copy-prompt-hint:hover,
+.ve-ip-copy-prompt-hint:focus-visible { text-decoration: underline; }
+.ve-ip-copy-prompt-hint-icon { display: inline-flex; }
+.ve-ip-copy-prompt-hint-icon svg { display: block; width: 14px; height: 14px; }
 .ve-ip-copy-prompt-hint[hidden] { display: none; }
 .ve-ip-chat-messages {
   flex: 1;
@@ -971,6 +980,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-chat-composer {
   display: flex;
+  align-items: flex-end;
   gap: .5rem;
   padding: .7rem .9rem;
   border-top: 1px solid var(--border);
@@ -988,11 +998,11 @@ tr:last-child td { border-bottom: 0; }
 .ve-ip-chat-composer button {
   border: 0;
   border-radius: 999px;
-  padding: .5rem .9rem;
+  padding: .55rem .95rem;
+  min-height: 2.35rem;
   background: var(--text);
   color: var(--surface);
   cursor: pointer;
-  align-self: flex-end;
 }
 .ve-ip-chat-composer button:disabled,
 .ve-ip-chat-composer textarea:disabled {
@@ -1105,6 +1115,10 @@ function modeToggleMarkup(): string {
   return `<button type="button" class="ve-ip-switch" data-mode-toggle aria-pressed="false" title="Toggle annotate mode (⌘I / Ctrl+I)"><span class="ve-ip-switch-track" aria-hidden="true"><span class="ve-ip-switch-thumb"></span></span><span class="ve-ip-switch-text">Annotate <span data-mode-toggle-label>off</span></span></button><button type="button" class="ve-ip-theme-toggle" data-copy-prompt title="Copy the review feedback and chat transcript as a prompt for a manual agent">Copy as prompt</button>`;
 }
 
+// Two-rectangle "copy" glyph (currentColor, no external assets), swapped for a checkmark on
+// confirmation by the client script (U8 copy-prompt-hint control).
+const COPY_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+
 function chatDrawerMarkup(): string {
   return `<section class="ve-ip-chat" data-chat-drawer>
     <button type="button" class="ve-ip-chat-toggle" data-chat-toggle aria-expanded="false" aria-controls="ve-ip-chat-panel">
@@ -1121,8 +1135,8 @@ function chatDrawerMarkup(): string {
         <button type="button" class="ve-ip-chat-close" data-chat-close aria-label="Collapse chat">&times;</button>
       </header>
       <div class="ve-ip-chat-messages" data-chat-messages role="log" aria-live="polite"></div>
-      <p class="ve-ip-chat-hint" data-chat-hint hidden>No agent connected. Messages will be waiting when one joins.</p>
-      <button type="button" class="ve-ip-copy-prompt-hint" data-copy-prompt-hint hidden>Copy feedback as a prompt for a manual agent</button>
+      <p class="ve-ip-chat-hint" data-chat-hint hidden>No agent is watching yet. Your coding agent connects when it runs against this plan &mdash; anything you send now waits for it.</p>
+      <button type="button" class="ve-ip-copy-prompt-hint" data-copy-prompt-hint hidden><span class="ve-ip-copy-prompt-hint-icon" data-copy-prompt-hint-icon aria-hidden="true">${COPY_ICON_SVG}</span><span data-copy-prompt-hint-label>Copy as a prompt for a manual agent</span></button>
       <form class="ve-ip-chat-composer" data-chat-composer>
         <textarea data-chat-input placeholder="Message the agent&hellip;" rows="2"></textarea>
         <button type="submit" data-chat-send>Send</button>
