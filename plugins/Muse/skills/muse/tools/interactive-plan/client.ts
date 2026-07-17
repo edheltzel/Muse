@@ -621,7 +621,27 @@ export const interactivePlanInteractionScript = `
     return { blockId, quote, startOffset: preRange.toString().length };
   };
 
-  window.__museAnchoring = { blockTextFor, captureSelectionAnchor };
+  // Whole-element anchoring (hover-to-select, U-annotate-hover). Captures a meaningful text
+  // element (a heading, paragraph, list item, etc.) as an Anchor-shaped
+  // { blockId, quote, startOffset }, mirroring captureSelectionAnchor above but for an entire
+  // element instead of a Selection. The quote is whitespace-collapsed and trimmed since an
+  // element's textContent can carry incidental newlines/indentation the block's own rendered
+  // text won't share verbatim; startOffset falls back to 0 when that normalized quote isn't a
+  // literal substring of the block's text (resolveAnchor in anchoring.ts still renders it, just
+  // downgraded to "moved"/"orphaned" on next resolution).
+  const captureElementAnchor = (el) => {
+    if (!(el instanceof HTMLElement)) return null;
+    const blockEl = el.closest("[data-block-id]");
+    if (!blockEl) return null;
+    const blockId = blockEl.getAttribute("data-block-id");
+    const quote = el.textContent.replace(/\\s+/g, " ").trim();
+    if (!quote) return null;
+    const text = blockTextFor(blockId);
+    const startOffset = text.indexOf(quote);
+    return { blockId, quote, startOffset: startOffset === -1 ? 0 : startOffset };
+  };
+
+  window.__museAnchoring = { blockTextFor, captureSelectionAnchor, captureElementAnchor };
 
   // Shared /api/events dispatcher (U4). Opens one EventSource for the session's presence,
   // review-update, and agent-reply events and fans each named SSE event out to whatever
@@ -903,6 +923,16 @@ export const interactivePlanInteractionScript = `
     // a no-op placeholder here so setAnnotateMode(false) below can call it immediately without a
     // temporal-dead-zone reference error, regardless of definition order.
     let onSketchAnnotateModeChange = () => {};
+    // Hover-to-select element annotation (see the pointerover/pointermove wiring further below).
+    // Declared here, ahead of setAnnotateMode, for the same temporal-dead-zone reason as
+    // onSketchAnnotateModeChange above: setAnnotateMode(false) runs immediately below and must
+    // be able to call clearHoverOutline right away.
+    let hoverEl = null;
+    const HOVER_OUTLINE_CLASS = "ve-ip-annotate-hover-target";
+    const clearHoverOutline = () => {
+      if (hoverEl) hoverEl.classList.remove(HOVER_OUTLINE_CLASS);
+      hoverEl = null;
+    };
 
     const hideAffordance = () => {
       if (affordanceEl) affordanceEl.hidden = true;
@@ -920,6 +950,7 @@ export const interactivePlanInteractionScript = `
       if (!on) {
         hideAffordance();
         hideComposer();
+        clearHoverOutline();
         window.getSelection()?.removeAllRanges();
       }
       onSketchAnnotateModeChange();
@@ -973,6 +1004,9 @@ export const interactivePlanInteractionScript = `
         hideAffordance();
         return;
       }
+      // A real text selection always wins over a hover-outlined element (see the hover wiring
+      // below): clear any hover outline so the two paths never show conflicting affordances.
+      clearHoverOutline();
       pendingAnchor = anchor;
       const el = ensureAffordance();
       el.hidden = false;
@@ -983,6 +1017,52 @@ export const interactivePlanInteractionScript = `
       if (!annotateMode) return;
       updateAffordance();
     });
+
+    // Hover-to-select element annotation. In annotate mode, hovering a meaningful text element
+    // inside a block (a heading, paragraph, list item, table cell, etc.) outlines it and shows
+    // the "Comment to agent" affordance anchored to that whole element, so a reviewer can
+    // annotate a title or paragraph without dragging a text selection. A real text selection
+    // always takes precedence: this handler bails out whenever one exists (updateAffordance
+    // above already owns showing/positioning the affordance for it, and clears any hover outline
+    // the moment it captures a selection anchor). Hovering the affordance/composer themselves is
+    // never treated as "leaving" a qualifying element, so the affordance doesn't flicker while
+    // the reviewer moves the pointer toward it. Wrapped in try/catch so a hover handler can never
+    // throw and abort the rest of this inline script.
+    const HOVERABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,dt,dd";
+    const hasActiveSelection = () => {
+      const selection = window.getSelection();
+      return Boolean(selection && !selection.isCollapsed && selection.rangeCount > 0);
+    };
+    const handleAnnotateHover = (event) => {
+      try {
+        if (!annotateMode) return;
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        if (affordanceEl && affordanceEl.contains(target)) return;
+        if (composerEl && composerEl.contains(target)) return;
+        if (hasActiveSelection()) return;
+        const candidate = target.closest(HOVERABLE_SELECTOR);
+        const qualifies = candidate && candidate.closest("[data-block-id]");
+        if (!qualifies) {
+          clearHoverOutline();
+          hideAffordance();
+          return;
+        }
+        if (candidate === hoverEl) return;
+        clearHoverOutline();
+        hoverEl = candidate;
+        candidate.classList.add(HOVER_OUTLINE_CLASS);
+        pendingAnchor = window.__museAnchoring.captureElementAnchor(candidate);
+        if (!pendingAnchor) return;
+        const el = ensureAffordance();
+        el.hidden = false;
+        positionNear(el, candidate.getBoundingClientRect());
+      } catch {
+        // Never let a hover handler throw and abort the rest of this inline script.
+      }
+    };
+    document.addEventListener("pointerover", handleAnnotateHover);
+    document.addEventListener("pointermove", handleAnnotateHover);
 
     // Anchor re-resolution mirrors resolveAnchor (anchoring.ts) - kept in lockstep manually since
     // this client script is inlined standalone with no bundler step to import the shared module.

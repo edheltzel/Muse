@@ -168,6 +168,7 @@ code, pre, .ve-ip-label, .ve-ip-kicker, .ve-ip-nav, .code-file__header { font-fa
   cursor: pointer;
 }
 .ve-ip-annotate-affordance[hidden] { display: none; }
+.ve-ip-annotate-hover-target { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 .ve-ip-annotate-composer {
   position: fixed;
   z-index: 8;

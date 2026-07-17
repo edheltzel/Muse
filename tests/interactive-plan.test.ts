@@ -6245,6 +6245,49 @@ describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", ()
     });
   });
 
+  test("positions the affordance from the selection's viewport rect directly, not double-counting page scroll (AF-1)", async () => {
+    // Regression guard for a fixed bug: positionNear used to add window.scrollX/scrollY on top
+    // of the already-viewport-relative getBoundingClientRect() coordinates. Since the affordance
+    // is position:fixed (already viewport-relative), that double-counted scroll and stranded the
+    // button far below the selection whenever the page was scrolled. This asserts the affordance
+    // lands near the top of the viewport even with a large scroll offset in effect - it fails
+    // under the old `rect.top + window.scrollY` math (which would push style.top down by roughly
+    // the scroll offset) and passes under the current rect-only math.
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        window.scrollTo(0, 600);
+        expect(window.scrollY).toBe(600);
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const bodyText = paragraph.textContent!;
+        const quote = "Muse interactive pipeline";
+        const start = bodyText.indexOf(quote);
+        selectTextRange(window, paragraph.firstChild!, start, start + quote.length);
+        window.document.dispatchEvent(new window.Event("selectionchange"));
+
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+        expect(parseFloat(affordance.style.top)).toBeLessThan(100);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
   test("explore mode suppresses the affordance for a selection, and a normal click still passes through (AF-1)", async () => {
     await withFixture("minimal-plan", async (planDir) => {
       const server = await servePlan(planDir, 0);
@@ -6368,6 +6411,210 @@ describe("annotate/explore mode and anchored feedback (client) (AF-1, AF-4)", ()
         server.stop(true);
       }
     });
+  });
+});
+
+function hoverElement(window: Window, target: HappyElement): void {
+  target.dispatchEvent(new window.PointerEvent("pointerover", { bubbles: true, cancelable: true }));
+}
+
+describe("hover-to-select element annotation (client) (AF-1)", () => {
+  test("annotate mode: hovering a block's paragraph outlines it, shows the affordance, and submitting persists the whole-element anchor", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const fullText = paragraph.textContent!;
+        hoverElement(window, paragraph);
+
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+
+        affordance.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.hasAttribute("hidden")).toBe(false);
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain(fullText);
+
+        const textarea = composer.querySelector("[data-feedback-input]") as HappyHTMLElement & { value: string };
+        textarea.value = "Tighten this whole paragraph.";
+        composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+
+        await settleClientRequests(tracker, 5);
+
+        const feedback = await readFeedback(planDir);
+        expect(feedback).toHaveLength(1);
+        expect(feedback[0]).toMatchObject({
+          body: "Tighten this whole paragraph.",
+          anchor: { blockId: "summary", quote: fullText, startOffset: 0 },
+        });
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("explore mode: hovering the same element shows no affordance", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        expect(window.document.body.dataset.annotateMode).toBe("explore");
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        hoverElement(window, paragraph);
+
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+        expect(window.document.querySelector("[data-feedback-affordance]")).toBeNull();
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("an active text selection takes precedence over a hover on a different element", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        const bodyText = paragraph.textContent!;
+        const selectedQuote = "Muse interactive pipeline";
+        const start = bodyText.indexOf(selectedQuote);
+        selectTextRange(window, paragraph.firstChild!, start, start + selectedQuote.length);
+        window.document.dispatchEvent(new window.Event("selectionchange"));
+
+        // Hover a different qualifying element (the decisions block's title) while the
+        // selection is still active; the selection-based affordance must not be overridden.
+        const decisionsHeading = queryHtml(window.document, "#decisions h2")!;
+        hoverElement(window, decisionsHeading);
+
+        expect(decisionsHeading.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+        const affordance = queryHtml(window.document, "[data-feedback-affordance]")!;
+        expect(affordance.hasAttribute("hidden")).toBe(false);
+
+        affordance.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        const composer = queryHtml(window.document, "[data-feedback-composer]")!;
+        expect(composer.querySelector("[data-feedback-quote]")?.textContent).toContain(selectedQuote);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+
+  test("leaving a hovered element for a non-qualifying target removes the outline and hides the affordance", async () => {
+    await withFixture("minimal-plan", async (planDir) => {
+      const server = await servePlan(planDir, 0);
+      let window: Window | undefined;
+      try {
+        if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const baseUrl = `http://localhost:${server.port}/`;
+        const html = await (await fetch(baseUrl)).text();
+        const tracker = trackClientFetch(baseUrl);
+
+        window = installReviewClient(html, baseUrl, tracker.fetch);
+        await settleClientRequests(tracker, 4);
+
+        const modeToggle = queryHtml(window.document, "[data-mode-toggle]")!;
+        modeToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+        const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+        hoverElement(window, paragraph);
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(true);
+
+        const nav = queryHtml(window.document, ".ve-ip-nav")!;
+        hoverElement(window, nav);
+
+        expect(paragraph.classList.contains("ve-ip-annotate-hover-target")).toBe(false);
+        expect(queryHtml(window.document, "[data-feedback-affordance]")!.hasAttribute("hidden")).toBe(true);
+      } finally {
+        window?.close();
+        server.stop(true);
+      }
+    });
+  });
+});
+
+describe("captureElementAnchor (client) (AF-1)", () => {
+  function captureElementAnchorFor(window: Window, el: HappyElement): CapturedAnchor | null {
+    return (window as unknown as { __museAnchoring: { captureElementAnchor(el: HappyElement): CapturedAnchor | null } })
+      .__museAnchoring.captureElementAnchor(el);
+  }
+
+  test("returns blockId, normalized quote, and startOffset for an element inside a block", () => {
+    const block = renderBlock(
+      { id: "summary", type: "Callout", props: {}, body: "Hello world, this plan needs a nudge." },
+      { staticMode: false },
+    );
+    const window = installAnchoringScript(block);
+    const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+
+    expect(captureElementAnchorFor(window, paragraph)).toEqual({
+      blockId: "summary",
+      quote: "Hello world, this plan needs a nudge.",
+      startOffset: 0,
+    });
+  });
+
+  test("collapses internal whitespace in the captured quote", () => {
+    const block = renderBlock(
+      { id: "summary", type: "Callout", props: {}, body: "Multiple   spaces\nand a newline right here." },
+      { staticMode: false },
+    );
+    const window = installAnchoringScript(block);
+    const paragraph = queryHtml(window.document, "#summary .ve-ip-body p")!;
+
+    expect(captureElementAnchorFor(window, paragraph)!.quote).toBe("Multiple spaces and a newline right here.");
+  });
+
+  test("returns null for an element outside any block", () => {
+    const window = installAnchoringScript('<p id="outside">Not inside a block.</p>');
+    const paragraph = queryHtml(window.document, "#outside")!;
+
+    expect(captureElementAnchorFor(window, paragraph)).toBeNull();
+  });
+
+  test("returns null for an element with no text", () => {
+    const block = renderBlock({ id: "summary", type: "Callout", props: {}, body: "Some content." }, { staticMode: false });
+    const window = installAnchoringScript(block);
+    const emptyLabel = queryHtml(window.document, "#summary .ve-ip-label")!;
+    emptyLabel.textContent = "";
+
+    expect(captureElementAnchorFor(window, emptyLabel)).toBeNull();
   });
 });
 
