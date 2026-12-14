@@ -1,3 +1,4 @@
+import { serializeRawHtml } from "./raw-html-policy";
 import { type MdxBlock } from "./schema";
 import { getRendererOwnedIdsByRole, MDX_COMPONENT_META, type MdxComponentName, splitLines, splitPipeFields, splitTabPanels } from "./shared";
 
@@ -172,7 +173,7 @@ function renderApprovalGate(block: MdxBlock, context: RenderContext): string {
 }
 
 function renderWireframe(block: MdxBlock): string {
-  return card(block, "ve-ip-card", `<div class="ve-ip-wireframe" data-surface="${escapeHtml(block.props.surface ?? "browser")}">${block.body}</div>`);
+  return card(block, "ve-ip-card", `<div class="ve-ip-wireframe" data-surface="${escapeHtml(block.props.surface ?? "browser")}">${serializeRawHtml(block.body)}</div>`);
 }
 
 function renderBeforeAfter(block: MdxBlock): string {

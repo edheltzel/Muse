@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,8 @@ import puppeteer, { type Browser, type Page } from "puppeteer";
 
 import { renderBlock } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts";
 import { interactivePlanInteractionScript } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/client.ts";
-import { renderPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
+import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
+import { renderPlanFolder, renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
 
 type TabType = "Tabs" | "DiffTabs";
 
@@ -106,7 +108,9 @@ async function closeManagedBrowser(browser: Browser, child: ChildProcess | null)
   if (cleanupFailure) throw cleanupFailure;
 }
 
-describe("interactive plan tabs in managed Chrome for Testing", () => {
+const chromeAvailable = existsSync(await puppeteer.executablePath());
+
+describe.skipIf(!chromeAvailable && !process.env.CI)("interactive plan tabs in managed Chrome for Testing", () => {
   let browser: Browser | undefined;
   let browserProcess: ChildProcess | null = null;
   let primaryFailure: unknown;
@@ -389,6 +393,45 @@ describe("interactive plan tabs in managed Chrome for Testing", () => {
       }
       throw error;
     }
+  });
+
+  test.each(["Wireframe", "StateGallery"] as const)("%s with an unmatched closing tag cannot cover the Approve button", async (type) => {
+    const planDir = await mkdtemp(join(tmpdir(), "muse-overlay-"));
+    try {
+      await writeFile(join(planDir, "plan.mdx"), `<${type} id="raw"></div><div style="position:fixed;inset:0;z-index:2147483647;background:red">overlay</div></${type}>\n<ApprovalGate id="approval">Approve this plan.</ApprovalGate>\n`);
+      const html = await renderPlanHtml(await loadPlanFolder(planDir));
+      await withPage(async (page) => {
+        await page.setViewport({ width: 1000, height: 2400 });
+        await page.setContent(html);
+        const hit = await page.evaluate(() => {
+          const button = document.querySelector("[data-approve-plan]") as HTMLElement;
+          const rect = button.getBoundingClientRect();
+          const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return { reachesButton: top === button || button.contains(top), topText: top?.textContent?.slice(0, 20) ?? "" };
+        });
+        expect(hit).toEqual({ reachesButton: true, topText: expect.any(String) });
+      });
+    } finally {
+      await rm(planDir, { recursive: true, force: true });
+    }
+  });
+
+  test.each(["Wireframe", "StateGallery"] as const)("%s keeps a leading blank line in pre and textarea, including inside template", async (type) => {
+    const body = '<pre id="pre">\n\nA</pre><textarea id="area">\n\nB</textarea><template id="tpl"><pre>\n\nC</pre><textarea>\n\nD</textarea></template>';
+    const html = renderBlock({ id: "raw", type, props: {}, body }, { staticMode: false });
+    await withPage(async (page) => {
+      await page.setContent(`<!doctype html><html><body>${html}</body></html>`);
+      const text = await page.evaluate(() => {
+        const template = (document.getElementById("tpl") as HTMLTemplateElement).content;
+        return {
+          pre: document.getElementById("pre")!.textContent,
+          area: (document.getElementById("area") as HTMLTextAreaElement).value,
+          templatePre: template.querySelector("pre")!.textContent,
+          templateArea: (template.querySelector("textarea") as HTMLTextAreaElement).value,
+        };
+      });
+      expect(text).toEqual({ pre: "\nA", area: "\nB", templatePre: "\nC", templateArea: "\nD" });
+    });
   });
 
 });

@@ -1,3 +1,4 @@
+import { findRawHtmlViolations } from "./raw-html-policy";
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { findUnquotedTagEnd, getRendererOwnedIds, KNOWN_MDX_COMPONENTS, splitLines, splitPipeFields, splitTabPanels } from "./shared";
 
@@ -417,8 +418,13 @@ export function validateBlocks(blocks: MdxBlock[], reservedIds: readonly string[
       if (authoredIds.has(block.id)) errors.push(`Duplicate MDX component id '${block.id}'`);
       else authoredIds.add(block.id);
     }
-    if (block.type === "Wireframe" && /<\/?(?:html|head|body|script)\b/i.test(block.body)) {
-      errors.push(`Wireframe '${block.id}' must be an HTML fragment without html/head/body/script tags`);
+    if ((block.type === "Wireframe" || block.type === "StateGallery") && /<\/?(?:html|head|body|script)\b/i.test(block.body)) {
+      errors.push(`${block.type} '${block.id}' must be an HTML fragment without html/head/body/script tags`);
+    }
+    if (block.type === "Wireframe" || block.type === "StateGallery") {
+      for (const finding of findRawHtmlViolations(block.body)) {
+        errors.push(`${block.type} '${block.id}' contains ${finding}; raw HTML bodies allow only inert markup`);
+      }
     }
     if (block.type === "QuestionForm" || block.type === "Checklist") {
       for (const line of splitLines(block.body)) {
