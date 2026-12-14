@@ -1,3 +1,4 @@
+import { findRawHtmlViolations } from "./raw-html-policy";
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { findUnquotedTagEnd, getRendererOwnedIds, KNOWN_MDX_COMPONENTS, splitLines, splitPipeFields, splitTabPanels } from "./shared";
 
@@ -337,29 +338,6 @@ function htmlIdScopes(source: string, documentMode: boolean): HtmlIdScope[] {
   return scopes;
 }
 
-const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "poster"]);
-
-function findActiveContent(source: string): string[] {
-  const findings: string[] = [];
-  const walk = (node: DefaultTreeAdapterTypes.Node): void => {
-    if (isHtmlElement(node)) {
-      if (node.tagName === "script") findings.push("a script element");
-      for (const { name, value } of node.attrs) {
-        const attribute = name.toLowerCase();
-        if (attribute.startsWith("on")) findings.push(`event handler attribute '${attribute}'`);
-        else if (attribute === "srcdoc") findings.push("an srcdoc attribute");
-        else if (URL_ATTRIBUTES.has(attribute) && /^javascript:/i.test(value.replace(/[\u0000-\u0020\u007f-\u009f]/g, ""))) {
-          findings.push(`a javascript: URL in '${attribute}'`);
-        }
-      }
-      if (node.tagName === "template") walk((node as DefaultTreeAdapterTypes.Template).content);
-    }
-    if ("childNodes" in node) for (const child of node.childNodes) walk(child);
-  };
-  walk(parseFragment(source));
-  return findings;
-}
-
 function findUnterminatedRawContext(source: string): string | undefined {
   for (let cursor = 0; cursor < source.length;) {
     const start = source.indexOf("<", cursor);
@@ -444,8 +422,8 @@ export function validateBlocks(blocks: MdxBlock[], reservedIds: readonly string[
       errors.push(`${block.type} '${block.id}' must be an HTML fragment without html/head/body/script tags`);
     }
     if (block.type === "Wireframe" || block.type === "StateGallery") {
-      for (const finding of new Set(findActiveContent(block.body))) {
-        errors.push(`${block.type} '${block.id}' contains ${finding}; raw HTML bodies must not run script`);
+      for (const finding of findRawHtmlViolations(block.body)) {
+        errors.push(`${block.type} '${block.id}' contains ${finding}; raw HTML bodies allow only inert markup`);
       }
     }
     if (block.type === "QuestionForm" || block.type === "Checklist") {

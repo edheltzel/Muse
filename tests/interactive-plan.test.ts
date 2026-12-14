@@ -767,13 +767,7 @@ describe("interactive plan MDX loading", () => {
   });
 
   test.each([
-    ["style", "#example[id=\"shared\"] { color: red; }"],
     ["textarea", '<div id="shared"></div>'],
-    ["title", '<div id="shared"></div>'],
-    ["xmp", '<div id="shared"></div>'],
-    ["iframe", '<div id="shared"></div>'],
-    ["noembed", '<div id="shared"></div>'],
-    ["noframes", '<div id="shared"></div>'],
   ])("matches HTML raw/RCDATA semantics for %s descendant ID inventory", async (tag, contents) => {
     const planDir = await mkdtemp(join(tmpdir(), `ve-ip-${tag}-ids-`));
     try {
