@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,7 +107,9 @@ async function closeManagedBrowser(browser: Browser, child: ChildProcess | null)
   if (cleanupFailure) throw cleanupFailure;
 }
 
-describe("interactive plan tabs in managed Chrome for Testing", () => {
+const chromeAvailable = Boolean(process.env.CI) || existsSync(await puppeteer.executablePath());
+
+describe.skipIf(!chromeAvailable)("interactive plan tabs in managed Chrome for Testing", () => {
   let browser: Browser | undefined;
   let browserProcess: ChildProcess | null = null;
   let primaryFailure: unknown;
