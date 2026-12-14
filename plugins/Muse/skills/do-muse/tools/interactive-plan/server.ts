@@ -147,17 +147,16 @@ function jsonObject(value: unknown): Record<string, unknown> {
 
 function requireMutationRequest(request: Request, url: URL, serverPort: number): void {
   const origin = request.headers.get("origin");
-  if (origin !== null) {
-    let parsedOrigin: URL | undefined;
-    try {
-      parsedOrigin = new URL(origin);
-    } catch {
-      // Invalid and opaque origins are both foreign to the local review server.
-    }
-    const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-    if (!parsedOrigin || origin === "null" || parsedOrigin.origin !== url.origin || !loopback || Number(url.port) !== serverPort) {
-      throw new Response("Foreign mutation origin", { status: 403 });
-    }
+  if (origin === null) throw new Response("Missing mutation origin", { status: 403 });
+  let parsedOrigin: URL | undefined;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    // Invalid and opaque origins are both foreign to the local review server.
+  }
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (!parsedOrigin || origin === "null" || parsedOrigin.origin !== url.origin || !loopback || Number(url.port) !== serverPort) {
+    throw new Response("Foreign mutation origin", { status: 403 });
   }
   if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
     throw new Response("Mutating API requests require application/json", { status: 415 });
@@ -210,6 +209,7 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
   const lifecycleController = new AbortController();
   const streamCleanups = new Set<() => void>();
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port,
     async fetch(request) {
       const url = new URL(request.url);

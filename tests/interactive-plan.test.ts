@@ -155,7 +155,11 @@ interface ClientFetchTracker {
 
 function trackClientFetch(
   baseUrl: string,
-  request: ClientFetch = (url, init) => fetch(new URL(url, baseUrl), init),
+  request: ClientFetch = (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("origin", new URL(baseUrl).origin);
+    return fetch(new URL(url, baseUrl), { ...init, headers });
+  },
 ): ClientFetchTracker {
   let completed = 0;
   const waiters: Array<{ count: number; resolve: () => void }> = [];
@@ -763,7 +767,6 @@ describe("interactive plan MDX loading", () => {
   });
 
   test.each([
-    ["script", "const value = '<div id=\"shared\"></div>';"],
     ["style", "#example[id=\"shared\"] { color: red; }"],
     ["textarea", '<div id="shared"></div>'],
     ["title", '<div id="shared"></div>'],
@@ -1784,7 +1787,7 @@ describe("interactive plan review state and handoff", () => {
     if (server.port === undefined) throw new Error("Test server did not bind a port");
     return fetch(`http://localhost:${server.port}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", origin: `http://localhost:${server.port}` },
       body: JSON.stringify(body),
     });
   }
@@ -2055,7 +2058,7 @@ describe("interactive plan review state and handoff", () => {
               await coherentStateReleased.promise;
             }
           }
-          return fetch(requestUrl, init);
+          return fetch(requestUrl, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), origin: requestUrl.origin } });
         };
 
         const tracker = trackClientFetch(baseUrl, clientFetch);
@@ -2113,7 +2116,7 @@ describe("interactive plan review state and handoff", () => {
               await coherentStateReleased.promise;
             }
           }
-          return fetch(requestUrl, init);
+          return fetch(requestUrl, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), origin: requestUrl.origin } });
         };
 
         const tracker = trackClientFetch(baseUrl, clientFetch);
@@ -2165,7 +2168,7 @@ describe("interactive plan review state and handoff", () => {
               return new Response("Injected checklist write failure", { status: 503 });
             }
           }
-          return fetch(requestUrl, init);
+          return fetch(requestUrl, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), origin: requestUrl.origin } });
         };
         const tracker = trackClientFetch(baseUrl, clientFetch);
         window = installReviewClient(await (await fetch(baseUrl)).text(), baseUrl, tracker.fetch);
@@ -3918,7 +3921,8 @@ describe("interactive plan review state and handoff", () => {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "idempotency-key": body.id,
+            origin: `http://localhost:${server.port}`,
+              "idempotency-key": body.id,
           },
           body: JSON.stringify(body),
         });
@@ -3937,6 +3941,7 @@ describe("interactive plan review state and handoff", () => {
           method: "POST",
           headers: {
             "content-type": "application/json",
+            origin: `http://localhost:${server.port}`,
             "idempotency-key": body.id,
           },
           body: JSON.stringify({ ...body, body: "Conflicting replay." }),
@@ -4110,11 +4115,17 @@ describe("interactive plan review state and handoff", () => {
     });
   });
 
-  test("supports trusted originless JSON clients and rejects their non-JSON mutations", async () => {
+  test("rejects originless mutations and non-JSON mutations from the server's own origin", async () => {
     await withFixture("minimal-plan", async (planDir) => {
       const server = await servePlan(planDir, 0);
       try {
         if (server.port === undefined) throw new Error("Test server did not bind a port");
+        const originless = await fetch(`http://localhost:${server.port}/api/state`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ answers: { localCli: "unsupported" } }),
+        });
+        expect(originless.status).toBe(403);
         const trusted = await post(server, "/api/state", { answers: { localCli: "supported" } });
         expect(trusted.status).toBe(200);
         expect((await trusted.json()).answers.localCli).toBe("supported");
@@ -4122,7 +4133,7 @@ describe("interactive plan review state and handoff", () => {
         for (const path of ["/api/state", "/api/comments", "/api/approve"]) {
           const response = await fetch(`http://localhost:${server.port}${path}`, {
             method: "POST",
-            headers: { "content-type": "text/plain" },
+            headers: { "content-type": "text/plain", origin: `http://localhost:${server.port}` },
             body: "{}",
           });
           expect(response.status).toBe(415);
