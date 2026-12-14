@@ -416,4 +416,22 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("interactive plan tabs in m
     }
   });
 
+  test.each(["Wireframe", "StateGallery"] as const)("%s keeps a leading blank line in pre and textarea, including inside template", async (type) => {
+    const body = '<pre id="pre">\n\nA</pre><textarea id="area">\n\nB</textarea><template id="tpl"><pre>\n\nC</pre><textarea>\n\nD</textarea></template>';
+    const html = renderBlock({ id: "raw", type, props: {}, body }, { staticMode: false });
+    await withPage(async (page) => {
+      await page.setContent(`<!doctype html><html><body>${html}</body></html>`);
+      const text = await page.evaluate(() => {
+        const template = (document.getElementById("tpl") as HTMLTemplateElement).content;
+        return {
+          pre: document.getElementById("pre")!.textContent,
+          area: (document.getElementById("area") as HTMLTextAreaElement).value,
+          templatePre: template.querySelector("pre")!.textContent,
+          templateArea: (template.querySelector("textarea") as HTMLTextAreaElement).value,
+        };
+      });
+      expect(text).toEqual({ pre: "\nA", area: "\nB", templatePre: "\nC", templateArea: "\nD" });
+    });
+  });
+
 });

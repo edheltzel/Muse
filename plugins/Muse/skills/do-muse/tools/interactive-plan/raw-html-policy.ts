@@ -83,8 +83,23 @@ function walk(node: DefaultTreeAdapterTypes.Node, findings: Set<string>): void {
   if ("childNodes" in node) for (const child of node.childNodes) walk(child, findings);
 }
 
+function keepLeadingNewlines(node: DefaultTreeAdapterTypes.Node): void {
+  if (isElement(node)) {
+    if (node.tagName === "pre" || node.tagName === "textarea") {
+      const first = node.childNodes[0];
+      if (first && first.nodeName === "#text" && (first as DefaultTreeAdapterTypes.TextNode).value.startsWith("\n")) {
+        (first as DefaultTreeAdapterTypes.TextNode).value = `\n${(first as DefaultTreeAdapterTypes.TextNode).value}`;
+      }
+    }
+    if (node.tagName === "template") keepLeadingNewlines((node as DefaultTreeAdapterTypes.Template).content);
+  }
+  if ("childNodes" in node) for (const child of node.childNodes) keepLeadingNewlines(child);
+}
+
 export function serializeRawHtml(source: string): string {
-  return serialize(parseFragment(source));
+  const fragment = parseFragment(source);
+  keepLeadingNewlines(fragment);
+  return serialize(fragment);
 }
 
 export function findRawHtmlViolations(source: string): string[] {
