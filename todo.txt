@@ -1,0 +1,9 @@
+x 2026-11-20 2026-11-20 Commit the Empryo host support (configs/empryo, gap-utility.toml, invocation.md, README, AGENTS.md, packaging tests) on a branch off master, not salvage/gitbutler-workspace +muse report:641b629
+x 2026-12-14 2026-12-14 Muse revival P0: clear the ground - local archive tags, decisions Q1-Q5 recorded, security holes patched on branch fix/review-server-security +muse id:muse-p0 status:done note:docs/plans/2026-12-14-muse-revival-scope.md pr:https://github.com/edheltzel/Muse/pull/15
+2026-12-14 Muse revival P1: Poncho document layer and plain Poncho skin for Muse +muse id:muse-p1 dep:muse-p0
+2026-12-14 Muse revival P2: MDX core on rebuild branch (@mdx-js/mdx, registry, schemas, SSR-only React, Pele Mermaid, CSP) +muse id:muse-p2 dep:muse-p0
+2026-12-14 Muse revival P3: commands rewritten as MDX recipes on the core +muse id:muse-p3 dep:muse-p2
+2026-12-14 Muse revival P4: review layer with approval, handoff, loopback server and session token +muse id:muse-p4 dep:muse-p2
+2026-12-14 Muse revival P5: annotation and chat ported from feat/collaboration-surface +muse id:muse-p5 dep:muse-p4
+2026-12-14 Muse revival P6: Empryo show view, canvas morph and intents; Claude Code, Codex, Pi, OMP hosts from day one +muse id:muse-p6 dep:muse-p2
+2026-12-14 Muse revival P7: thin do-muse in DoSkills and GAP install, swap Plannotator references +muse id:muse-p7 dep:muse-p3
