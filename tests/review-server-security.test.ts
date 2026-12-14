@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { connect } from "node:net";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
+import { renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
 import { requireMutationRequest, servePlan, servePlanPreferringPort } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts";
 import { startServerProcess, type LifecycleProcess } from "./support/process-lifecycle.ts";
 
@@ -226,4 +227,28 @@ describe("raw-body components accept only an allowlist of inert HTML", () => {
       expect(await loadError(wrap(type, body))).toBe("");
     });
   }
+});
+
+describe("raw previews cannot escape their frame", () => {
+  test("the wireframe frame paints and positions its descendants inside itself", async () => {
+    const html = await renderPlanHtml(await loadPlanFolder(join(fixtures, "ui-plan-with-canvas")));
+    const rule = html.match(/\.ve-ip-wireframe\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/contain:\s*paint/);
+  });
+});
+
+describe("CI and quickstart contract", () => {
+  const repoRoot = join(import.meta.dir, "..");
+
+  test("CI installs the managed Chrome the browser suite needs, and the suite only skips outside CI", async () => {
+    const workflow = await readFile(join(repoRoot, ".github", "workflows", "check.yml"), "utf8");
+    expect(workflow).toContain("puppeteer browsers install chrome");
+    const suite = await readFile(join(import.meta.dir, "interactive-plan-browser.test.ts"), "utf8");
+    expect(suite).toContain("skipIf(!chromeAvailable && !process.env.CI)");
+  });
+
+  test("the README quickstart tells users to open the printed URL", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    expect(readme).toMatch(/open the URL it prints/i);
+  });
 });

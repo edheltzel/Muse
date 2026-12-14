@@ -1686,6 +1686,7 @@ tr:last-child td { border-bottom: 0; }
   border-radius: 14px;
   min-height: 18rem;
   overflow: hidden;
+  contain: paint;
   background: var(--surface-recessed);
 }
 .wf-muted { color: var(--text-dim); }

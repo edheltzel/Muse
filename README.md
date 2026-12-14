@@ -37,10 +37,10 @@ vp run component-explorer:render
 vp run component-explorer:serve
 ```
 
-Then open:
+The serve command prints the review URL. Open the URL it prints: it asks for port 7375, but if that port is busy it picks a free one and prints that instead.
 
 ```text
-http://127.0.0.1:7375/
+Muse plan review: http://127.0.0.1:7375/
 ```
 
 The explorer includes every current MDX component, search and family filters, copyable MDX source, a realistic launch-readiness use case, light/dark themes, Mermaid rendering, review questions, checklist state, and an approval gate.
