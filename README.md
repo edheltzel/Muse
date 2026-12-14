@@ -40,7 +40,7 @@ vp run component-explorer:serve
 Then open:
 
 ```text
-http://localhost:7375/
+http://127.0.0.1:7375/
 ```
 
 The explorer includes every current MDX component, search and family filters, copyable MDX source, a realistic launch-readiness use case, light/dark themes, Mermaid rendering, review questions, checklist state, and an approval gate.
@@ -232,7 +232,7 @@ The browser page supports:
 - light/dark theme toggle,
 - static export for sharing without the local bridge.
 
-The review bridge binds to `127.0.0.1` only. Every mutating request must send `Content-Type: application/json` and an `Origin` header that exactly matches the bridge's loopback origin; requests with a missing, foreign, or opaque (`null`) `Origin` are rejected with 403. CLI clients must set `Origin: http://127.0.0.1:<port>` themselves. Raw-body components (`Wireframe`, `StateGallery`) reject `<script>`, event-handler attributes, and `javascript:` URLs when the plan loads.
+The review bridge binds to `127.0.0.1` only and prints its real URL (`http://127.0.0.1:<port>/`). With no port argument it picks a free port; if a requested port is busy it falls back to a free one. Every request must carry a loopback `Host` header (`127.0.0.1`, `localhost`, `[::1]` on the server's port); anything else gets 403, which blocks DNS rebinding. Every mutating request must also send `Content-Type: application/json` and an `Origin` header that exactly matches the bridge's loopback origin; a missing, foreign, or opaque (`null`) `Origin` is rejected with 403. CLI clients must set `Origin: http://127.0.0.1:<port>` themselves. `Wireframe` and `StateGallery` bodies are checked against an inert-HTML allowlist when the plan loads: no scripts, embedded documents, event handlers, `data:` or `javascript:` links, or `url()` in styles.
 
 Review mutations and approval publication are atomic against concurrent live `muse` processes: an OS-backed file lock serializes writers, and one pointer replacement publishes a complete state/handoff generation. This is a live-process atomicity guarantee, not crash durability. `muse` does not `fsync` files or directories, so power loss or an OS crash may still lose the latest filesystem writes; the next operation revalidates the surviving generation before using it.
 
