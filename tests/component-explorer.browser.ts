@@ -119,7 +119,7 @@ async function startServer(planDir: string): Promise<RunningServer> {
       stdout: "pipe",
       stderr: "pipe",
     }) as unknown as LifecycleProcess,
-    parsePort: (output) => output.match(/Muse plan review: http:\/\/localhost:(\d+)\//)?.[1],
+    parsePort: (output) => output.match(/Muse plan review: http:\/\/(?:localhost|127\.0\.0\.1):(\d+)\//)?.[1],
     startupTimeoutMs: operationTimeoutMs,
     cleanupTimeoutMs: shutdownGraceMs,
   });

@@ -145,7 +145,29 @@ function jsonObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function requireMutationRequest(request: Request, url: URL, serverPort: number): void {
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function effectivePort(url: URL): number {
+  if (url.port) return Number(url.port);
+  return url.protocol === "https:" ? 443 : 80;
+}
+
+export function requireLoopbackHost(request: Request, serverPort: number): void {
+  const host = request.headers.get("host");
+  let authority: URL | undefined;
+  if (host) {
+    try {
+      authority = new URL(`http://${host}`);
+    } catch {
+      // A malformed Host header is foreign to the local review server.
+    }
+  }
+  if (!authority || authority.username || authority.password || !LOOPBACK_HOSTNAMES.has(authority.hostname) || effectivePort(authority) !== serverPort) {
+    throw new Response("Foreign host", { status: 403 });
+  }
+}
+
+export function requireMutationRequest(request: Request, url: URL, serverPort: number): void {
   const origin = request.headers.get("origin");
   if (origin === null) throw new Response("Missing mutation origin", { status: 403 });
   let parsedOrigin: URL | undefined;
@@ -154,8 +176,8 @@ function requireMutationRequest(request: Request, url: URL, serverPort: number):
   } catch {
     // Invalid and opaque origins are both foreign to the local review server.
   }
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (!parsedOrigin || origin === "null" || parsedOrigin.origin !== url.origin || !loopback || Number(url.port) !== serverPort) {
+  const loopback = LOOPBACK_HOSTNAMES.has(url.hostname);
+  if (!parsedOrigin || origin === "null" || parsedOrigin.origin !== url.origin || !loopback || effectivePort(url) !== serverPort) {
     throw new Response("Foreign mutation origin", { status: 403 });
   }
   if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
@@ -202,7 +224,7 @@ function validateCommentBody(body: Record<string, unknown>, idempotencyKey: stri
   };
 }
 
-export async function servePlan(planDir: string, port = 7374, signal?: AbortSignal) {
+export async function servePlan(planDir: string, port = 0, signal?: AbortSignal) {
   planDir = await realpath(planDir);
   await renderPlanFolder(planDir);
   signal?.throwIfAborted();
@@ -214,6 +236,7 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
     async fetch(request) {
       const url = new URL(request.url);
       try {
+        requireLoopbackHost(request, server.port ?? port);
         if (url.pathname.startsWith("/assets/")) {
           const filename = url.pathname.slice("/assets/".length);
           if (!isFontAsset(filename)) return new Response("Not found", { status: 404 });
@@ -339,10 +362,25 @@ export async function servePlan(planDir: string, port = 7374, signal?: AbortSign
   return server;
 }
 
+export async function servePlanPreferringPort(planDir: string, port?: number, signal?: AbortSignal) {
+  if (port === undefined || port === 0) return servePlan(planDir, 0, signal);
+  try {
+    return await servePlan(planDir, port, signal);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "EADDRINUSE") throw error;
+    console.warn(`Port ${port} is busy; picking a free port instead.`);
+    return servePlan(planDir, 0, signal);
+  }
+}
+
+export function reviewUrl(server: { port: number | undefined }): string {
+  return `http://127.0.0.1:${server.port}/`;
+}
+
 if (import.meta.main) {
   const dir = process.argv[2];
-  const port = Number(process.argv[3] ?? 7374);
+  const portArg = process.argv[3];
   if (!dir) throw new Error("Usage: bun server.ts <plan-dir> [port]");
-  const server = await servePlan(dir, port);
-  console.log(`Muse plan review: http://localhost:${server.port}/`);
+  const server = await servePlanPreferringPort(dir, portArg === undefined ? undefined : Number(portArg));
+  console.log(`Muse plan review: ${reviewUrl(server)}`);
 }
