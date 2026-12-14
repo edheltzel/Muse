@@ -109,7 +109,7 @@ async function closeManagedBrowser(browser: Browser, child: ChildProcess | null)
 
 const chromeAvailable = existsSync(await puppeteer.executablePath());
 
-describe.skipIf(!chromeAvailable)("interactive plan tabs in managed Chrome for Testing", () => {
+describe.skipIf(!chromeAvailable && !process.env.CI)("interactive plan tabs in managed Chrome for Testing", () => {
   let browser: Browser | undefined;
   let browserProcess: ChildProcess | null = null;
   let primaryFailure: unknown;
