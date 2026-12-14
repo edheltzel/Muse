@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
+import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { renderBlock } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts";
 import { renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
 import { requireMutationRequest, servePlan, servePlanPreferringPort } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts";
 import { startServerProcess, type LifecycleProcess } from "./support/process-lifecycle.ts";
@@ -235,6 +237,30 @@ describe("raw previews cannot escape their frame", () => {
     const rule = html.match(/\.ve-ip-wireframe\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(rule).toMatch(/contain:\s*paint/);
   });
+});
+
+describe("raw bodies render as balanced markup", () => {
+  type Node = DefaultTreeAdapterTypes.Node;
+  const elements = (node: Node): DefaultTreeAdapterTypes.Element[] => {
+    const own = "tagName" in node ? [node as DefaultTreeAdapterTypes.Element] : [];
+    const children = "childNodes" in node ? node.childNodes.flatMap(elements) : [];
+    return [...own, ...children];
+  };
+
+  for (const type of ["Wireframe", "StateGallery"]) {
+    test(`${type} keeps content after an unmatched closing tag inside its frame`, () => {
+      const html = renderBlock({
+        id: "raw",
+        type,
+        props: {},
+        body: '</div><div id="overlay" style="position:fixed;inset:0">overlay</div>',
+      }, { staticMode: false });
+      const frame = elements(parseFragment(html)).find((element) => element.attrs.some(({ name, value }) => name === "class" && value.split(" ").includes("ve-ip-wireframe")));
+      expect(frame).toBeDefined();
+      const inside = elements(frame!).some((element) => element.attrs.some(({ name, value }) => name === "id" && value === "overlay"));
+      expect(inside).toBe(true);
+    });
+  }
 });
 
 describe("CI and quickstart contract", () => {

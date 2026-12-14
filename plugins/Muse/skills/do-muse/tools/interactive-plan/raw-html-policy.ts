@@ -1,4 +1,4 @@
-import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { parseFragment, serialize, type DefaultTreeAdapterTypes } from "parse5";
 
 const ELEMENTS = new Set([
   "a", "abbr", "article", "aside", "b", "blockquote", "br", "button", "caption", "cite", "code", "col", "colgroup",
@@ -81,6 +81,10 @@ function walk(node: DefaultTreeAdapterTypes.Node, findings: Set<string>): void {
     if (name === "template") walk((node as DefaultTreeAdapterTypes.Template).content, findings);
   }
   if ("childNodes" in node) for (const child of node.childNodes) walk(child, findings);
+}
+
+export function serializeRawHtml(source: string): string {
+  return serialize(parseFragment(source));
 }
 
 export function findRawHtmlViolations(source: string): string[] {
