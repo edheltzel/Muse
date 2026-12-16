@@ -176,7 +176,7 @@ Before yielding after behavior or UI changes:
 
 ## Known limits (phase 2)
 
-- In `.md` input, `<Card>MARK</Card>` is inline HTML inside a paragraph and lifts normally. A mark inside a real HTML block (a line that starts a block-level tag such as `<div>`) is HTML content, not prose: the lift refuses loudly with "inside an HTML block" instead of dropping the mark. The earlier "did not settle" error came from the settle loop absorbing marks next to inline HTML as if it were a block; only block HTML absorbs now.
+- In `.md` input, `<Card>MARK</Card>` is inline HTML inside a paragraph and lifts normally. A mark inside a real HTML block (a line that starts a block-level tag such as `<div>`) is HTML content, not prose: in `.md` input the lift refuses loudly with "inside an HTML block", found from the HTML ranges of the original source (so a mark on its own line inside `<div>` or `<Card>` gets the same message). In `.mdx` input HTML is JSX and follows the JSX rules. The earlier "did not settle" error came from the settle loop absorbing marks next to inline HTML as if it were a block; only block HTML absorbs now.
 
 - ADV-04: a literal `<MuseRev` + mark + `iew1 n="0" />` inside a quoted tilde fence makes restore throw (loud).
 - ADV-06: `{++i} and {j++}` in prose is read as one addition (restores byte for byte; not valid RFM).

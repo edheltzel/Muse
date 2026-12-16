@@ -185,6 +185,12 @@ function collectQuotedFences(node: MdNode, body: string, into: Range[], inQuote 
     collectQuotedFences(child, body, into, inQuote || node.type === "blockquote");
 }
 
+function collectFlowHtml(node: MdNode, into: Range[], parentType = "root"): void {
+  const own = offsets(node);
+  if (own && node.type === "html" && FLOW_PARENTS.has(parentType)) into.push(own);
+  for (const child of node.children ?? []) collectFlowHtml(child, into, node.type);
+}
+
 function collectPlainCode(
   node: MdNode,
   body: string,
@@ -800,6 +806,23 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
 
   const noHighlight: Range[] = [];
   collectQuotedFences(parseWith(clean, false), body, noHighlight);
+
+  if (format === "md") {
+    const blocks: Range[] = [];
+    collectFlowHtml(parseWith(clean, false), blocks);
+    const hit = candidateRanges(blank(text, plainCode), body, frontmatter).find((range) =>
+      blocks.some((block) => range.start >= block.start && range.start < block.end),
+    );
+    if (hit) {
+      throw new Error(
+        "Cannot lift review marks: review mark " +
+          markLabel(body.slice(hit.start, hit.end), 0) +
+          " at line " +
+          body.slice(0, hit.start).split("\n").length +
+          " is inside an HTML block and can't be placed safely here",
+      );
+    }
+  }
 
   const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
     const { marks, strings, htmlBlocks } = settle(
