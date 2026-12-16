@@ -180,14 +180,14 @@ What B keeps:
 
 | From Roughdraft | From Muse master | From `feat/collaboration-surface` |
 | --- | --- | --- |
-| `rfm` parser, validator, writers, spec, fixtures (vendored under `vendor/rfm` with notice) | Plugin manifests and `invocation.md` for Claude Code, Codex, Pi, OMP; `configs/*` | `anchoring.ts` (block id + quote + offset, drift states) |
+| `rfm` parser, validator, writers, spec, fixtures (vendored under `plugins/Muse/vendor/rfm` with notice) | Plugin manifests and `invocation.md` for Claude Code, Codex, Pi, OMP; `configs/*` | `anchoring.ts` (block id + quote + offset, drift states) |
 | CLI names and JSON: `open --json`, `watch`, `start`, `status`, `stop`, `doctor`, `mcp` | Approval digest and `agent-handoff.*` shape from `schema.ts` and `handoff.ts` | Chat drawer, presence, agent-reply flow (rewritten on Poncho) |
 | `review.completed` event shape with `overallComment` | Loopback-plus-token server rule (C1 fix) | Long-poll `/api/wait` for live chat (Done Reviewing stays the default contract) |
 | MCP tool set (six tools) | Questions, checklist, approve as components | Copy as prompt (U8), layout audit (U9) |
 | Stale-write check (`expectedVersion`) | Showcase scenarios | Mermaid sketch layer (U12) later |
 | Agent setup prompt pattern | | |
 
-Attribution: add `vendor/rfm/LICENSE` with the MIT text and "Copyright (c) 2026 Nathan Baschez", a `NOTICE`/README credit next to the existing Nico Bailon credit, and keep the spec's title and version. No upstream request (R7).
+Attribution: add `plugins/Muse/vendor/rfm/LICENSE` with the MIT text and "Copyright (c) 2026 Nathan Baschez", a `NOTICE`/README credit next to the existing Nico Bailon credit, and keep the spec's title and version. No upstream request (R7).
 
 Naming (R2, R5): Muse writes RFM 0.2 files and says so; CLI is `muse open`. Muse never renames `comments:` or `suggestions:`, so files stay openable in Roughdraft.
 
