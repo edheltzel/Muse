@@ -91,11 +91,10 @@ describe("MDX review layer", () => {
     expect(restoreReviewLayer(lifted.source, lifted)).toBe(plain);
   });
 
-  test("unclosed markers are left alone", () => {
-    const text = "Broken {==open\n\nnext paragraph {>>x<<}";
-    const lifted = liftReviewLayer(text);
-    expect(lifted.spans.map((s) => s.kind)).toEqual(["comment"]);
-    expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+  test("an unclosed opener makes the document invalid MDX and is refused clearly", () => {
+    expect(() => liftReviewLayer("Broken {==open\n\nnext paragraph {>>x<<}")).toThrow(
+      /not valid MDX/,
+    );
   });
 
   test("legacy attribute metadata is lifted with its mark", () => {

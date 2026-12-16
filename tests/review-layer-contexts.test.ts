@@ -15,6 +15,18 @@ const eols = [
   ["CRLF", (text: string) => text.replaceAll("\n", "\r\n")],
 ] as const;
 
+async function compiledOutput(source: string): Promise<string | null> {
+  try {
+    return String(await compile(source));
+  } catch {
+    return null;
+  }
+}
+
+function componentCount(output: string, tag: string): number {
+  return output.match(new RegExp("_jsxs?\\(" + tag + ",", "g"))?.length ?? 0;
+}
+
 async function compiles(source: string): Promise<boolean> {
   try {
     await compile(source);
@@ -92,6 +104,8 @@ interface ContextCase {
   text: string;
   compiles?: boolean;
   rfmMissesLive?: boolean;
+  components?: number;
+  spans?: number;
 }
 
 const contexts: ContextCase[] = [
@@ -160,6 +174,39 @@ const contexts: ContextCase[] = [
     name: "thematic breaks around YAML-looking prose",
     text: "---\n\nNote: see " + LIVE + "\n\n---\n\nEnd\n",
   },
+  {
+    name: "standalone highlight",
+    text: "Text {==only==} and " + LIVE + "\n",
+    components: 2,
+    spans: 2,
+  },
+  {
+    name: "highlight then suggestion",
+    text: '{==x==}{++check++}{id="s1" by="ed" at="2026-04-28T12:00:00Z"} and ' + LIVE + "\n",
+    components: 3,
+    spans: 3,
+  },
+  { name: "highlight with code holding an opener", text: "{==a `{==` b==}" + LIVE + "\n" },
+  {
+    name: "backticks in separate expressions",
+    text: '{"`"} Text ' + LIVE + ' {"`"}\n',
+    rfmMissesLive: true,
+  },
+  {
+    name: "image alt text",
+    text: "![Text " + LIVE + "](http://example.com/a.png)\n",
+    components: 0,
+  },
+  {
+    name: "single-quoted link title",
+    text: "[link](http://example.com '" + LIVE + "')\n",
+    components: 0,
+  },
+  {
+    name: "double-quoted link title",
+    text: '[link](http://example.com "' + LIVE + '")\n',
+    components: 0,
+  },
   { name: "thematic break after text", text: "Intro\n\n---\ntitle: x\n---\n\nText " + LIVE + "\n" },
 ];
 
@@ -170,12 +217,16 @@ describe("review marks in every context", () => {
         const text = convert(context.text);
         const lifted = liftReviewLayer(text);
         const live = text.split("{>>live<<}{#l1}").length - 1;
-        expect(lifted.spans).toHaveLength(live);
-        for (const span of lifted.spans) expect(span.raw).toContain("live");
+        expect(lifted.spans).toHaveLength(context.spans ?? live);
+        expect(lifted.spans.filter((span) => span.raw.includes("live"))).toHaveLength(live);
         if (text.includes(DEAD)) expect(lifted.source).toContain(DEAD);
         const index = extractRoughdraftReviewIndex(text).items.filter((item) => item.id === "l1");
         expect(index).toHaveLength(context.rfmMissesLive ? 0 : live);
-        if (context.compiles !== false) expect(await compiles(lifted.source)).toBe(true);
+        if (context.compiles !== false) {
+          const output = await compiledOutput(lifted.source);
+          expect(output).not.toBeNull();
+          expect(componentCount(output ?? "", lifted.tag)).toBe(context.components ?? live);
+        }
         expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
       });
     }
@@ -185,4 +236,143 @@ describe("review marks in every context", () => {
     for (const context of contexts)
       expect(() => validateRoughdraftMarkdown(context.text)).not.toThrow();
   });
+});
+
+describe("round 4 repros", () => {
+  const cases: Array<{
+    id: string;
+    name: string;
+    text: string;
+    run: (text: string) => Promise<void>;
+  }> = [
+    {
+      id: "RFM-09",
+      name: "backslash directly before a mark becomes a real component",
+      text: "Use \\" + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-13",
+      name: "standalone highlight compiles and restores",
+      text: "{==only==}\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans.map((span) => span.kind)).toEqual(["highlight"]);
+        expect(await compiles(lifted.source)).toBe(true);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-14a",
+      name: "an element does not push the document into a plain-Markdown fallback",
+      text: "<div>Text " + MARK + "</div>\n\n{==only==}\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans.map((span) => span.kind)).toEqual(["comment", "highlight"]);
+        expect(await compiles(lifted.source)).toBe(true);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-14b",
+      name: "a mark inside a JS string stays when the document also has a standalone highlight",
+      text: "{'" + MARK + "'}\n\n{==only==}\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans.map((span) => span.kind)).toEqual(["highlight"]);
+        expect(lifted.source).toContain("{'" + MARK + "'}");
+        expect(await compiles(lifted.source)).toBe(true);
+      },
+    },
+    {
+      id: "RFM-14c",
+      name: "unrelated MDX syntax errors are refused with a clear error",
+      text: "<div>\n\nText " + MARK + "\n",
+      run: async (text) => {
+        expect(() => liftReviewLayer(text)).toThrow(/MDX/);
+      },
+    },
+    {
+      id: "RFM-15",
+      name: "backticks in separate expressions are not inline code",
+      text: '{"`"} Text ' + MARK + ' {"`"}\n',
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(1);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-16",
+      name: "a highlight opener inside inline code does not start the highlight",
+      text: "{==a `{==` b==}" + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(1);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-17",
+      name: "a highlight followed by a suggestion stays separate",
+      text: '{==x==}{++check++}{id="c1" by="ed" at="2026-04-28T12:00:00Z"}\n',
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans.map((span) => span.kind)).toEqual(["highlight", "addition"]);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(2);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-18a",
+      name: "image alt text gets a text placeholder, never JSX",
+      text: "![Text " + MARK + "](http://example.com/a.png)\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(1);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(output).toContain('src: "http://example.com/a.png"');
+        expect(output).not.toContain("<" + lifted.tag);
+        expect(componentCount(output, lifted.tag)).toBe(0);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-18b",
+      name: "a single-quoted link title keeps the link",
+      text: "[link](http://example.com '" + MARK + "')\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(output).toContain('href: "http://example.com"');
+        expect(output).not.toContain("<" + lifted.tag);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-18c",
+      name: "a double-quoted link title with a short-id comment keeps the link",
+      text: '[link](http://example.com "{>>check<<}{#c1}")\n',
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(output).toContain('href: "http://example.com"');
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+  ];
+
+  for (const repro of cases) {
+    for (const [eolName, convert] of eols) {
+      test(repro.id + " " + repro.name + " (" + eolName + ")", () =>
+        repro.run(convert(repro.text)),
+      );
+    }
+  }
 });

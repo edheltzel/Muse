@@ -9,5 +9,4 @@ export const RFM_FIXTURE_CORPUS: Record<string, string> = {
   inlineCode: "Use `{>>no<<}` but {>>yes<<}{#c1}.\n",
   fenced: "```md\n{>>no<<}\n```\n\n{>>yes<<}{#c1}\n",
   unicode: "{==好==}{>>🍀<<}{#c1}\n",
-  unclosed: "{++open and {>>fine<<}{#c1}\n",
 };

@@ -10,6 +10,7 @@ export type ReviewSpanKind = "comment" | "highlight" | "addition" | "deletion" |
 export interface ReviewSpan {
   kind: ReviewSpanKind;
   raw: string;
+  placeholder: "component" | "text";
 }
 
 export interface LiftedReviewLayer {
@@ -33,6 +34,13 @@ interface Range {
 const PLACEHOLDER_BASE = "MuseReview";
 const ENDMATTER_DELIMITER = /\n---[ \t]*\r?\n/g;
 const FRONTMATTER = /^---[ \t]*\r?\n(?![ \t]*\r?\n)([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const ROUGH_MARK =
+  /\{>>[\s\S]*?<<\}|\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{~~[\s\S]*?~>[\s\S]*?~~\}|\{==[\s\S]*?==\}/g;
+const ROUGH_METADATA =
+  /\{#[A-Za-z][A-Za-z0-9_-]*\}|\{@[\s\S]*?@\}|\{\s*[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\\r\n]|\\.)*"(?:\s+[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\\r\n]|\\.)*")*\s*\}/y;
+const HIGHLIGHT = /\{==[\s\S]*?==\}/g;
+const STRING_NODES = new Set(["image", "imageReference", "definition"]);
+const TAIL_STRING_NODES = new Set(["link", "linkReference"]);
 const PROTECTED_LEAVES = new Set([
   "code",
   "inlineCode",
@@ -42,7 +50,6 @@ const PROTECTED_LEAVES = new Set([
   "mdxTextExpression",
   "mdxjsEsm",
 ]);
-const FENCED_CODE = /^[ \t]*(?:`{3,}|~{3,})/;
 const JSX_ELEMENTS = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -106,46 +113,74 @@ function blankOutFrontmatter(body: string, length: number): string {
 function parseTree(masked: string): MdNode {
   try {
     return unified().use(remarkParse).use(remarkMdx).parse(masked) as unknown as MdNode;
-  } catch {
-    return unified().use(remarkParse).parse(masked) as unknown as MdNode;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error("Cannot lift review marks: the document is not valid MDX (" + reason + ")");
   }
 }
 
-function collectProtected(node: MdNode, into: Range[]): void {
+function offsets(node: MdNode): Range | null {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
-  if (start === undefined || end === undefined) {
-    for (const child of node.children ?? []) collectProtected(child, into);
-    return;
-  }
-  if (PROTECTED_LEAVES.has(node.type)) {
-    into.push({ start, end });
-    return;
-  }
-  if (JSX_ELEMENTS.has(node.type)) {
-    const children = node.children ?? [];
-    const first = children[0]?.position?.start.offset;
-    const last = children[children.length - 1]?.position?.end.offset;
-    if (first === undefined || last === undefined) {
-      into.push({ start, end });
+  return start === undefined || end === undefined ? null : { start, end };
+}
+
+function collectRanges(node: MdNode, guarded: Range[], strings: Range[]): void {
+  const own = offsets(node);
+  if (own) {
+    if (PROTECTED_LEAVES.has(node.type)) {
+      guarded.push(own);
       return;
     }
-    into.push({ start, end: first }, { start: last, end });
+    if (STRING_NODES.has(node.type)) {
+      strings.push(own);
+      return;
+    }
+    if (TAIL_STRING_NODES.has(node.type)) {
+      const lastChild = node.children?.at(-1);
+      const tailStart = (lastChild && offsets(lastChild)?.end) ?? own.start;
+      strings.push({ start: tailStart, end: own.end });
+    }
+    if (JSX_ELEMENTS.has(node.type)) {
+      const children = node.children ?? [];
+      const first = children[0] && offsets(children[0])?.start;
+      const last =
+        children.length > 0 ? offsets(children[children.length - 1] as MdNode)?.end : undefined;
+      if (first === undefined || last === undefined) {
+        guarded.push(own);
+        return;
+      }
+      guarded.push({ start: own.start, end: first }, { start: last, end: own.end });
+    }
   }
-  for (const child of node.children ?? []) collectProtected(child, into);
+  for (const child of node.children ?? []) collectRanges(child, guarded, strings);
 }
 
-function collectMarkdownCode(node: MdNode, body: string, into: Range[]): void {
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  if (start !== undefined && end !== undefined) {
-    if (node.type === "inlineCode") into.push({ start, end });
-    if (node.type === "code" && FENCED_CODE.test(body.slice(start, end))) into.push({ start, end });
+function roughMarks(body: string, from: number): Range[] {
+  const found: Range[] = [];
+  ROUGH_MARK.lastIndex = from;
+  for (let match = ROUGH_MARK.exec(body); match; match = ROUGH_MARK.exec(body)) {
+    let end = match.index + match[0].length;
+    if (!match[0].startsWith("{==")) {
+      ROUGH_METADATA.lastIndex = end;
+      const metadata = ROUGH_METADATA.exec(body);
+      if (metadata) end += metadata[0].length;
+    }
+    found.push({ start: match.index, end });
+    ROUGH_MARK.lastIndex = end;
   }
-  for (const child of node.children ?? []) collectMarkdownCode(child, body, into);
+  return found;
 }
 
-function blankRanges(text: string, ranges: Range[]): string {
+function mask(text: string, ranges: Range[]): string {
+  let out = text;
+  for (const range of ranges) {
+    out = out.slice(0, range.start) + "x".repeat(range.end - range.start) + out.slice(range.end);
+  }
+  return out;
+}
+
+function blank(text: string, ranges: Range[]): string {
   let out = text;
   for (const range of ranges) {
     out =
@@ -156,70 +191,88 @@ function blankRanges(text: string, ranges: Range[]): string {
   return out;
 }
 
-function indexableText(text: string, body: string, frontmatter: number): string {
-  const code: Range[] = [{ start: 0, end: frontmatter }];
-  collectMarkdownCode(
-    unified().use(remarkParse).parse(blankOutFrontmatter(body, frontmatter)) as unknown as MdNode,
-    body,
-    code,
-  );
-  return blankRanges(text, code);
-}
-
-function candidateRanges(text: string, body: string, from: number): Range[] {
-  const found = extractRoughdraftReviewIndex(text)
+function candidateRanges(visible: string, body: string, from: number): Range[] {
+  const items = extractRoughdraftReviewIndex(visible)
     .items.filter(
       (item) =>
         item.endOffset > item.offset && item.offset >= from && item.endOffset <= body.length,
     )
     .map((item) => ({ start: item.offset, end: item.endOffset }))
     .sort((left, right) => left.start - right.start);
+
   const ranges: Range[] = [];
-  for (const range of found) {
+  for (const item of items) {
     const previous = ranges.at(-1);
+    if (!previous || item.start >= previous.end) ranges.push(item);
+  }
+
+  HIGHLIGHT.lastIndex = from;
+  for (let match = HIGHLIGHT.exec(visible); match; match = HIGHLIGHT.exec(visible)) {
+    if (match.index >= body.length) break;
+    const start = match.index;
+    const end = start + match[0].length;
+    const paired = ranges.findIndex(
+      (range) => range.start === end && body.startsWith("{>>", range.start),
+    );
+    if (paired !== -1) {
+      ranges[paired] = { start, end: ranges[paired]?.end ?? end };
+    } else if (!ranges.some((range) => start < range.end && end > range.start)) {
+      ranges.push({ start, end });
+    }
+  }
+  ranges.sort((left, right) => left.start - right.start);
+
+  const result: Range[] = [];
+  for (const range of ranges) {
+    const previous = result.at(-1);
     if (previous && range.start < previous.end) continue;
     let start = range.start;
-    if (body.slice(start - 3, start) === "==}") {
-      const open = body.lastIndexOf("{==", start - 3);
-      const floor = previous?.end ?? from;
-      if (open >= floor && !body.slice(open + 3, start - 3).includes("==}")) start = open;
-    }
-    ranges.push({ start, end: range.end });
+    let slashes = 0;
+    while (body[start - 1 - slashes] === "\\") slashes += 1;
+    if (slashes % 2 === 1 && start - 1 >= (previous?.end ?? from)) start -= 1;
+    result.push({ start, end: range.end });
   }
-  return ranges;
+  return result;
 }
 
 function kindOf(raw: string): ReviewSpanKind {
-  if (raw.startsWith("{==")) return "highlight";
-  if (raw.startsWith("{>>")) return "comment";
-  if (raw.startsWith("{++")) return "addition";
-  if (raw.startsWith("{--")) return "deletion";
+  const marker = raw.replace(/^\\/, "").slice(0, 3);
+  if (marker === "{==") return "highlight";
+  if (marker === "{>>") return "comment";
+  if (marker === "{++") return "addition";
+  if (marker === "{--") return "deletion";
   return "substitution";
+}
+
+function inside(position: number, ranges: Range[]): boolean {
+  return ranges.some((range) => position >= range.start && position < range.end);
 }
 
 export function liftReviewLayer(text: string): LiftedReviewLayer {
   const tag = pickTag(text);
   const frontmatter = frontmatterLength(text);
   const { body, endmatter } = splitEndmatter(text, frontmatter);
-  const candidates = candidateRanges(indexableText(text, body, frontmatter), body, frontmatter);
 
-  let masked = blankOutFrontmatter(body, frontmatter);
-  for (const range of candidates) {
-    masked =
-      masked.slice(0, range.start) + "x".repeat(range.end - range.start) + masked.slice(range.end);
-  }
-  const protectedRanges: Range[] = [];
-  collectProtected(parseTree(masked), protectedRanges);
+  const masked = mask(blankOutFrontmatter(body, frontmatter), roughMarks(body, frontmatter));
+  const guarded: Range[] = [{ start: 0, end: frontmatter }];
+  const strings: Range[] = [];
+  collectRanges(parseTree(masked), guarded, strings);
+
+  const candidates = candidateRanges(blank(text, guarded), body, frontmatter);
 
   const spans: ReviewSpan[] = [];
   let out = "";
   let cursor = 0;
   for (const range of candidates) {
-    if (protectedRanges.some((guard) => range.start >= guard.start && range.start < guard.end))
-      continue;
+    if (inside(range.start, guarded)) continue;
     const raw = body.slice(range.start, range.end);
-    out += body.slice(cursor, range.start) + "<" + tag + ' n="' + spans.length + '" />';
-    spans.push({ kind: kindOf(raw), raw });
+    const placeholder = inside(range.start, strings) ? "text" : "component";
+    out +=
+      body.slice(cursor, range.start) +
+      (placeholder === "text"
+        ? tag + "_text_" + spans.length + "_end"
+        : "<" + tag + ' n="' + spans.length + '" />');
+    spans.push({ kind: kindOf(raw), raw, placeholder });
     cursor = range.end;
   }
   out += body.slice(cursor);
@@ -230,16 +283,26 @@ export function liftReviewLayer(text: string): LiftedReviewLayer {
 export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): string {
   const seen = new Set<number>();
   let count = 0;
-  const pattern = new RegExp("<" + lifted.tag + ' n="(\\d+)" />', "g");
-  const body = source.replace(pattern, (match, index: string) => {
-    const span = lifted.spans[Number(index)];
-    count += 1;
-    if (!span) throw new Error("review placeholder " + index + " has no recorded span");
-    if (seen.has(Number(index)))
-      throw new Error("review placeholder " + index + " appears more than once");
-    seen.add(Number(index));
-    return span.raw;
-  });
+  const pattern = new RegExp(
+    "<" + lifted.tag + ' n="(\\d+)" />|' + lifted.tag + "_text_(\\d+)_end",
+    "g",
+  );
+  const body = source.replace(
+    pattern,
+    (match, component: string | undefined, text: string | undefined) => {
+      const index = Number(component ?? text);
+      const span = lifted.spans[index];
+      count += 1;
+      if (!span) throw new Error("review placeholder " + index + " has no recorded span");
+      if (span.placeholder !== (component === undefined ? "text" : "component")) {
+        throw new Error("review placeholder " + index + " has the wrong form");
+      }
+      if (seen.has(index))
+        throw new Error("review placeholder " + index + " appears more than once");
+      seen.add(index);
+      return span.raw;
+    },
+  );
   if (count !== lifted.spans.length) {
     throw new Error("expected " + lifted.spans.length + " review placeholders, found " + count);
   }
