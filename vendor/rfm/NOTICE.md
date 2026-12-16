@@ -11,6 +11,6 @@ Copied from [Lex-Inc/roughdraft](https://github.com/Lex-Inc/roughdraft) at commi
 Local changes:
 
 - `src/index.test.ts`: imports from `bun:test` instead of `vitest`.
-- `src/conformance.test.ts` (new): runs `spec/fixtures/*.json` through the validator and review index. The fixture files carry escaped newlines (`\\n`); the test decodes them.
+- `src/conformance.test.ts` (new): runs `spec/fixtures/*.json` through the validator and review index. The two fixture files store their markdown on one line with literal `\n` text; `decodeFixtureMarkdown` turns that into newlines only for a source with no real newline, so multi-line markdown with a literal `\n` is never changed.
 
 Muse keeps the spec title and version (RFM 0.2) and never renames `comments:` or `suggestions:`. Muse-only data goes in extra endmatter keys, which RFM preserves.

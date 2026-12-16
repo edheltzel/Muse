@@ -3,8 +3,31 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "./index";
 
+export function decodeFixtureMarkdown(source: string): string {
+  if (source.includes("\n") || !source.includes("\\n")) return source;
+  return source.replaceAll("\\n", "\n");
+}
+
 const dir = join(import.meta.dir, "..", "spec", "fixtures");
 const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+
+describe("decodeFixtureMarkdown", () => {
+  test("keeps real multi-line markdown untouched", () => {
+    const real = "{>>use \\n literally<<}{#c1}\n\n---\ncomments:\n  c1:\n    by: ed\n    at: \"2026-04-28T12:00:00Z\"\n";
+    expect(decodeFixtureMarkdown(real)).toBe(real);
+    expect(validateRoughdraftMarkdown(real).errors).toEqual([]);
+  });
+  test("decodes a single-line escaped fixture", () => {
+    expect(decodeFixtureMarkdown("a\\nb")).toBe("a\nb");
+  });
+});
+
+describe("vendored test import", () => {
+  test("index.test.ts uses bun:test", () => {
+    const head = readFileSync(join(import.meta.dir, "index.test.ts"), "utf8").split("\n", 1)[0];
+    expect(head).toContain('"bun:test"');
+  });
+});
 
 describe("RFM 0.2 conformance fixtures", () => {
   test("fixtures exist", () => {
@@ -13,7 +36,7 @@ describe("RFM 0.2 conformance fixtures", () => {
 
   for (const file of files) {
     const fixture = JSON.parse(readFileSync(join(dir, file), "utf8"));
-    const markdown: string = fixture.source.markdown.replaceAll("\\n", "\n");
+    const markdown: string = decodeFixtureMarkdown(fixture.source.markdown);
 
     test(file + " validates", () => {
       expect(fixture.format).toBe("roughdraft-flavored-markdown");
