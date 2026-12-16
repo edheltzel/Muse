@@ -208,7 +208,7 @@ interface StringField extends Range {
 }
 
 interface TreeFacts {
-  guarded: Array<Range & { block?: boolean; closed?: boolean }>;
+  guarded: Array<Range & { block?: boolean; closed?: boolean; html?: boolean }>;
   strings: Array<Range & { anchorAt: number; block: boolean; nodeStart: number }>;
 }
 
@@ -230,7 +230,15 @@ function jsxTagRanges(node: MdNode, own: Range, text: string): Range[] | null {
   ];
 }
 
-function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = false): void {
+const FLOW_PARENTS = new Set(["root", "blockquote", "listItem", "footnoteDefinition"]);
+
+function collectFacts(
+  node: MdNode,
+  facts: TreeFacts,
+  text: string,
+  inQuote = false,
+  parentType = "root",
+): void {
   const own = offsets(node);
   if (own) {
     if (inQuote && node.type === "code" && isFenced(text, own)) {
@@ -242,7 +250,12 @@ function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = fa
       return;
     }
     if (PROTECTED_LEAVES.has(node.type)) {
-      facts.guarded.push({ ...own, block: BLOCK_CODE.has(node.type) });
+      const flowHtml = node.type === "html" && FLOW_PARENTS.has(parentType);
+      facts.guarded.push({
+        ...own,
+        block: node.type === "html" ? flowHtml : BLOCK_CODE.has(node.type),
+        html: flowHtml,
+      });
       return;
     }
     if (STRING_NODES.has(node.type)) {
@@ -275,7 +288,7 @@ function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = fa
     }
   }
   for (const child of node.children ?? [])
-    collectFacts(child, facts, text, inQuote || node.type === "blockquote");
+    collectFacts(child, facts, text, inQuote || node.type === "blockquote", node.type);
 }
 
 interface Kept {
@@ -395,6 +408,7 @@ function containerPrefix(body: string, nodeStart: number): string {
 }
 
 interface Settled {
+  htmlBlocks: Range[];
   marks: Range[];
   guarded: Range[];
   strings: StringField[];
@@ -415,8 +429,10 @@ function settle(
     const facts: TreeFacts = { guarded: [], strings: [] };
     collectFacts(parseTree(stripped, format), facts, stripped);
     const guarded: Range[] = [{ start: 0, end: frontmatter }];
+    const htmlBlocks: Range[] = [];
     for (const range of facts.guarded) {
       if (range.end <= range.start) continue;
+      if (range.html) htmlBlocks.push({ start: mapStart(kept, range.start), end: mapEnd(kept, range.end) });
       const closed = FENCE_ONLY.test(stripped.slice(range.start, range.end));
       const end = mapEnd(kept, range.end);
       guarded.push({
@@ -435,7 +451,7 @@ function settle(
     const next = candidateRanges(blank(text, guarded), body, frontmatter, noHighlight).filter(
       (range) => !inside(range.start, guardIndex),
     );
-    if (sameRanges(next, marks)) return { marks, guarded, strings };
+    if (sameRanges(next, marks)) return { marks, guarded, strings, htmlBlocks };
     marks = next;
   }
   throw new Error("Cannot lift review marks: the marks did not settle against the document");
@@ -776,7 +792,20 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   collectQuotedFences(parseWith(clean, false), body, noHighlight);
 
   const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
-    const { marks, strings } = settle(text, body, frontmatter, format, initial, noHighlight);
+    const { marks, strings, htmlBlocks } = settle(text, body, frontmatter, format, initial, noHighlight);
+    const hidden = candidateRanges(blank(text, frontmatterRange), body, frontmatter).find((range) =>
+      htmlBlocks.some((block) => range.start >= block.start && range.start < block.end),
+    );
+    if (hidden) {
+      const raw = body.slice(hidden.start, hidden.end);
+      throw new Error(
+        "Cannot lift review marks: review mark " +
+          markLabel(raw, 0) +
+          " at line " +
+          (body.slice(0, hidden.start).split("\n").length) +
+          " is inside an HTML block and can't be placed safely here",
+      );
+    }
     const lifted = build(body, endmatter, tag, marks, strings);
     verify(body, marks, lifted, format);
     return { key: JSON.stringify(marks), lifted };
