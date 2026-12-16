@@ -811,7 +811,7 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
     const blocks: Range[] = [];
     collectFlowHtml(parseWith(clean, false), blocks);
     const hit = candidateRanges(blank(text, plainCode), body, frontmatter).find((range) =>
-      blocks.some((block) => range.start >= block.start && range.start < block.end),
+      blocks.some((block) => range.start >= block.start && range.end <= block.end),
     );
     if (hit) {
       throw new Error(
