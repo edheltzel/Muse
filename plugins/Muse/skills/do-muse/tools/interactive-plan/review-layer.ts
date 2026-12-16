@@ -1,3 +1,5 @@
+import { parse as parseYaml } from "yaml";
+
 export type ReviewSpanKind = "comment" | "highlight" | "addition" | "deletion" | "substitution";
 
 export interface ReviewSpan {
@@ -9,151 +11,342 @@ export interface LiftedReviewLayer {
   source: string;
   spans: ReviewSpan[];
   endmatter: string;
+  tag: string;
 }
 
-const PLACEHOLDER_PREFIX = "<MuseReview ";
-const PLACEHOLDER_PATTERN = /<MuseReview n="(\d+)" \/>/g;
+interface Mark {
+  end: number;
+  kind: ReviewSpanKind;
+}
 
-const MARKERS: Record<string, { kind: ReviewSpanKind; close: string }> = {
-  "{==": { kind: "highlight", close: "==}" },
-  "{>>": { kind: "comment", close: "<<}" },
-  "{++": { kind: "addition", close: "++}" },
-  "{--": { kind: "deletion", close: "--}" },
-  "{~~": { kind: "substitution", close: "~~}" },
-};
+interface Fence {
+  marker: string;
+  length: number;
+  quoted: boolean;
+}
 
+const PLACEHOLDER_BASE = "MuseReview";
 const ID_REFERENCE = /^\{#[A-Za-z][A-Za-z0-9_-]*\}/;
-const ATTRIBUTE_BLOCK =
-  /^\{[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\]|\\.)*"(?:\s+[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\]|\\.)*")*\}/;
-const LEGACY_BLOCK = /^\{@[^@]*@\}/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const ENDMATTER_LINE = /^(?:[A-Za-z_][\w-]*:.*|[ \t]+\S.*|[ \t]*-[ \t].*|[ \t]*#.*|)$/;
-const ENDMATTER_KEYS = /^(?:comments|suggestions):/m;
+const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const ENDMATTER_DELIMITER = /\n---[ \t]*\r?\n/g;
+const FRONTMATTER = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+const QUOTE_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)*/;
+const FENCE_OPENER = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const ESM_LINE = /^(?:import|export)\s/;
 
-function paragraphEnd(text: string, from: number): number {
-  const gap = text.indexOf("\n\n", from);
-  return gap === -1 ? text.length : gap;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function readMark(text: string, start: number): { end: number; kind: ReviewSpanKind } | null {
-  const marker = MARKERS[text.slice(start, start + 3)];
-  if (!marker) return null;
-  const limit = paragraphEnd(text, start);
-  const close = text.indexOf(marker.close, start + 3);
-  if (close === -1 || close + 3 > limit) return null;
-  return { end: close + 3, kind: marker.kind };
+function hasDocumentLevelComment(parsed: Record<string, unknown>): boolean {
+  if (!isPlainObject(parsed.comments)) return false;
+  return Object.values(parsed.comments).some(
+    (entry) =>
+      isPlainObject(entry) &&
+      typeof entry.body === "string" &&
+      typeof entry.by === "string" &&
+      typeof entry.at === "string" &&
+      !entry.re,
+  );
 }
 
-function readSpan(text: string, start: number): { end: number; kind: ReviewSpanKind } | null {
-  const first = readMark(text, start);
-  if (!first) return null;
-  let end = first.end;
-  for (;;) {
-    const next = text.startsWith("{>>", end) ? readMark(text, end) : null;
-    if (!next) break;
-    end = next.end;
+function splitEndmatter(text: string, bodyStart: number): { body: string; endmatter: string } {
+  const last = [...text.matchAll(ENDMATTER_DELIMITER)].at(-1);
+  if (!last || last.index === undefined || last.index < bodyStart)
+    return { body: text, endmatter: "" };
+
+  const raw = text.slice(last.index);
+  const before = text.slice(0, last.index);
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(raw.replace(/^\n---[ \t]*\r?\n/, ""));
+  } catch {
+    return raw.includes("{#") ? { body: before, endmatter: raw } : { body: text, endmatter: "" };
   }
-  const tail = text.slice(end, end + 400);
-  const meta = ID_REFERENCE.exec(tail) ?? ATTRIBUTE_BLOCK.exec(tail) ?? LEGACY_BLOCK.exec(tail);
-  if (meta) end += meta[0].length;
-  return { end, kind: first.kind };
+  if (!isPlainObject(parsed) || !("comments" in parsed || "suggestions" in parsed)) {
+    return { body: text, endmatter: "" };
+  }
+  if (!before.includes("{#") && !hasDocumentLevelComment(parsed))
+    return { body: text, endmatter: "" };
+  return { body: before, endmatter: raw };
 }
 
-function splitEndmatter(text: string): { body: string; endmatter: string } {
-  let searchFrom = text.length;
-  while (searchFrom > 0) {
-    const at = text.lastIndexOf("\n---\n", searchFrom);
-    if (at === -1) break;
-    const rest = text.slice(at + 5);
-    const lines = rest.split("\n");
-    if (ENDMATTER_KEYS.test(rest) && lines.every((line) => ENDMATTER_LINE.test(line))) {
-      return { body: text.slice(0, at), endmatter: text.slice(at) };
+function nextLine(text: string, offset: number): number {
+  const newline = text.indexOf("\n", offset);
+  return newline === -1 ? text.length : newline + 1;
+}
+
+function fenceOf(line: string): Fence | null {
+  const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? "";
+  const match = FENCE_OPENER.exec(line.slice(prefix.length));
+  if (!match) return null;
+  const run = match[1] ?? "";
+  return { marker: run[0] ?? "", length: run.length, quoted: prefix.includes(">") };
+}
+
+function inlineCodeEnd(text: string, offset: number): number | null {
+  if (text[offset] !== "`") return null;
+  let length = 1;
+  while (text[offset + length] === "`") length += 1;
+  const closing = text.indexOf("`".repeat(length), offset + length);
+  return closing === -1 ? null : closing + length;
+}
+
+function canonicalMetadataEnd(text: string, offset: number): number | null {
+  let cursor = offset + 1;
+  let sawAttribute = false;
+  while (cursor < text.length) {
+    while (text[cursor] === " " || text[cursor] === "\t") cursor += 1;
+    if (text[cursor] === "}") return sawAttribute ? cursor + 1 : null;
+
+    const nameStart = cursor;
+    while (cursor < text.length && /[A-Za-z0-9_-]/.test(text[cursor] ?? "")) cursor += 1;
+    if (!ATTRIBUTE_NAME.test(text.slice(nameStart, cursor)) || text[cursor] !== "=") return null;
+    cursor += 1;
+    if (text[cursor] !== '"') return null;
+    cursor += 1;
+
+    let closed = false;
+    while (cursor < text.length) {
+      const character = text[cursor];
+      if (character === "\\") {
+        if (text[cursor + 1] === undefined) return null;
+        cursor += 2;
+        continue;
+      }
+      if (character === '"') {
+        cursor += 1;
+        closed = true;
+        break;
+      }
+      if (character === "\n" || character === "\r") return null;
+      cursor += 1;
     }
-    searchFrom = at - 1;
+    if (!closed) return null;
+    sawAttribute = true;
   }
-  return { body: text, endmatter: "" };
+  return null;
+}
+
+function metadataEnd(text: string, offset: number, allowLegacy: boolean): number | null {
+  if (allowLegacy && text.startsWith("{@", offset)) {
+    const close = text.indexOf("@}", offset + 2);
+    return close === -1 ? null : close + 2;
+  }
+  if (text[offset] !== "{") return null;
+  const reference = ID_REFERENCE.exec(text.slice(offset, offset + 64));
+  if (reference) return offset + reference[0].length;
+  return canonicalMetadataEnd(text, offset);
+}
+
+function commentEnd(text: string, offset: number): number | null {
+  const close = text.indexOf("<<}", offset + 3);
+  if (close === -1) return null;
+  return metadataEnd(text, close + 3, true) ?? close + 3;
+}
+
+function wrappedEnd(text: string, offset: number, close: string): number | null {
+  const at = text.indexOf(close, offset + 3);
+  return at === -1 ? null : at + close.length;
+}
+
+function suggestionMark(text: string, offset: number): Mark | null {
+  const single: Array<[string, string, ReviewSpanKind]> = [
+    ["{++", "++}", "addition"],
+    ["{--", "--}", "deletion"],
+  ];
+  for (const [open, close, kind] of single) {
+    if (!text.startsWith(open, offset)) continue;
+    const end = wrappedEnd(text, offset, close);
+    if (end === null) return null;
+    return { end: metadataEnd(text, end, false) ?? end, kind };
+  }
+  if (text.startsWith("{~~", offset)) {
+    const separator = text.indexOf("~>", offset + 3);
+    const close = separator === -1 ? -1 : text.indexOf("~~}", separator + 2);
+    if (close === -1) return null;
+    return { end: metadataEnd(text, close + 3, false) ?? close + 3, kind: "substitution" };
+  }
+  return null;
+}
+
+function markAt(text: string, offset: number): Mark | null {
+  if (text.startsWith("{==", offset)) {
+    const close = text.indexOf("==}", offset + 3);
+    if (close === -1) return null;
+    let end = close + 3;
+    while (text.startsWith("{>>", end)) {
+      const next = commentEnd(text, end);
+      if (next === null) break;
+      end = next;
+    }
+    return { end, kind: "highlight" };
+  }
+  if (text.startsWith("{>>", offset)) {
+    const end = commentEnd(text, offset);
+    return end === null ? null : { end, kind: "comment" };
+  }
+  return suggestionMark(text, offset);
+}
+
+function skipQuoted(text: string, offset: number): number {
+  const quote = text[offset];
+  let cursor = offset + 1;
+  while (cursor < text.length) {
+    if (text[cursor] === "\\" && quote !== '"') {
+      cursor += 2;
+      continue;
+    }
+    if (text[cursor] === quote) return cursor + 1;
+    cursor += 1;
+  }
+  return -1;
+}
+
+function skipExpression(text: string, offset: number): number {
+  let depth = 0;
+  let cursor = offset;
+  while (cursor < text.length) {
+    const character = text[cursor];
+    if (character === '"' || character === "'" || character === "`") {
+      const end = skipQuoted(text, cursor);
+      if (end === -1) return -1;
+      cursor = end;
+      continue;
+    }
+    if (character === "{") depth += 1;
+    if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return cursor + 1;
+    }
+    cursor += 1;
+  }
+  return -1;
+}
+
+function skipTag(text: string, offset: number): number {
+  if (!/[A-Za-z/>]/.test(text[offset + 1] ?? "")) return -1;
+  let cursor = offset + 1;
+  while (cursor < text.length) {
+    const character = text[cursor];
+    if (character === '"' || character === "'") {
+      const close = text.indexOf(character, cursor + 1);
+      if (close === -1) return -1;
+      cursor = close + 1;
+      continue;
+    }
+    if (character === "{") {
+      const end = skipExpression(text, cursor);
+      if (end === -1) return -1;
+      cursor = end;
+      continue;
+    }
+    if (character === ">") return cursor + 1;
+    cursor += 1;
+  }
+  return -1;
+}
+
+function pickTag(text: string): string {
+  let index = 1;
+  while (text.includes(PLACEHOLDER_BASE + index)) index += 1;
+  return PLACEHOLDER_BASE + index;
 }
 
 export function liftReviewLayer(text: string): LiftedReviewLayer {
-  if (text.includes(PLACEHOLDER_PREFIX)) {
-    throw new Error("source already contains a MuseReview tag; refusing to lift review marks");
-  }
-  const { body, endmatter } = splitEndmatter(text);
+  const tag = pickTag(text);
+  const frontmatter = FRONTMATTER.exec(text)?.[0] ?? "";
+  const { body, endmatter } = splitEndmatter(text, frontmatter.length);
   const spans: ReviewSpan[] = [];
-  let out = "";
-  let pos = 0;
-  let fence: { char: string; length: number } | null = null;
+  let out = frontmatter;
+  let pos = frontmatter.length;
+  let fence: Fence | null = null;
 
   while (pos < body.length) {
-    const atLineStart = pos === 0 || body[pos - 1] === "\n";
-    if (atLineStart) {
-      let lineEnd = body.indexOf("\n", pos);
-      if (lineEnd === -1) lineEnd = body.length;
-      const line = body.slice(pos, lineEnd);
-      const opener = FENCE.exec(line);
-      if (fence) {
-        const closer = new RegExp(
-          "^ {0,3}" + (fence.char === "`" ? "`" : "~") + "{" + fence.length + ",}\\s*$",
-        );
-        if (closer.test(line)) fence = null;
-        out += line + (lineEnd < body.length ? "\n" : "");
-        pos = Math.min(lineEnd + 1, body.length);
+    if (pos === 0 || body[pos - 1] === "\n") {
+      const lineEnd = nextLine(body, pos);
+      const line = body.slice(pos, lineEnd).replace(/\r?\n$/, "");
+      if (fence?.quoted && !/^[ \t]{0,3}>/.test(line)) fence = null;
+      const found = fenceOf(line);
+      if (found && !fence) {
+        fence = found;
+        out += body.slice(pos, lineEnd);
+        pos = lineEnd;
         continue;
       }
-      if (opener) {
-        fence = { char: opener[1][0], length: opener[1].length };
-        out += line + (lineEnd < body.length ? "\n" : "");
-        pos = Math.min(lineEnd + 1, body.length);
+      if (found && fence && found.marker === fence.marker && found.length >= fence.length) {
+        fence = null;
+        out += body.slice(pos, lineEnd);
+        pos = lineEnd;
+        continue;
+      }
+      if (fence) {
+        out += body.slice(pos, lineEnd);
+        pos = lineEnd;
+        continue;
+      }
+      if (ESM_LINE.test(line)) {
+        const gap = body.indexOf("\n\n", pos);
+        const stop = gap === -1 ? body.length : gap;
+        out += body.slice(pos, stop);
+        pos = stop;
         continue;
       }
     }
-    const ch = body[pos];
-    if (ch === "`") {
-      let run = 1;
-      while (body[pos + run] === "`") run++;
-      const ticks = "`".repeat(run);
-      const limit = paragraphEnd(body, pos);
-      let search = pos + run;
-      let closeAt = -1;
-      while (search < limit) {
-        const found = body.indexOf(ticks, search);
-        if (found === -1 || found >= limit) break;
-        let after = found + run;
-        while (body[after] === "`") after++;
-        if (after - found === run) {
-          closeAt = found;
-          break;
-        }
-        search = after;
-      }
-      const stop = closeAt === -1 ? pos + run : closeAt + run;
-      out += body.slice(pos, stop);
-      pos = stop;
+
+    const codeEnd = inlineCodeEnd(body, pos);
+    if (codeEnd !== null) {
+      out += body.slice(pos, codeEnd);
+      pos = codeEnd;
       continue;
     }
-    if (ch === "{") {
-      const span = readSpan(body, pos);
-      if (span) {
-        out += PLACEHOLDER_PREFIX + 'n="' + spans.length + '" />';
-        spans.push({ kind: span.kind, raw: body.slice(pos, span.end) });
-        pos = span.end;
+
+    const character = body[pos];
+    if (character === "{") {
+      const mark = markAt(body, pos);
+      if (mark) {
+        out += "<" + tag + ' n="' + spans.length + '" />';
+        spans.push({ kind: mark.kind, raw: body.slice(pos, mark.end) });
+        pos = mark.end;
+        continue;
+      }
+      const end = skipExpression(body, pos);
+      if (end !== -1) {
+        out += body.slice(pos, end);
+        pos = end;
         continue;
       }
     }
-    out += ch;
-    pos++;
+    if (character === "<") {
+      const end = skipTag(body, pos);
+      if (end !== -1) {
+        out += body.slice(pos, end);
+        pos = end;
+        continue;
+      }
+    }
+    out += character;
+    pos += 1;
   }
 
-  return { source: out, spans, endmatter };
+  return { source: out, spans, endmatter, tag };
 }
 
-export function restoreReviewLayer(
-  source: string,
-  lifted: Pick<LiftedReviewLayer, "spans" | "endmatter">,
-): string {
-  const body = source.replace(
-    PLACEHOLDER_PATTERN,
-    (match, index: string) => lifted.spans[Number(index)]?.raw ?? match,
-  );
+export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): string {
+  const seen = new Set<number>();
+  let count = 0;
+  const pattern = new RegExp("<" + lifted.tag + ' n="(\\d+)" />', "g");
+  const body = source.replace(pattern, (match, index: string) => {
+    const span = lifted.spans[Number(index)];
+    count += 1;
+    if (!span) throw new Error("review placeholder " + index + " has no recorded span");
+    if (seen.has(Number(index)))
+      throw new Error("review placeholder " + index + " appears more than once");
+    seen.add(Number(index));
+    return span.raw;
+  });
+  if (count !== lifted.spans.length) {
+    throw new Error("expected " + lifted.spans.length + " review placeholders, found " + count);
+  }
   return body + lifted.endmatter;
 }
