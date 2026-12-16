@@ -836,7 +836,11 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
     const hidden = candidateRanges(blank(text, plainCode), body, frontmatter).find(
       (range) =>
         htmlBlocks.some((block) => range.start >= block.start && range.start < block.end) &&
-        !marks.some((mark) => mark.end === range.end),
+        !marks.some(
+          (mark) =>
+            mark.end === range.end &&
+            body.slice(mark.start, mark.start + 3) === body.slice(range.start, range.start + 3),
+        ),
     );
     if (hidden) {
       const raw = body.slice(hidden.start, hidden.end);
