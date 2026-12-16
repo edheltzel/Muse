@@ -177,18 +177,11 @@ function isFenced(text: string, own: Range): boolean {
   return FENCED_CODE.test(text.slice(own.start, own.end));
 }
 
-function collectQuotedBacktickFences(
-  node: MdNode,
-  body: string,
-  into: Range[],
-  inQuote = false,
-): void {
+function collectQuotedFences(node: MdNode, body: string, into: Range[], inQuote = false): void {
   const own = offsets(node);
-  if (own && inQuote && node.type === "code" && body.slice(own.start, own.end).includes("```")) {
-    if (/^[ \t>]*`{3,}/.test(body.slice(own.start, own.end))) into.push(own);
-  }
+  if (own && inQuote && node.type === "code" && isFenced(body, own)) into.push(own);
   for (const child of node.children ?? [])
-    collectQuotedBacktickFences(child, body, into, inQuote || node.type === "blockquote");
+    collectQuotedFences(child, body, into, inQuote || node.type === "blockquote");
 }
 
 function collectPlainCode(
@@ -765,7 +758,7 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   collectPlainCode(parseWith(clean, false), body, plainCode, format);
 
   const noHighlight: Range[] = [];
-  collectQuotedBacktickFences(parseWith(clean, false), body, noHighlight);
+  collectQuotedFences(parseWith(clean, false), body, noHighlight);
 
   const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
     const { marks, strings } = settle(text, body, frontmatter, format, initial, noHighlight);

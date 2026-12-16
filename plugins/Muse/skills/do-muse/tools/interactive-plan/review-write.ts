@@ -38,8 +38,14 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
     '" at="' +
     reply.at +
     '"}';
-  const at = documentLevel ? parent.offset : parent.endOffset;
+  let at = documentLevel ? parent.offset : parent.endOffset;
+  if (documentLevel && text[at - 1] === "\r") at -= 1;
   const next = text.slice(0, at) + inline + text.slice(at);
+  const written = extractRoughdraftReviewIndex(next).items.find((item) => item.id === reply.id);
+  if (!written || written.parentId !== reply.parentId)
+    throw new Error(
+      "reply would not be indexed under " + reply.parentId + " (it may land in code)",
+    );
   const result = validateRoughdraftMarkdown(next);
   if (!result.ok)
     throw new Error(
