@@ -6,10 +6,24 @@ interface Node {
   type: string;
   name?: string;
   url?: string;
+  depth?: number;
+  value?: string;
+  identifier?: string;
   children?: Node[];
 }
 
-const KEPT = new Set(["list", "listItem", "blockquote", "link", "image", "definition"]);
+const BLOCKS = new Set([
+  "list",
+  "listItem",
+  "blockquote",
+  "heading",
+  "thematicBreak",
+  "table",
+  "code",
+  "definition",
+  "mdxjsEsm",
+  "paragraph",
+]);
 
 export function structure(source: string, tag: string): string[] | null {
   let tree: Node;
@@ -18,72 +32,33 @@ export function structure(source: string, tag: string): string[] | null {
   } catch {
     return null;
   }
+  const definitions = new Map<string, string>();
+  const collect = (node: Node): void => {
+    if (node.type === "definition" && node.identifier) definitions.set(node.identifier, node.url ?? "");
+    for (const child of node.children ?? []) collect(child);
+  };
+  collect(tree);
   const out: string[] = [];
-  const walk = (node: Node): void => {
-    if (node.name === tag) return;
-    if (KEPT.has(node.type)) out.push(node.type + (node.url === undefined ? "" : ":" + node.url));
-    for (const child of node.children ?? []) walk(child);
+  const walk = (node: Node): boolean => {
+    if (node.name === tag) return false;
+    const mark = out.length;
+    let label = "";
+    if (node.type === "heading") label = "heading:" + node.depth;
+    else if (node.type === "code" || node.type === "mdxjsEsm") label = node.type + ":" + node.value;
+    else if (node.type === "link" || node.type === "image") label = node.type + ":" + node.url;
+    else if (node.type === "linkReference" || node.type === "imageReference")
+      label = node.type + ":" + (definitions.get(node.identifier ?? "") ?? "?");
+    else if (node.type === "definition") label = "definition:" + node.url;
+    else if (BLOCKS.has(node.type)) label = node.type;
+    if (label) out.push(label);
+    let removedComponent = false;
+    for (const child of node.children ?? []) if (!walk(child)) removedComponent = true;
+    const onlyComponents = (node.children ?? []).every(
+      (child) => child.name === tag || (child.type === "text" && !(child.value ?? "").trim()),
+    );
+    if (node.type === "paragraph" && removedComponent && onlyComponents && out.length === mark + 1) out.pop();
+    return true;
   };
   walk(tree);
   return out;
-}
-
-export interface SyntaxMap {
-  inside: Array<[number, number]>;
-  closed: Array<[number, number]>;
-  openers: Set<number>;
-}
-
-const OPENERS = new Set([
-  "code",
-  "heading",
-  "list",
-  "blockquote",
-  "thematicBreak",
-  "mdxjsEsm",
-  "table",
-  "html",
-  "definition",
-  "mdxJsxFlowElement",
-  "mdxFlowExpression",
-]);
-
-interface Positioned extends Node {
-  position?: { start: { offset: number }; end: { offset: number } };
-}
-
-export function syntaxMap(source: string): SyntaxMap {
-  const map: SyntaxMap = { inside: [], closed: [], openers: new Set() };
-  const frontmatter = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
-  if (frontmatter) map.inside.push([0, frontmatter[0].length]);
-  let tree: Positioned;
-  try {
-    tree = unified().use(remarkParse).use(remarkMdx).parse(source) as unknown as Positioned;
-  } catch {
-    return map;
-  }
-  const walk = (node: Positioned): void => {
-    const own = node.position;
-    if (own) {
-      if (OPENERS.has(node.type)) map.openers.add(own.start.offset);
-      if (node.type === "mdxjsEsm" || node.type === "mdxFlowExpression" || node.type === "mdxTextExpression") {
-        map.closed.push([own.start.offset, own.end.offset]);
-        return;
-      }
-      if (node.type === "code" || node.type === "inlineCode" || node.type === "html") {
-        map.closed.push([own.start.offset, own.end.offset]);
-        return;
-      }
-      if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
-        const children = (node.children ?? []) as Positioned[];
-        const first = children[0]?.position?.start.offset;
-        const last = children.at(-1)?.position?.end.offset;
-        if (first === undefined || last === undefined) map.inside.push([own.start.offset, own.end.offset]);
-        else map.inside.push([own.start.offset, first], [last, own.end.offset]);
-      }
-    }
-    for (const child of (node.children ?? []) as Positioned[]) walk(child);
-  };
-  walk(tree);
-  return map;
 }

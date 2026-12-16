@@ -47,7 +47,7 @@ try {
       .flatMap((node) => JSON.parse(node.getAttribute("data-comment-ids") ?? "[]") as string[])
       .sort(),
   );
-  assert.deepEqual(anchors, ["c1", "c2"]);
+  assert.deepEqual(anchors, ["c1", "c2", "c3"]);
 
   const rail =
     (await page.$eval("[data-testid=document-review-rail]", (node) => node.textContent)) ?? "";
@@ -62,15 +62,13 @@ try {
 
   const replyText = "Seven days covers long weekends";
   const pageText = (await page.evaluate(() => document.body.textContent)) ?? "";
-  assert.ok(
-    !pageText.includes(replyText),
-    "KNOWN LIMIT RFM-12 changed: Roughdraft 0.1.10 did not render endmatter-only reply c3; it does now, so assert it instead",
-  );
+  assert.ok(pageText.includes(replyText), "Roughdraft does not show reply c3");
+  await page.waitForSelector("[data-testid=comment-rail-c3]", { timeout: 30000 });
 
   const after = await readFile(file, "utf8");
   assert.equal(after, await readFile(golden, "utf8"), "Roughdraft rewrote the golden file on open");
   console.log(
-    "roughdraft-compat: Roughdraft 0.1.10 shows c1, c2 and s1 from the Muse-written golden file",
+    "roughdraft-compat: Roughdraft 0.1.10 shows c1, c2, c3 (reply) and s1 from the Muse-written golden file",
   );
 } finally {
   await browser?.close();

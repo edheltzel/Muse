@@ -32,6 +32,19 @@ export interface LiftedReviewLayer {
 interface MdNode {
   type: string;
   children?: MdNode[];
+  value?: string;
+  name?: string | null;
+  url?: string;
+  title?: string | null;
+  alt?: string | null;
+  depth?: number;
+  ordered?: boolean | null;
+  start?: number | null;
+  lang?: string | null;
+  meta?: string | null;
+  identifier?: string;
+  attributes?: unknown;
+  referenceType?: string;
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
@@ -52,7 +65,7 @@ const BLOCK_CODE = new Set(["code", "yaml", "html", "mdxFlowExpression", "mdxjsE
 const FENCE_ONLY = /(?:^|\n)[ \t>]*(?:`{3,}|~{3,})[ \t]*$/;
 const HIGHLIGHT = /\{==[\s\S]*?==\}/g;
 const STRING_NODES = new Set(["image", "imageReference", "definition"]);
-const TAIL_STRING_NODES = new Set(["link", "linkReference"]);
+const TAIL_STRING_NODES = new Set(["link"]);
 const FENCED_CODE = /^(?:`{3,}|~{3,})/;
 const PROTECTED_LEAVES = new Set([
   "code",
@@ -92,7 +105,9 @@ function splitEndmatter(text: string, bodyStart: number): { body: string; endmat
   try {
     parsed = parseYaml(raw.replace(/^\n---[ \t]*\r?\n/, ""));
   } catch {
-    return raw.includes("{#") ? { body: before, endmatter: raw } : { body: text, endmatter: "" };
+    return /^["']?(?:comments|suggestions)["']?:/m.test(raw)
+      ? { body: before, endmatter: raw }
+      : { body: text, endmatter: "" };
   }
   if (!isPlainObject(parsed) || !("comments" in parsed || "suggestions" in parsed)) {
     return { body: text, endmatter: "" };
@@ -123,10 +138,26 @@ function blankOutFrontmatter(body: string, length: number): string {
   return body.slice(0, length).replace(/[^\r\n]/g, " ") + body.slice(length);
 }
 
+function shiftOffsets(node: MdNode, by: number): void {
+  if (node.position) {
+    if (node.position.start.offset !== undefined) node.position.start.offset += by;
+    if (node.position.end.offset !== undefined) node.position.end.offset += by;
+  }
+  for (const child of node.children ?? []) shiftOffsets(child, by);
+}
+
+function parseWith(text: string, mdx: boolean): MdNode {
+  const bom = text.startsWith("\uFEFF") ? 1 : 0;
+  const processor = mdx ? unified().use(remarkParse).use(remarkMdx) : unified().use(remarkParse);
+  const tree = processor.parse(text.slice(bom)) as unknown as MdNode;
+  if (bom) shiftOffsets(tree, bom);
+  return tree;
+}
+
 function parseTree(text: string, format: ReviewSourceFormat): MdNode {
-  if (format === "md") return unified().use(remarkParse).parse(text) as unknown as MdNode;
+  if (format === "md") return parseWith(text, false);
   try {
-    return unified().use(remarkParse).use(remarkMdx).parse(text) as unknown as MdNode;
+    return parseWith(text, true);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error("Cannot lift review marks: the document is not valid MDX (" + reason + ")");
@@ -139,12 +170,25 @@ function offsets(node: MdNode): Range | null {
   return start === undefined || end === undefined ? null : { start, end };
 }
 
-function collectPlainCode(node: MdNode, body: string, into: Range[]): void {
+function isFenced(text: string, own: Range): boolean {
+  return FENCED_CODE.test(text.slice(own.start, own.end));
+}
+
+function collectPlainCode(
+  node: MdNode,
+  body: string,
+  into: Range[],
+  format: ReviewSourceFormat,
+  inQuote = false,
+): void {
   const own = offsets(node);
   if (own && node.type === "inlineCode") into.push(own);
-  if (own && node.type === "code" && FENCED_CODE.test(body.slice(own.start, own.end)))
-    into.push(own);
-  for (const child of node.children ?? []) collectPlainCode(child, body, into);
+  if (own && node.type === "code") {
+    const fenced = isFenced(body, own);
+    if (fenced ? !inQuote : format === "md") into.push(own);
+  }
+  for (const child of node.children ?? [])
+    collectPlainCode(child, body, into, format, inQuote || node.type === "blockquote");
 }
 
 interface StringField extends Range {
@@ -158,9 +202,17 @@ interface TreeFacts {
   strings: Array<Range & { anchorAt: number; block: boolean; nodeStart: number }>;
 }
 
-function collectFacts(node: MdNode, facts: TreeFacts): void {
+function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = false): void {
   const own = offsets(node);
   if (own) {
+    if (inQuote && node.type === "code" && isFenced(text, own)) {
+      facts.strings.push({ ...own, anchorAt: own.end, block: true, nodeStart: own.start });
+      return;
+    }
+    if (node.type === "linkReference") {
+      facts.strings.push({ ...own, anchorAt: own.end, block: false, nodeStart: own.start });
+      return;
+    }
     if (PROTECTED_LEAVES.has(node.type)) {
       facts.guarded.push({ ...own, block: BLOCK_CODE.has(node.type) });
       return;
@@ -197,7 +249,8 @@ function collectFacts(node: MdNode, facts: TreeFacts): void {
       facts.guarded.push({ start: own.start, end: first }, { start: last, end: own.end });
     }
   }
-  for (const child of node.children ?? []) collectFacts(child, facts);
+  for (const child of node.children ?? [])
+    collectFacts(child, facts, text, inQuote || node.type === "blockquote");
 }
 
 interface Kept {
@@ -223,13 +276,53 @@ function stripMarks(text: string, marks: Range[]): { stripped: string; kept: Kep
 }
 
 function originalChar(kept: Kept[], position: number): number {
-  for (const piece of kept) {
-    if (position >= piece.stripped && position < piece.stripped + piece.length) {
-      return piece.original + position - piece.stripped;
-    }
+  let low = 0;
+  let high = kept.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const piece = kept[middle] as Kept;
+    if (position < piece.stripped) high = middle - 1;
+    else if (position >= piece.stripped + piece.length) low = middle + 1;
+    else return piece.original + position - piece.stripped;
   }
   const last = kept.at(-1);
   return last ? last.original + last.length : position;
+}
+
+interface Locator<T extends Range> {
+  items: T[];
+  reach: number[];
+}
+
+function locator<T extends Range>(ranges: T[]): Locator<T> {
+  const items = [...ranges].sort((left, right) => left.start - right.start);
+  const reach: number[] = [];
+  let furthest = -Infinity;
+  for (const item of items) {
+    furthest = Math.max(furthest, item.end);
+    reach.push(furthest);
+  }
+  return { items, reach };
+}
+
+function locate<T extends Range>(index: Locator<T>, position: number): T | undefined {
+  let low = 0;
+  let high = index.items.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if ((index.items[middle] as T).start <= position) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  for (let at = found; at >= 0 && (index.reach[at] as number) > position; at -= 1) {
+    const item = index.items[at] as T;
+    if (position < item.end) return item;
+  }
+  return undefined;
 }
 
 function mapStart(kept: Kept[], position: number): number {
@@ -294,7 +387,7 @@ function settle(
   for (let round = 0; round < 8; round += 1) {
     const { stripped, kept } = stripMarks(clean, marks);
     const facts: TreeFacts = { guarded: [], strings: [] };
-    collectFacts(parseTree(stripped, format), facts);
+    collectFacts(parseTree(stripped, format), facts, stripped);
     const guarded: Range[] = [{ start: 0, end: frontmatter }];
     for (const range of facts.guarded) {
       if (range.end <= range.start) continue;
@@ -312,8 +405,9 @@ function settle(
       block: field.block,
       prefix: field.block ? containerPrefix(body, mapStart(kept, field.nodeStart)) : "",
     }));
+    const guardIndex = locator(guarded);
     const next = candidateRanges(blank(text, guarded), body, frontmatter).filter(
-      (range) => !inside(range.start, guarded),
+      (range) => !inside(range.start, guardIndex),
     );
     if (sameRanges(next, marks)) return { marks, guarded, strings };
     marks = next;
@@ -322,14 +416,16 @@ function settle(
 }
 
 function blank(text: string, ranges: Range[]): string {
-  let out = text;
-  for (const range of ranges) {
-    out =
-      out.slice(0, range.start) +
-      out.slice(range.start, range.end).replace(/[^\r\n]/g, " ") +
-      out.slice(range.end);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const range of [...ranges].sort((left, right) => left.start - right.start)) {
+    const start = Math.max(range.start, cursor);
+    if (range.end <= start) continue;
+    parts.push(text.slice(cursor, start), text.slice(start, range.end).replace(/[^\r\n]/g, " "));
+    cursor = range.end;
   }
-  return out;
+  parts.push(text.slice(cursor));
+  return parts.join("");
 }
 
 function candidateRanges(visible: string, body: string, from: number): Range[] {
@@ -386,38 +482,185 @@ function kindOf(raw: string): ReviewSpanKind {
   return "substitution";
 }
 
-function inside(position: number, ranges: Range[]): boolean {
-  return ranges.some((range) => position >= range.start && position < range.end);
+function inside(position: number, ranges: Range[] | Locator<Range>): boolean {
+  return locate(Array.isArray(ranges) ? locator(ranges) : ranges, position) !== undefined;
 }
 
-export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): LiftedReviewLayer {
-  const format = reviewSourceFormat(pathOrFormat);
-  const tag = pickTag(text);
-  const frontmatter = frontmatterLength(text);
-  const { body, endmatter } = splitEndmatter(text, frontmatter);
-  const clean = blankOutFrontmatter(body, frontmatter);
+function markLabel(raw: string, index: number): string {
+  return (
+    /\{#([A-Za-z][\w-]*)\}/.exec(raw)?.[1] ?? /\bid="([^"]*)"/.exec(raw)?.[1] ?? "#" + (index + 1)
+  );
+}
 
-  const plainCode: Range[] = [{ start: 0, end: frontmatter }];
-  collectPlainCode(unified().use(remarkParse).parse(clean) as unknown as MdNode, body, plainCode);
-  const starts = [
-    candidateRanges(blank(text, [{ start: 0, end: frontmatter }]), body, frontmatter),
-    candidateRanges(blank(text, plainCode), body, frontmatter),
-    roughMarks(body, frontmatter),
-  ];
-  let settled: Settled | undefined;
-  let failure: unknown;
-  for (const initial of starts) {
-    try {
-      settled = settle(text, body, frontmatter, format, initial);
-      break;
-    } catch (error) {
-      failure ??= error;
+function refuse(body: string, marks: Range[], spans: ReviewSpan[], position: number): Error {
+  let best = 0;
+  let distance = Infinity;
+  spans.forEach((span, index) => {
+    const gap = Math.abs(span.at - position);
+    if (gap < distance) {
+      distance = gap;
+      best = index;
+    }
+  });
+  const line = body.slice(0, marks[best]?.start ?? 0).split("\n").length;
+  return new Error(
+    "Cannot lift review marks: review mark " +
+      markLabel(spans[best]?.raw ?? "", best) +
+      " at line " +
+      line +
+      " can't be placed safely here",
+  );
+}
+
+interface Signature {
+  text: string;
+  at: number;
+}
+
+function labelOf(node: MdNode, definitions: Map<string, string>): string {
+  const resolved = (): string => definitions.get(node.identifier ?? "") ?? "?" + node.identifier;
+  switch (node.type) {
+    case "heading":
+      return "heading:" + node.depth;
+    case "list":
+      return "list:" + node.ordered + ":" + node.start;
+    case "code":
+      return "code:" + node.lang + ":" + node.meta + ":" + node.value;
+    case "inlineCode":
+    case "html":
+    case "mdxjsEsm":
+    case "mdxFlowExpression":
+    case "mdxTextExpression":
+    case "yaml":
+      return node.type + ":" + node.value;
+    case "link":
+      return "link:" + node.url + ":" + node.title;
+    case "image":
+      return "image:" + node.url + ":" + node.alt + ":" + node.title;
+    case "linkReference":
+      return "linkReference:" + resolved();
+    case "imageReference":
+      return "imageReference:" + resolved() + ":" + node.alt;
+    case "definition":
+      return "definition:" + node.identifier + ":" + node.url + ":" + node.title;
+    case "mdxJsxFlowElement":
+    case "mdxJsxTextElement":
+      return (
+        node.type +
+        ":" +
+        node.name +
+        ":" +
+        JSON.stringify(node.attributes, (key, value: unknown) =>
+          key === "position" || key === "data" ? undefined : value,
+        )
+      );
+    default:
+      return node.type;
+  }
+}
+
+function signatureOf(
+  clean: string,
+  format: ReviewSourceFormat,
+  tag: string,
+): { entries: Signature[]; count: number } {
+  const tree = parseTree(clean, format);
+  const definitions = new Map<string, string>();
+  const find = (node: MdNode): void => {
+    if (node.type === "definition" && node.identifier) {
+      definitions.set(node.identifier, JSON.stringify([node.url, node.title ?? null]));
+    }
+    for (const child of node.children ?? []) find(child);
+  };
+  find(tree);
+  const pure = new RegExp("^\\s*<" + tag + ' n="\\d+" />\\s*$');
+  const isComponent = (node: MdNode): boolean =>
+    ((node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") &&
+      node.name === tag) ||
+    (node.type === "html" && pure.test(node.value ?? ""));
+  let count = 0;
+  const walk = (parent: MdNode, out: Signature[]): void => {
+    const kids: MdNode[] = [];
+    for (const child of parent.children ?? []) {
+      if (isComponent(child)) {
+        count += 1;
+        continue;
+      }
+      const last = kids.at(-1);
+      if (child.type === "text" && last?.type === "text") {
+        kids[kids.length - 1] = { ...last, value: (last.value ?? "") + (child.value ?? "") };
+      } else {
+        kids.push(child);
+      }
+    }
+    kids.forEach((child, index) => {
+      const at = child.position?.start.offset ?? 0;
+      if (child.type === "text") {
+        let value = (child.value ?? "").replace(/[ \t]*\r?\n[ \t]*/g, "\n");
+        if (index === 0) value = value.trimStart();
+        if (index === kids.length - 1) value = value.trimEnd();
+        if (value) out.push({ text: "text:" + value, at });
+        return;
+      }
+      const inner: Signature[] = [];
+      const before = count;
+      walk(child, inner);
+      if (child.type === "paragraph" && inner.length === 0 && count > before) return;
+      out.push({ text: labelOf(child, definitions) + "(", at }, ...inner, { text: ")", at });
+    });
+  };
+  const entries: Signature[] = [];
+  walk(tree, entries);
+  return { entries, count };
+}
+
+function verify(
+  body: string,
+  marks: Range[],
+  lifted: LiftedReviewLayer,
+  format: ReviewSourceFormat,
+): void {
+  const baseline = stripMarks(body, marks).stripped;
+  const baselineFrontmatter = frontmatterLength(baseline);
+  const liftedFrontmatter = frontmatterLength(lifted.source);
+  const expected = signatureOf(
+    blankOutFrontmatter(baseline, baselineFrontmatter),
+    format,
+    lifted.tag,
+  );
+  expected.entries.unshift({
+    text: "frontmatter:" + baseline.slice(0, baselineFrontmatter),
+    at: 0,
+  });
+  let actual: { entries: Signature[]; count: number };
+  try {
+    actual = signatureOf(blankOutFrontmatter(lifted.source, liftedFrontmatter), format, lifted.tag);
+  } catch {
+    throw refuse(body, marks, lifted.spans, 0);
+  }
+  actual.entries.unshift({
+    text: "frontmatter:" + lifted.source.slice(0, liftedFrontmatter),
+    at: 0,
+  });
+  const length = Math.max(expected.entries.length, actual.entries.length);
+  for (let index = 0; index < length; index += 1) {
+    if (expected.entries[index]?.text !== actual.entries[index]?.text) {
+      throw refuse(body, marks, lifted.spans, actual.entries[index]?.at ?? lifted.source.length);
     }
   }
-  if (!settled) throw failure;
-  const { marks, strings } = settled;
+  if (actual.count !== lifted.spans.length) throw refuse(body, marks, lifted.spans, 0);
+}
+
+function build(
+  body: string,
+  endmatter: string,
+  tag: string,
+  marks: Range[],
+  strings: StringField[],
+): LiftedReviewLayer {
   const eol = body.includes("\r\n") ? "\r\n" : "\n";
 
+  const stringIndex = locator(strings);
   const spans: ReviewSpan[] = [];
   const pending: Array<{ index: number; at: number; block: boolean; prefix: string }> = [];
   let out = "";
@@ -447,7 +690,7 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
 
   for (const range of marks) {
     const raw = body.slice(range.start, range.end);
-    const field = strings.find((item) => range.start >= item.start && range.start < item.end);
+    const field = locate(stringIndex, range.start);
     advance(range.start);
     const index = spans.length;
     if (field) {
@@ -482,12 +725,73 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   }
   advance(body.length);
 
-  const lifted: LiftedReviewLayer = { source: out, spans, endmatter, tag };
-  SNAPSHOTS.set(lifted, out);
-  return lifted;
+  return { source: out, spans, endmatter, tag };
+}
+
+export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): LiftedReviewLayer {
+  const format = reviewSourceFormat(pathOrFormat);
+  const tag = pickTag(text);
+  const frontmatter = frontmatterLength(text);
+  const { body, endmatter } = splitEndmatter(text, frontmatter);
+  const clean = blankOutFrontmatter(body, frontmatter);
+  const frontmatterRange: Range[] = [{ start: 0, end: frontmatter }];
+
+  const plainCode: Range[] = [...frontmatterRange];
+  collectPlainCode(parseWith(clean, false), body, plainCode, format);
+
+  const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
+    const { marks, strings } = settle(text, body, frontmatter, format, initial);
+    const lifted = build(body, endmatter, tag, marks, strings);
+    verify(body, marks, lifted, format);
+    return { key: JSON.stringify(marks), lifted };
+  };
+  const finish = (lifted: LiftedReviewLayer): LiftedReviewLayer => {
+    SNAPSHOTS.set(lifted, lifted.source);
+    return lifted;
+  };
+
+  const protectedStart = candidateRanges(blank(text, plainCode), body, frontmatter);
+  let settledProtected = true;
+  let failure: unknown;
+  try {
+    settle(text, body, frontmatter, format, protectedStart);
+  } catch (error) {
+    settledProtected = false;
+    failure = error;
+  }
+  if (settledProtected) return finish(attempt(protectedStart).lifted);
+
+  const passing = new Map<string, LiftedReviewLayer>();
+  const tried = new Set<string>();
+  for (const initial of [
+    candidateRanges(blank(text, frontmatterRange), body, frontmatter),
+    roughMarks(body, frontmatter),
+  ]) {
+    try {
+      const outcome = attempt(initial);
+      passing.set(outcome.key, outcome.lifted);
+    } catch (error) {
+      failure ??= error;
+      tried.add(String(error));
+    }
+  }
+  if (passing.size === 1) return finish([...passing.values()][0] as LiftedReviewLayer);
+  if (passing.size > 1) {
+    throw new Error(
+      "Cannot lift review marks: the marks are ambiguous (two readings of the document both pass)",
+    );
+  }
+  throw failure;
 }
 
 export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): string {
+  const snapshot = SNAPSHOTS.get(lifted);
+  if (snapshot === undefined) {
+    throw new Error("review layer was not produced by liftReviewLayer in this process");
+  }
+  if (source !== snapshot) {
+    throw new Error("review marks can only be restored into the unchanged lifted source");
+  }
   const seen = new Set<number>();
   let count = 0;
   const pattern = new RegExp("<" + lifted.tag + ' n="(\\d+)" />', "g");
@@ -505,9 +809,6 @@ export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): s
     throw new Error("expected " + lifted.spans.length + " review placeholders, found " + count);
   }
   if (!anchored) return body + lifted.endmatter;
-  if (source !== (SNAPSHOTS.get(lifted) ?? lifted.source)) {
-    throw new Error("review anchors can only be restored into the unchanged lifted source");
-  }
   const edits: Array<{ at: number; length: number; text: string; index: number }> = [];
   lifted.spans.forEach((span, index) => {
     if (span.placeholder === "anchor") {

@@ -10,6 +10,7 @@ import {
   markRoughdraftResolved,
   validateRoughdraftMarkdown,
 } from "../vendor/rfm/src/index";
+import { appendMuseReply } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-write";
 import {
   liftReviewLayer,
   restoreReviewLayer,
@@ -248,12 +249,13 @@ describe("RFM-04 closing delimiters follow RFM", () => {
 });
 
 describe("RFM-05 code contexts", () => {
-  test("fenced code inside a blockquote is ignored", async () => {
-    const text = "> ~~~md\n> {>>x<<}\n> ~~~\n";
+  test("fenced code inside a blockquote is lifted like RFM, code stays clean", async () => {
+    const text = "> ~~~md\n> code {>>x<<}{#c1}\n> ~~~\n";
     const lifted = liftReviewLayer(text);
-    expect(lifted.spans).toHaveLength(0);
-    expect(lifted.source).toBe(text);
+    expect(lifted.spans).toHaveLength(1);
+    expect(lifted.source).toContain("> code \n> ~~~");
     expect(await compiles(lifted.source)).toBe(true);
+    expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
   });
   test("an inline code example of the placeholder does not throw", async () => {
     await liftsCleanly('Use `<MuseReview n="0" />` here {>>c<<}{#c1}\n', 1);
@@ -440,8 +442,9 @@ describe("RFM-13 a real second feedback write after a Roughdraft write", () => {
 
   function museWrite(text: string): string {
     const lifted = liftReviewLayer(text);
-    const replied = appendRoughdraftReply(restoreReviewLayer(lifted.source, lifted), {
+    const replied = appendMuseReply(restoreReviewLayer(lifted.source, lifted), {
       parentId: "c2",
+      id: "c9",
       message: "Muse reviewer: agreed, add the SCA step.",
       author: "muse-agent",
       at: "2026-12-14T17:00:00Z",
@@ -465,27 +468,26 @@ describe("RFM-13 a real second feedback write after a Roughdraft write", () => {
     expect(validateRoughdraftMarkdown(final).errors).toEqual([]);
 
     const end = parseYaml(final.slice(final.lastIndexOf("\n---\n") + 5)) as {
-      comments: Record<
-        string,
-        { body?: string; by: string; re?: string; block?: string; target?: string }
-      >;
+      comments: Record<string, { block?: string; target?: string }>;
       suggestions: Record<string, { by: string }>;
       answers: Record<string, string>;
       review: Record<string, string>;
     };
-    const replies = Object.values(end.comments).filter((c) => c.re);
+    const replies = extractRoughdraftReviewIndex(final).items.filter(
+      (item) => item.kind === "reply",
+    );
     expect(replies).toHaveLength(3);
-    expect(replies.find((c) => c.by === "AI")).toMatchObject({
-      re: "c1",
-      body: "Seven days covers long weekends. I will change it.",
+    expect(replies.find((item) => item.author === "AI")).toMatchObject({
+      parentId: "c1",
+      text: "Seven days covers long weekends. I will change it.",
     });
-    expect(replies.find((c) => c.by === "roughdraft-user")).toMatchObject({
-      re: "c1",
-      body: "Roughdraft reviewer: five days is fine.",
+    expect(replies.find((item) => item.author === "roughdraft-user")).toMatchObject({
+      parentId: "c1",
+      text: "Roughdraft reviewer: five days is fine.",
     });
-    expect(replies.find((c) => c.by === "muse-agent")).toMatchObject({
-      re: "c2",
-      body: "Muse reviewer: agreed, add the SCA step.",
+    expect(replies.find((item) => item.author === "muse-agent")).toMatchObject({
+      parentId: "c2",
+      text: "Muse reviewer: agreed, add the SCA step.",
     });
     expect(end.comments.c2).toMatchObject({ block: "notify", target: "paragraph" });
     expect(end.suggestions.s1).toBeDefined();

@@ -1,0 +1,49 @@
+import {
+  extractRoughdraftReviewIndex,
+  validateRoughdraftMarkdown,
+} from "../../../../../../vendor/rfm/src/index";
+
+export interface MuseReply {
+  parentId: string;
+  id: string;
+  message: string;
+  author: string;
+  at: string;
+}
+
+const ATTRIBUTE_VALUE = /^[^"\\\r\n]*$/;
+
+export function appendMuseReply(text: string, reply: MuseReply): string {
+  if (reply.message.includes("<<}"))
+    throw new Error("reply text must not contain the comment close delimiter");
+  for (const value of [reply.id, reply.parentId, reply.author, reply.at]) {
+    if (!ATTRIBUTE_VALUE.test(value))
+      throw new Error("reply metadata must not contain quotes, backslashes or newlines");
+  }
+  const index = extractRoughdraftReviewIndex(text);
+  const parent = index.items.find((item) => item.id === reply.parentId);
+  if (!parent || parent.endOffset <= parent.offset)
+    throw new Error("review item not found: " + reply.parentId);
+  if (index.items.some((item) => item.id === reply.id))
+    throw new Error("review id already used: " + reply.id);
+  const inline =
+    "{>>" +
+    reply.message +
+    '<<}{id="' +
+    reply.id +
+    '" re="' +
+    reply.parentId +
+    '" by="' +
+    reply.author +
+    '" at="' +
+    reply.at +
+    '"}';
+  const next = text.slice(0, parent.endOffset) + inline + text.slice(parent.endOffset);
+  const result = validateRoughdraftMarkdown(next);
+  if (!result.ok)
+    throw new Error(
+      "reply would make the file invalid RFM: " +
+        result.errors.map((error) => error.code).join(", "),
+    );
+  return next;
+}

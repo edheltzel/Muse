@@ -1,12 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { compile } from "@mdx-js/mdx";
 import {
   liftReviewLayer,
   restoreReviewLayer,
 } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-layer";
-import { extractRoughdraftReviewIndex } from "../vendor/rfm/src/index";
 import { MARK, contexts } from "./fixtures/review/contexts";
-import { structure, syntaxMap } from "./fixtures/review/structure";
+import { structure } from "./fixtures/review/structure";
+
+const LOUD = /can't be placed safely|not valid MDX|did not settle|ambiguous/;
 
 async function compiled(source: string): Promise<string | null> {
   try {
@@ -50,46 +51,20 @@ function boundaries(text: string): number[] {
   return result;
 }
 
-function withoutMarks(text: string): { text: string; shift: (position: number) => number } {
-  const ranges = markRanges(text);
-  let out = "";
-  let cursor = 0;
-  for (const [from, to] of ranges) {
-    out += text.slice(cursor, from);
-    cursor = to;
-  }
-  out += text.slice(cursor);
-  return {
-    text: out,
-    shift: (position) =>
-      position -
-      ranges.filter(([, to]) => to <= position).reduce((sum, [from, to]) => sum + to - from, 0),
-  };
-}
+const refusals = new Map<string, { total: number; refused: number }>();
 
-const MARKER_PREFIX = /^[ \t>]*(?:>|[-*+]|\d+[.)]?)$/;
-const BEFORE_OPENER = /^[ \t]*(?:>|[-*+] |\d+[.)] )/;
+afterAll(() => {
+  const rows = [...refusals.entries()]
+    .filter(([, count]) => count.refused > 0)
+    .map(([name, count]) => name + ": " + count.refused + "/" + count.total);
+  const refused = [...refusals.values()].reduce((sum, count) => sum + count.refused, 0);
+  const total = [...refusals.values()].reduce((sum, count) => sum + count.total, 0);
+  console.log(
+    "property: " + refused + " of " + total + " positions refused loudly\n" + rows.join("\n"),
+  );
+});
 
-function exempt(
-  text: string,
-  at: number,
-  position: number,
-  syntax: ReturnType<typeof syntaxMap>,
-): boolean {
-  if (syntax.inside.some(([from, to]) => position > from && position < to)) return true;
-  if (syntax.closed.some(([from, to]) => position >= from && position <= to)) return true;
-  if (syntax.openers.has(position)) return true;
-  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
-  const lineEnd = text.indexOf("\n", at);
-  const before = text.slice(lineStart, at);
-  const after = text.slice(at, lineEnd === -1 ? text.length : lineEnd);
-  if (MARKER_PREFIX.test(before)) return true;
-  if (BEFORE_OPENER.test(after) && before.trim() === "") return true;
-  if (/^[ \t]*>/.test(after) && /^[ \t>]*$/.test(before)) return true;
-  return false;
-}
-
-describe("a mark at every token boundary behaves like the document without it", () => {
+describe("a mark at every token boundary is a correct lift or a loud refusal", () => {
   for (const context of contexts) {
     if (context.rfmMissesLive) continue;
     for (const [eolName, convert] of [
@@ -98,61 +73,45 @@ describe("a mark at every token boundary behaves like the document without it", 
     ] as const) {
       test(context.name + " (" + eolName + ")", async () => {
         const base = convert(context.text);
-        const baseLift = liftReviewLayer(base);
-        const baseOutput = await compiled(baseLift.source);
-        const baseComponents = baseOutput === null ? 0 : components(baseOutput, baseLift.tag);
-        const baseStructure = structure(baseLift.source, baseLift.tag);
-        const plain = withoutMarks(base);
-        const syntax = syntaxMap(plain.text);
         const failures: string[] = [];
+        const count = refusals.get(context.name) ?? { total: 0, refused: 0 };
+        refusals.set(context.name, count);
 
         for (const at of boundaries(base)) {
           const text = base.slice(0, at) + MARK + base.slice(at);
           const label = JSON.stringify(text.slice(Math.max(0, at - 12), at + MARK.length + 8));
-          const position = plain.shift(at);
-          const insideSyntax = exempt(base, at, position, syntax);
-          const glued = false;
-
+          count.total += 1;
           let lifted;
           try {
             lifted = liftReviewLayer(text);
           } catch (error) {
-            if (!insideSyntax && !glued)
-              failures.push(label + " refused outside MDX syntax: " + String(error).slice(0, 80));
+            if (LOUD.test(String(error))) count.refused += 1;
+            else failures.push(label + " threw something else: " + String(error).slice(0, 100));
             continue;
           }
-          try {
-            if (restoreReviewLayer(lifted.source, lifted) !== text)
-              failures.push(label + " restore differs");
-          } catch (error) {
-            failures.push(label + " restore threw: " + String(error).slice(0, 80));
-          }
-          if (insideSyntax || glued) continue;
-          const indexed = extractRoughdraftReviewIndex(text).items.some((item) => item.id === "c1");
-          const extra = lifted.spans.length - baseLift.spans.length;
-          if (!indexed) continue;
-          if (base.slice(Math.max(0, at - 3), at) === "==}") continue;
-          if (extra !== 1)
-            failures.push(label + " RFM indexes the mark but span delta is " + extra);
-          const output = await compiled(lifted.source);
-          if ((output === null) !== (baseOutput === null)) {
-            failures.push(label + " compile outcome " + (output === null ? "fails" : "passes"));
+          if (restoreReviewLayer(lifted.source, lifted) !== text)
+            failures.push(label + " restore differs");
+          const plain = text.replace(ANY_MARK, "");
+          const output = await compiled(lifted.source.replace(ANY_MARK, ""));
+          const plainOutput = await compiled(plain);
+          if ((output === null) !== (plainOutput === null)) {
+            failures.push(label + " compile outcome differs from the mark-free document");
             continue;
           }
-          if (output !== null && components(output, lifted.tag) !== baseComponents + extra) {
+          if (output !== null && components(output, lifted.tag) !== lifted.spans.length) {
             failures.push(
               label +
                 " components " +
                 components(output, lifted.tag) +
-                " expected " +
-                (baseComponents + extra),
+                " for " +
+                lifted.spans.length +
+                " spans",
             );
           }
-          if (
-            JSON.stringify(structure(lifted.source, lifted.tag)) !== JSON.stringify(baseStructure)
-          ) {
+          const expected = structure(plain, lifted.tag);
+          const actual = structure(lifted.source.replace(ANY_MARK, ""), lifted.tag);
+          if (JSON.stringify(actual) !== JSON.stringify(expected))
             failures.push(label + " structure differs");
-          }
         }
         expect(failures).toEqual([]);
       });

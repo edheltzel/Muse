@@ -40,11 +40,11 @@ export const contexts: ContextCase[] = [
   },
   {
     name: "fence in a nested blockquote",
-    text: "> > ~~~md\n> > " + DEAD + "\n> Text " + LIVE + "\n",
+    text: "> > ~~~md\n> > " + LIVE + "\n> > ~~~\n> Text " + LIVE + "\n",
   },
   {
     name: "backtick fence in a nested blockquote",
-    text: "> > ```md\n> > " + DEAD + "\n> Text " + LIVE + "\n",
+    text: "> > ```md\n> > " + DEAD + "\n> > ```\n> Text " + LIVE + "\n",
   },
   { name: "indented text is not code in MDX", text: "    Text " + LIVE + "\n" },
   { name: "inline code", text: "Use `" + DEAD + "` and " + LIVE + "\n" },
