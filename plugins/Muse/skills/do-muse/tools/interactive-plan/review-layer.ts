@@ -3,6 +3,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { parse as parseYaml } from "yaml";
 
+import { findUnquotedTagEnd } from "./shared";
 import { extractRoughdraftReviewIndex } from "../../../../vendor/rfm/src/index";
 
 export type ReviewSpanKind = "comment" | "highlight" | "addition" | "deletion" | "substitution";
@@ -252,11 +253,31 @@ function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = fa
       const first = children[0] && offsets(children[0])?.start;
       const last =
         children.length > 0 ? offsets(children[children.length - 1] as MdNode)?.end : undefined;
-      if (first === undefined || last === undefined) {
+      const selfClosing = /\/\s*>$/.test(text.slice(own.start, own.end));
+      if (
+        selfClosing ||
+        (node.name !== null &&
+          node.name !== undefined &&
+          first === undefined &&
+          !/<\/[^>]*>\s*$/.test(text.slice(own.start, own.end)))
+      ) {
         facts.guarded.push(own);
         return;
       }
-      facts.guarded.push({ start: own.start, end: first }, { start: last, end: own.end });
+      let openEnd = findUnquotedTagEnd(text, own.start);
+      if (openEnd === -1 || openEnd >= own.end || (first !== undefined && openEnd >= first)) {
+        openEnd = first !== undefined ? first - 1 : own.end - 1;
+      }
+      const closeStart = text.lastIndexOf("</", own.end);
+      if (closeStart <= openEnd) {
+        facts.guarded.push(own);
+        return;
+      }
+      facts.guarded.push(
+        { start: own.start, end: openEnd + 1 },
+        { start: closeStart, end: own.end },
+      );
+      void last;
     }
   }
   for (const child of node.children ?? [])
