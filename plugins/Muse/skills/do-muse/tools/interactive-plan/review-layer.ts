@@ -833,8 +833,10 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
       initial,
       noHighlight,
     );
-    const hidden = candidateRanges(blank(text, frontmatterRange), body, frontmatter).find((range) =>
-      htmlBlocks.some((block) => range.start >= block.start && range.start < block.end),
+    const hidden = candidateRanges(blank(text, plainCode), body, frontmatter).find(
+      (range) =>
+        htmlBlocks.some((block) => range.start >= block.start && range.start < block.end) &&
+        !marks.some((mark) => mark.end === range.end),
     );
     if (hidden) {
       const raw = body.slice(hidden.start, hidden.end);
