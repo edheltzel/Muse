@@ -76,10 +76,16 @@ export function appendMuseReply(
   } catch (error) {
     throw new Error("reply would not lift cleanly: " + String(error));
   }
-  if (
-    !documentLevel &&
-    !lifted.spans.some((span) => span.raw.includes(reply.id) || span.raw.includes(reply.parentId))
-  ) {
+  const replyStart = at + prefix.length;
+  const replyEnd = at + inline.length;
+  const covers = (start: number, end: number): boolean =>
+    lifted.spans.some((span) => span.origin <= start && span.origin + span.raw.length >= end);
+  if (!covers(replyStart, replyEnd)) {
+    throw new Error(
+      "reply " + reply.id + " would not be a lifted review mark (frontmatter, code or HTML)",
+    );
+  }
+  if (!documentLevel && !covers(parent.offset, parent.endOffset)) {
     throw new Error("reply parent " + reply.parentId + " is not a lifted review mark");
   }
   return next;

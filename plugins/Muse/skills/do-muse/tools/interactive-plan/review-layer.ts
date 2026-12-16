@@ -11,6 +11,7 @@ export interface ReviewSpan {
   kind: ReviewSpanKind;
   raw: string;
   placeholder: "component" | "anchor";
+  origin: number;
   at: number;
   length: number;
   fieldAt?: number;
@@ -221,7 +222,13 @@ function jsxTagRanges(node: MdNode, own: Range, text: string): Range[] | null {
   }
   const openEnd = text.indexOf(">", from);
   if (openEnd === -1 || openEnd >= own.end) return null;
-  if (text.slice(own.start + 1, openEnd + 1).trimEnd().endsWith("/>")) return null;
+  if (
+    text
+      .slice(own.start + 1, openEnd + 1)
+      .trimEnd()
+      .endsWith("/>")
+  )
+    return null;
   const closeStart = text.lastIndexOf("</", own.end);
   if (closeStart <= openEnd) return null;
   return [
@@ -432,7 +439,8 @@ function settle(
     const htmlBlocks: Range[] = [];
     for (const range of facts.guarded) {
       if (range.end <= range.start) continue;
-      if (range.html) htmlBlocks.push({ start: mapStart(kept, range.start), end: mapEnd(kept, range.end) });
+      if (range.html)
+        htmlBlocks.push({ start: mapStart(kept, range.start), end: mapEnd(kept, range.end) });
       const closed = FENCE_ONLY.test(stripped.slice(range.start, range.end));
       const end = mapEnd(kept, range.end);
       guarded.push({
@@ -746,6 +754,7 @@ function build(
       spans.push({
         kind: kindOf(raw),
         raw,
+        origin: range.start,
         placeholder: "anchor",
         at: 0,
         length: 0,
@@ -764,6 +773,7 @@ function build(
       spans.push({
         kind: kindOf(raw),
         raw,
+        origin: range.start,
         placeholder: "component",
         at: out.length,
         length: piece.length,
@@ -792,7 +802,14 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   collectQuotedFences(parseWith(clean, false), body, noHighlight);
 
   const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
-    const { marks, strings, htmlBlocks } = settle(text, body, frontmatter, format, initial, noHighlight);
+    const { marks, strings, htmlBlocks } = settle(
+      text,
+      body,
+      frontmatter,
+      format,
+      initial,
+      noHighlight,
+    );
     const hidden = candidateRanges(blank(text, frontmatterRange), body, frontmatter).find((range) =>
       htmlBlocks.some((block) => range.start >= block.start && range.start < block.end),
     );
@@ -802,7 +819,7 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
         "Cannot lift review marks: review mark " +
           markLabel(raw, 0) +
           " at line " +
-          (body.slice(0, hidden.start).split("\n").length) +
+          body.slice(0, hidden.start).split("\n").length +
           " is inside an HTML block and can't be placed safely here",
       );
     }
