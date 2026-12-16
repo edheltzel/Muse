@@ -11,6 +11,8 @@
 
 > [!NOTE]
 > Big thanks to [nicobailon/visual-explainer](https://github.com/nicobailon/visual-explainer) for the original idea and work. muse is a heavily modified fork of it, and is being rebuilt on real MDX and the Poncho design system (see `docs/plans/2026-12-14-muse-revival-scope.md`).
+>
+> The review format in `vendor/rfm` is [Roughdraft Flavored Markdown](https://github.com/Lex-Inc/roughdraft) 0.2, copyright (c) 2026 Nathan Baschez, used under the MIT licence (`vendor/rfm/LICENSE`).
 
 **Turn dense agent output into beautiful browser-native pages people can actually understand.**
 
