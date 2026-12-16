@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { writeFile } from "node:fs/promises";
-import { appendRoughdraftDocumentComment } from "../vendor/rfm/src/index";
+import { appendRoughdraftDocumentComment } from "../plugins/Muse/vendor/rfm/src/index";
 import { appendMuseReply } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-write";
 
 const root = join(import.meta.dir, "..");

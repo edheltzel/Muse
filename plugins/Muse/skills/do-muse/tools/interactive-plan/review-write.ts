@@ -1,7 +1,7 @@
 import {
   extractRoughdraftReviewIndex,
   validateRoughdraftMarkdown,
-} from "../../../../../../vendor/rfm/src/index";
+} from "../../../../vendor/rfm/src/index";
 
 export interface MuseReply {
   parentId: string;

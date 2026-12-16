@@ -3,7 +3,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { parse as parseYaml } from "yaml";
 
-import { extractRoughdraftReviewIndex } from "../../../../../../vendor/rfm/src/index";
+import { extractRoughdraftReviewIndex } from "../../../../vendor/rfm/src/index";
 
 export type ReviewSpanKind = "comment" | "highlight" | "addition" | "deletion" | "substitution";
 

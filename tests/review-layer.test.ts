@@ -9,7 +9,7 @@ import {
   extractRoughdraftReviewIndex,
   markRoughdraftResolved,
   validateRoughdraftMarkdown,
-} from "../vendor/rfm/src/index";
+} from "../plugins/Muse/vendor/rfm/src/index";
 import { appendMuseReply } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-write";
 import {
   liftReviewLayer,

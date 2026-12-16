@@ -174,6 +174,13 @@ Before yielding after behavior or UI changes:
    - zoom controls mutate `.mermaid-canvas.style.transform`,
    - review controls remain visible and usable.
 
+## Known limits (phase 2)
+
+- ADV-04: a literal `<MuseRev` + mark + `iew1 n="0" />` inside a quoted tilde fence makes restore throw (loud).
+- ADV-06: `{++i} and {j++}` in prose is read as one addition (restores byte for byte; not valid RFM).
+- ADV-07: thousands of standalone highlights lift in quadratic time; indexed marks are linear.
+- ADV-08: bare `@mdx-js/mdx` cannot compile frontmatter containing `{`; phase 3 splits frontmatter off before compile.
+
 ## Documentation expectations
 
 Human docs live in `README.md`. Keep the README visual and outcome-first.
@@ -198,7 +205,7 @@ lives in **[docs/dox.md](docs/dox.md)**. Read it before editing any file in this
 - [`configs/openclaw/AGENTS.md`](configs/openclaw/AGENTS.md) owns OpenClaw's lightweight rules guidance and its use of the canonical `do-muse` skill and command templates.
 - [`configs/codex/AGENTS.md`](configs/codex/AGENTS.md) owns Codex installation, discovery, invocation, and browser constraints for `do-muse`.
 - [`configs/pi/AGENTS.md`](configs/pi/AGENTS.md) owns Pi package installation, prompt invocation, legacy-copy compatibility, and optional sharing dependencies.
-- [`vendor/rfm/AGENTS.md`](vendor/rfm/AGENTS.md) owns the vendored RFM 0.2 format core, its licence and its local-change rules.
+- [`plugins/Muse/vendor/rfm/AGENTS.md`](plugins/Muse/vendor/rfm/AGENTS.md) owns the vendored RFM 0.2 format core, its licence and its local-change rules.
 - [`configs/empryo/AGENTS.md`](configs/empryo/AGENTS.md) owns Empryo installation through GAP, discovery from `~/.agents/skills`, and the split between generated pages and Empryo's native `show` tool.
 
 Add another child contract when a folder becomes a durable boundary with local rules that do not belong in this repository-wide guide.

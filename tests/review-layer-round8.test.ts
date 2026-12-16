@@ -3,7 +3,7 @@ import {
   appendRoughdraftDocumentComment,
   extractRoughdraftReviewIndex,
   validateRoughdraftMarkdown,
-} from "../vendor/rfm/src/index";
+} from "../plugins/Muse/vendor/rfm/src/index";
 import {
   liftReviewLayer,
   restoreReviewLayer,
