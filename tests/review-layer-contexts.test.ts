@@ -10,9 +10,8 @@ import {
   restoreReviewLayer,
 } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-layer";
 
-const MARK = '{>>check<<}{id="c1" by="ed" at="2026-04-28T12:00:00Z"}';
-const LIVE = "{>>live<<}{#l1}";
-const DEAD = "{>>dead<<}{#d1}";
+import { DEAD, LIVE, MARK, contexts } from "./fixtures/review/contexts";
+import { structure } from "./fixtures/review/structure";
 
 const eols = [
   ["LF", (text: string) => text],
@@ -102,117 +101,6 @@ describe("round 3 repros", () => {
     });
   }
 });
-
-interface ContextCase {
-  name: string;
-  text: string;
-  compiles?: boolean;
-  rfmMissesLive?: boolean;
-  components?: number;
-  spans?: number;
-}
-
-const contexts: ContextCase[] = [
-  { name: "paragraph", text: "Text " + LIVE + " end\n" },
-  { name: "emphasis", text: "*a " + LIVE + " b*\n" },
-  { name: "heading", text: "# Title " + LIVE + "\n" },
-  { name: "bullet list", text: "- Item " + LIVE + "\n" },
-  { name: "nested ordered list", text: "1. a\n   - b " + LIVE + "\n" },
-  { name: "blockquote", text: "> Text " + LIVE + "\n" },
-  { name: "nested blockquote", text: "> > Text " + LIVE + "\n" },
-  { name: "link text", text: "[a " + LIVE + "](http://example.com)\n" },
-  { name: "table-like row", text: "| a | " + LIVE + " |\n| - | - |\n" },
-  { name: "escaped brace before mark", text: "Use \\" + LIVE + " end\n" },
-  { name: "escaped backslash before mark", text: "Use \\\\" + LIVE + " end\n" },
-  { name: "tilde fence", text: "~~~md\n" + DEAD + "\n~~~\n\nText " + LIVE + "\n" },
-  { name: "backtick fence", text: "```md\n" + DEAD + "\n```\n\nText " + LIVE + "\n" },
-  {
-    name: "four-backtick fence holding three",
-    text: "````\n```\n" + DEAD + "\n```\n````\n\nText " + LIVE + "\n",
-  },
-  {
-    name: "fence with a quoted closer line inside",
-    text: "~~~md\n> ~~~\n" + DEAD + "\n~~~\n\nText " + LIVE + "\n",
-  },
-  {
-    name: "fence opened in a list item",
-    text: "- ~~~md\n  " + DEAD + "\n  ~~~\n\nText " + LIVE + "\n",
-    rfmMissesLive: true,
-  },
-  {
-    name: "fence in a nested blockquote",
-    text: "> > ~~~md\n> > " + DEAD + "\n> Text " + LIVE + "\n",
-  },
-  {
-    name: "backtick fence in a nested blockquote",
-    text: "> > ```md\n> > " + DEAD + "\n> Text " + LIVE + "\n",
-  },
-  { name: "indented text is not code in MDX", text: "    Text " + LIVE + "\n" },
-  { name: "inline code", text: "Use `" + DEAD + "` and " + LIVE + "\n" },
-  { name: "double-backtick inline code", text: "Use ``a`b " + DEAD + "`` and " + LIVE + "\n" },
-  { name: "JSX child", text: '<Callout tone="warn">Text ' + LIVE + "</Callout>\n" },
-  { name: "JSX string attribute", text: '<Card title="' + DEAD + '" />\n\nText ' + LIVE + "\n" },
-  {
-    name: "JSX expression attribute",
-    text: '<Card title={"' + DEAD + '"} />\n\nText ' + LIVE + "\n",
-  },
-  { name: "expression string", text: '{"' + DEAD + '"}\n\nText ' + LIVE + "\n" },
-  {
-    name: "expression string with escaped quote",
-    text: '{"a\\"' + DEAD + '"}\n\nText ' + LIVE + "\n",
-  },
-  { name: "nested template string", text: "{`outer ${` }" + DEAD + "`}`}\n\nText " + LIVE + "\n" },
-  { name: "ESM", text: 'export const x = "' + DEAD + '"\n\nText ' + LIVE + "\n" },
-  { name: "ESM then CRLF-style blank line", text: "export const x = 1\n  \nText " + LIVE + "\n" },
-  {
-    name: "frontmatter",
-    text: '---\ntitle: "' + DEAD + '"\n---\n\nText ' + LIVE + "\n",
-    compiles: false,
-  },
-  {
-    name: "BOM frontmatter",
-    text: '\uFEFF---\ntitle: "' + DEAD + '"\n---\n\nText ' + LIVE + "\n",
-    compiles: false,
-  },
-  {
-    name: "thematic breaks around YAML-looking prose",
-    text: "---\n\nNote: see " + LIVE + "\n\n---\n\nEnd\n",
-  },
-  {
-    name: "standalone highlight",
-    text: "Text {==only==} and " + LIVE + "\n",
-    components: 2,
-    spans: 2,
-  },
-  {
-    name: "highlight then suggestion",
-    text: '{==x==}{++check++}{id="s1" by="ed" at="2026-04-28T12:00:00Z"} and ' + LIVE + "\n",
-    components: 3,
-    spans: 3,
-  },
-  { name: "highlight with code holding an opener", text: "{==a `{==` b==}" + LIVE + "\n" },
-  {
-    name: "backticks in separate expressions",
-    text: '{"`"} Text ' + LIVE + ' {"`"}\n',
-    rfmMissesLive: true,
-  },
-  {
-    name: "image alt text",
-    text: "![Text " + LIVE + "](http://example.com/a.png)\n",
-    components: 1,
-  },
-  {
-    name: "single-quoted link title",
-    text: "[link](http://example.com '" + LIVE + "')\n",
-    components: 1,
-  },
-  {
-    name: "double-quoted link title",
-    text: '[link](http://example.com "' + LIVE + '")\n',
-    components: 1,
-  },
-  { name: "thematic break after text", text: "Intro\n\n---\ntitle: x\n---\n\nText " + LIVE + "\n" },
-];
 
 describe("review marks in every context", () => {
   for (const context of contexts) {
@@ -455,4 +343,107 @@ describe("round 4 repros", () => {
       );
     }
   }
+});
+
+describe("round 6 repros", () => {
+  const cases: Array<{
+    id: string;
+    name: string;
+    text: string;
+    run: (text: string) => Promise<void>;
+  }> = [
+    {
+      id: "RFM-22",
+      name: "a mark inside a reference label keeps the link",
+      text: "[x][ref" + MARK + "]\n\n[ref]: /url\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(output).toContain('href: "/url"');
+        expect(componentCount(output, lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-23",
+      name: "a definition anchor keeps its list item",
+      text: "- [ref]: /url" + MARK + "\n  next\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const base = liftReviewLayer("- [ref]: /url\n  next\n");
+        expect(structure(lifted.source, lifted.tag)).toEqual(structure(base.source, base.tag));
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-23b",
+      name: "a definition anchor keeps its blockquote",
+      text: "> [ref]: /url" + MARK + "\n> next\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const base = liftReviewLayer("> [ref]: /url\n> next\n");
+        expect(structure(lifted.source, lifted.tag)).toEqual(structure(base.source, base.tag));
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-24a",
+      name: "a tilde fence inside JSX hides its opener",
+      text: "<Box>\n~~~\n{>>\n~~~\n\nText " + MARK + "\n\n</Box>\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(1);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-24b",
+      name: "an indented fence in a .md file is code",
+      text: "    ~~~\n    {>>\n    ~~~\n\nText " + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text, "notes.md");
+        expect(lifted.spans).toHaveLength(1);
+        expect(lifted.source).toContain("    {>>");
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-25a",
+      name: "an HTML comment holding a backtick opener does not swallow a later comment",
+      text: "<!-- `{>>` -->\n\nText " + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text, "notes.md");
+        expect(lifted.spans).toHaveLength(1);
+        expect(lifted.source).toContain("<!-- `{>>` -->");
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-25b",
+      name: "an indented code line holding a backtick opener does not swallow a later comment",
+      text: "    `{>>`\n\nText " + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text, "notes.md");
+        expect(lifted.spans).toHaveLength(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+  ];
+
+  for (const repro of cases) {
+    for (const [eolName, convert] of eols) {
+      test(repro.id + " " + repro.name + " (" + eolName + ")", () =>
+        repro.run(convert(repro.text)),
+      );
+    }
+  }
+
+  test("RFM-26 an edited lifted source cannot be restored in place", () => {
+    const lifted = liftReviewLayer("![a " + MARK + "](u)\n");
+    lifted.source = "a" + lifted.source;
+    expect(() => restoreReviewLayer(lifted.source, lifted)).toThrow();
+  });
 });

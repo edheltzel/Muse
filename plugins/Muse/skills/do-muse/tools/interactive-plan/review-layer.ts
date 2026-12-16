@@ -40,6 +40,7 @@ interface Range {
   end: number;
 }
 
+const SNAPSHOTS = new WeakMap<LiftedReviewLayer, string>();
 const PLACEHOLDER_BASE = "MuseReview";
 const ENDMATTER_DELIMITER = /\n---[ \t]*\r?\n/g;
 const FRONTMATTER = /^---[ \t]*\r?\n(?![ \t]*\r?\n)([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
@@ -47,6 +48,8 @@ const ROUGH_MARK =
   /\{>>[\s\S]*?<<\}|\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{~~[\s\S]*?~>[\s\S]*?~~\}|\{==[\s\S]*?==\}/g;
 const ROUGH_METADATA =
   /\{#[A-Za-z][A-Za-z0-9_-]*\}|\{@[\s\S]*?@\}|\{\s*[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\\r\n]|\\.)*"(?:\s+[A-Za-z][A-Za-z0-9_-]*="(?:[^"\\\r\n]|\\.)*")*\s*\}/y;
+const BLOCK_CODE = new Set(["code", "yaml", "html", "mdxFlowExpression", "mdxjsEsm"]);
+const FENCE_ONLY = /(?:^|\n)[ \t>]*(?:`{3,}|~{3,})[ \t]*$/;
 const HIGHLIGHT = /\{==[\s\S]*?==\}/g;
 const STRING_NODES = new Set(["image", "imageReference", "definition"]);
 const TAIL_STRING_NODES = new Set(["link", "linkReference"]);
@@ -120,21 +123,14 @@ function blankOutFrontmatter(body: string, length: number): string {
   return body.slice(0, length).replace(/[^\r\n]/g, " ") + body.slice(length);
 }
 
-function parseTree(masked: string, format: ReviewSourceFormat): MdNode {
-  if (format === "md") return unified().use(remarkParse).parse(masked) as unknown as MdNode;
+function parseTree(text: string, format: ReviewSourceFormat): MdNode {
+  if (format === "md") return unified().use(remarkParse).parse(text) as unknown as MdNode;
   try {
-    return unified().use(remarkParse).use(remarkMdx).parse(masked) as unknown as MdNode;
+    return unified().use(remarkParse).use(remarkMdx).parse(text) as unknown as MdNode;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error("Cannot lift review marks: the document is not valid MDX (" + reason + ")");
   }
-}
-
-function fencedCodeRanges(node: MdNode, body: string, into: Range[]): void {
-  const own = offsets(node);
-  if (own && node.type === "code" && FENCED_CODE.test(body.slice(own.start, own.end)))
-    into.push(own);
-  for (const child of node.children ?? []) fencedCodeRanges(child, body, into);
 }
 
 function offsets(node: MdNode): Range | null {
@@ -143,26 +139,51 @@ function offsets(node: MdNode): Range | null {
   return start === undefined || end === undefined ? null : { start, end };
 }
 
+function collectPlainCode(node: MdNode, body: string, into: Range[]): void {
+  const own = offsets(node);
+  if (own && node.type === "inlineCode") into.push(own);
+  if (own && node.type === "code" && FENCED_CODE.test(body.slice(own.start, own.end)))
+    into.push(own);
+  for (const child of node.children ?? []) collectPlainCode(child, body, into);
+}
+
 interface StringField extends Range {
   anchorAt: number;
   block: boolean;
+  prefix: string;
 }
 
-function collectRanges(node: MdNode, guarded: Range[], strings: StringField[]): void {
+interface TreeFacts {
+  guarded: Array<Range & { block?: boolean; closed?: boolean }>;
+  strings: Array<Range & { anchorAt: number; block: boolean; nodeStart: number }>;
+}
+
+function collectFacts(node: MdNode, facts: TreeFacts): void {
   const own = offsets(node);
   if (own) {
     if (PROTECTED_LEAVES.has(node.type)) {
-      guarded.push(own);
+      facts.guarded.push({ ...own, block: BLOCK_CODE.has(node.type) });
       return;
     }
     if (STRING_NODES.has(node.type)) {
-      strings.push({ ...own, anchorAt: own.end, block: node.type === "definition" });
+      facts.strings.push({
+        ...own,
+        anchorAt: own.end,
+        block: node.type === "definition",
+        nodeStart: own.start,
+      });
       return;
     }
     if (TAIL_STRING_NODES.has(node.type)) {
       const lastChild = node.children?.at(-1);
       const tailStart = (lastChild && offsets(lastChild)?.end) ?? own.start;
-      strings.push({ start: tailStart, end: own.end, anchorAt: own.end, block: false });
+      facts.strings.push({
+        start: tailStart,
+        end: own.end,
+        anchorAt: own.end,
+        block: false,
+        nodeStart: own.start,
+      });
     }
     if (JSX_ELEMENTS.has(node.type)) {
       const children = node.children ?? [];
@@ -170,47 +191,134 @@ function collectRanges(node: MdNode, guarded: Range[], strings: StringField[]): 
       const last =
         children.length > 0 ? offsets(children[children.length - 1] as MdNode)?.end : undefined;
       if (first === undefined || last === undefined) {
-        guarded.push(own);
+        facts.guarded.push(own);
         return;
       }
-      guarded.push({ start: own.start, end: first }, { start: last, end: own.end });
+      facts.guarded.push({ start: own.start, end: first }, { start: last, end: own.end });
     }
   }
-  for (const child of node.children ?? []) collectRanges(child, guarded, strings);
+  for (const child of node.children ?? []) collectFacts(child, facts);
 }
 
-function roughMarks(body: string, from: number, barriers: Range[]): Range[] {
-  const found: Range[] = [];
-  const segments: Range[] = [];
-  let cursor = from;
-  for (const barrier of [...barriers].sort((left, right) => left.start - right.start)) {
-    if (barrier.start >= cursor) segments.push({ start: cursor, end: barrier.start });
-    cursor = Math.max(cursor, barrier.end);
-  }
-  segments.push({ start: cursor, end: body.length });
-  for (const segment of segments) {
-    const part = body.slice(0, segment.end);
-    ROUGH_MARK.lastIndex = segment.start;
-    for (let match = ROUGH_MARK.exec(part); match; match = ROUGH_MARK.exec(part)) {
-      let end = match.index + match[0].length;
-      if (!match[0].startsWith("{==")) {
-        ROUGH_METADATA.lastIndex = end;
-        const metadata = ROUGH_METADATA.exec(part);
-        if (metadata) end += metadata[0].length;
-      }
-      found.push({ start: match.index, end });
-      ROUGH_MARK.lastIndex = end;
+interface Kept {
+  original: number;
+  stripped: number;
+  length: number;
+}
+
+function stripMarks(text: string, marks: Range[]): { stripped: string; kept: Kept[] } {
+  const kept: Kept[] = [];
+  let stripped = "";
+  let cursor = 0;
+  for (const mark of marks) {
+    if (mark.start > cursor) {
+      kept.push({ original: cursor, stripped: stripped.length, length: mark.start - cursor });
+      stripped += text.slice(cursor, mark.start);
     }
+    cursor = Math.max(cursor, mark.end);
+  }
+  kept.push({ original: cursor, stripped: stripped.length, length: text.length - cursor });
+  stripped += text.slice(cursor);
+  return { stripped, kept };
+}
+
+function originalChar(kept: Kept[], position: number): number {
+  for (const piece of kept) {
+    if (position >= piece.stripped && position < piece.stripped + piece.length) {
+      return piece.original + position - piece.stripped;
+    }
+  }
+  const last = kept.at(-1);
+  return last ? last.original + last.length : position;
+}
+
+function mapStart(kept: Kept[], position: number): number {
+  return originalChar(kept, position);
+}
+
+function mapEnd(kept: Kept[], position: number): number {
+  return position <= 0 ? 0 : originalChar(kept, position - 1) + 1;
+}
+
+function roughMarks(body: string, from: number): Range[] {
+  const found: Range[] = [];
+  ROUGH_MARK.lastIndex = from;
+  for (let match = ROUGH_MARK.exec(body); match; match = ROUGH_MARK.exec(body)) {
+    let end = match.index + match[0].length;
+    if (!match[0].startsWith("{==")) {
+      ROUGH_METADATA.lastIndex = end;
+      const metadata = ROUGH_METADATA.exec(body);
+      if (metadata) end += metadata[0].length;
+    }
+    found.push({ start: match.index, end });
+    ROUGH_MARK.lastIndex = end;
   }
   return found;
 }
 
-function mask(text: string, ranges: Range[]): string {
-  let out = text;
-  for (const range of ranges) {
-    out = out.slice(0, range.start) + "x".repeat(range.end - range.start) + out.slice(range.end);
+function absorbMarks(marks: Range[], position: number): number {
+  let end = position;
+  for (const mark of marks) if (mark.start === end) end = mark.end;
+  return end;
+}
+
+function sameRanges(left: Range[], right: Range[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      (range, index) => range.start === right[index]?.start && range.end === right[index]?.end,
+    )
+  );
+}
+
+function containerPrefix(body: string, nodeStart: number): string {
+  const lineStart = body.lastIndexOf("\n", nodeStart - 1) + 1;
+  return body.slice(lineStart, nodeStart).replace(/[^>\s]/g, " ");
+}
+
+interface Settled {
+  marks: Range[];
+  guarded: Range[];
+  strings: StringField[];
+}
+
+function settle(
+  text: string,
+  body: string,
+  frontmatter: number,
+  format: ReviewSourceFormat,
+  initial: Range[],
+): Settled {
+  const clean = blankOutFrontmatter(body, frontmatter);
+  let marks = initial;
+  for (let round = 0; round < 8; round += 1) {
+    const { stripped, kept } = stripMarks(clean, marks);
+    const facts: TreeFacts = { guarded: [], strings: [] };
+    collectFacts(parseTree(stripped, format), facts);
+    const guarded: Range[] = [{ start: 0, end: frontmatter }];
+    for (const range of facts.guarded) {
+      if (range.end <= range.start) continue;
+      const closed = FENCE_ONLY.test(stripped.slice(range.start, range.end));
+      const end = mapEnd(kept, range.end);
+      guarded.push({
+        start: mapStart(kept, range.start),
+        end: range.block && !closed ? absorbMarks(marks, end) : end,
+      });
+    }
+    const strings: StringField[] = facts.strings.map((field) => ({
+      start: mapStart(kept, field.start),
+      end: field.block ? absorbMarks(marks, mapEnd(kept, field.end)) : mapEnd(kept, field.end),
+      anchorAt: mapEnd(kept, field.anchorAt),
+      block: field.block,
+      prefix: field.block ? containerPrefix(body, mapStart(kept, field.nodeStart)) : "",
+    }));
+    const next = candidateRanges(blank(text, guarded), body, frontmatter).filter(
+      (range) => !inside(range.start, guarded),
+    );
+    if (sameRanges(next, marks)) return { marks, guarded, strings };
+    marks = next;
   }
-  return out;
+  throw new Error("Cannot lift review marks: the marks did not settle against the document");
 }
 
 function blank(text: string, ranges: Range[]): string {
@@ -289,18 +397,29 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   const { body, endmatter } = splitEndmatter(text, frontmatter);
   const clean = blankOutFrontmatter(body, frontmatter);
 
-  const fences: Range[] = [];
-  fencedCodeRanges(unified().use(remarkParse).parse(clean) as unknown as MdNode, body, fences);
-
-  const masked = mask(clean, roughMarks(body, frontmatter, fences));
-  const guarded: Range[] = [{ start: 0, end: frontmatter }];
-  const strings: StringField[] = [];
-  collectRanges(parseTree(masked, format), guarded, strings);
-
-  const candidates = candidateRanges(blank(text, guarded), body, frontmatter);
+  const plainCode: Range[] = [{ start: 0, end: frontmatter }];
+  collectPlainCode(unified().use(remarkParse).parse(clean) as unknown as MdNode, body, plainCode);
+  const starts = [
+    candidateRanges(blank(text, [{ start: 0, end: frontmatter }]), body, frontmatter),
+    candidateRanges(blank(text, plainCode), body, frontmatter),
+    roughMarks(body, frontmatter),
+  ];
+  let settled: Settled | undefined;
+  let failure: unknown;
+  for (const initial of starts) {
+    try {
+      settled = settle(text, body, frontmatter, format, initial);
+      break;
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (!settled) throw failure;
+  const { marks, strings } = settled;
+  const eol = body.includes("\r\n") ? "\r\n" : "\n";
 
   const spans: ReviewSpan[] = [];
-  const pending: Array<{ index: number; at: number; block: boolean }> = [];
+  const pending: Array<{ index: number; at: number; block: boolean; prefix: string }> = [];
   let out = "";
   let cursor = 0;
 
@@ -310,10 +429,12 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
       const next = pending[0];
       if (!next || next.at > to) break;
       out += body.slice(cursor, next.at);
-      cursor = next.at;
+      cursor = Math.max(cursor, next.at);
       while (pending[0] && pending[0].at === next.at) {
-        const anchor = pending.shift() as { index: number; block: boolean };
-        const piece = (anchor.block ? "\n\n" : "") + component(anchor.index);
+        const anchor = pending.shift() as (typeof pending)[number];
+        const piece = anchor.block
+          ? eol + anchor.prefix.trimEnd() + eol + anchor.prefix + component(anchor.index)
+          : component(anchor.index);
         const span = spans[anchor.index] as ReviewSpan;
         span.at = out.length;
         span.length = piece.length;
@@ -321,11 +442,10 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
       }
     }
     out += body.slice(cursor, to);
-    cursor = to;
+    cursor = Math.max(cursor, to);
   };
 
-  for (const range of candidates) {
-    if (inside(range.start, guarded)) continue;
+  for (const range of marks) {
     const raw = body.slice(range.start, range.end);
     const field = strings.find((item) => range.start >= item.start && range.start < item.end);
     advance(range.start);
@@ -339,11 +459,13 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
         length: 0,
         fieldAt: out.length,
       });
-      const slot = pending.findIndex((item) => item.at > field.anchorAt);
+      const at = Math.max(field.anchorAt, range.end);
+      const slot = pending.findIndex((item) => item.at > at);
       pending.splice(slot === -1 ? pending.length : slot, 0, {
         index,
-        at: field.anchorAt,
+        at,
         block: field.block,
+        prefix: field.prefix,
       });
     } else {
       const piece = component(index);
@@ -360,7 +482,9 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   }
   advance(body.length);
 
-  return { source: out, spans, endmatter, tag };
+  const lifted: LiftedReviewLayer = { source: out, spans, endmatter, tag };
+  SNAPSHOTS.set(lifted, out);
+  return lifted;
 }
 
 export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): string {
@@ -381,7 +505,7 @@ export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): s
     throw new Error("expected " + lifted.spans.length + " review placeholders, found " + count);
   }
   if (!anchored) return body + lifted.endmatter;
-  if (source !== lifted.source) {
+  if (source !== (SNAPSHOTS.get(lifted) ?? lifted.source)) {
     throw new Error("review anchors can only be restored into the unchanged lifted source");
   }
   const edits: Array<{ at: number; length: number; text: string; index: number }> = [];
