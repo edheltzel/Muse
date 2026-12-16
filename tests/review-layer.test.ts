@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compile } from "@mdx-js/mdx";
+import { parse as parseYaml, parseDocument } from "yaml";
 import {
   appendRoughdraftReply,
   extractRoughdraftReviewIndex,
@@ -354,5 +355,142 @@ describe("two-way preservation with a Muse-written golden file", () => {
     expect(edited).toContain("reviewer: ed");
     for (const key of muse) expect(edited).toContain(key);
     expect(validateRoughdraftMarkdown(edited).errors).toEqual([]);
+  });
+});
+
+const MARK = '{>>check<<}{id="c1" by="ed" at="2026-04-28T12:00:00Z"}';
+
+describe("RFM-01 JS string escapes", () => {
+  test("an escaped double quote inside an expression string", async () => {
+    await liftsCleanly('{"a\\"{>>demo<<}"}\n', 0);
+  });
+  test("an escaped single quote inside an expression string", async () => {
+    await liftsCleanly("{'a\\'{>>demo<<}'}\n", 0);
+  });
+});
+
+describe("RFM-09 Markdown escapes", () => {
+  test("an escaped brace before a mark", async () => {
+    const text = "Use \\{ " + MARK + " \\}.\n";
+    expect(validateRoughdraftMarkdown(text).errors).toEqual([]);
+    await liftsCleanly(text, 1);
+  });
+  test("an escaped angle bracket before a mark", async () => {
+    const text = "Use \\<foo " + MARK + " then > 5.\n";
+    expect(validateRoughdraftMarkdown(text).errors).toEqual([]);
+    await liftsCleanly(text, 1);
+  });
+});
+
+describe("RFM-10 ESM boundaries", () => {
+  test("CRLF blank line after an export", async () => {
+    await liftsCleanly("export const x = 1\r\n\r\nText " + MARK + "\r\n", 1);
+  });
+  test("whitespace-only blank line after an export", async () => {
+    await liftsCleanly("export const x = 1\n  \nText " + MARK + "\n", 1);
+  });
+});
+
+describe("RFM-11 frontmatter only at the start with a valid boundary", () => {
+  test("two thematic breaks are not frontmatter", async () => {
+    await liftsCleanly("---\n\nText " + MARK + "\n\n---\n\nEnd\n", 1);
+  });
+  test("a thematic break after other text is not frontmatter", async () => {
+    await liftsCleanly("Intro\n\n---\ntitle: x\n---\n\nText " + MARK + "\n", 1);
+  });
+});
+
+describe("RFM-03 id length", () => {
+  test("a 70 character id reference", async () => {
+    const id = "c" + "1".repeat(70);
+    const text =
+      "Text {>>note<<}{#" +
+      id +
+      "}\n\n---\ncomments:\n  " +
+      id +
+      ':\n    by: ed\n    at: "2026-04-28T12:00:00Z"\n';
+    expect(validateRoughdraftMarkdown(text).errors).toEqual([]);
+    await liftsCleanly(text, 1);
+  });
+});
+
+describe("RFM-05 fence nesting", () => {
+  test("a quoted fence line inside an unquoted fence does not close it", async () => {
+    const text = "~~~md\n> ~~~\n~~~\n\nText " + MARK + "\n";
+    await liftsCleanly(text, 1);
+  });
+  test("a closing run with an info string does not close the fence", async () => {
+    const text = "~~~\n~~~ not a closer\n{>>inside<<}{#c9}\n~~~\n\nText " + MARK + "\n";
+    const lifted = liftReviewLayer(text);
+    expect(lifted.spans).toHaveLength(1);
+    expect(lifted.source).toContain("{>>inside<<}{#c9}");
+  });
+  test("a shorter closing run does not close the fence", () => {
+    const text = "````\n```\n{>>inside<<}{#c9}\n````\n\nText " + MARK + "\n";
+    const lifted = liftReviewLayer(text);
+    expect(lifted.spans).toHaveLength(1);
+    expect(lifted.source).toContain("{>>inside<<}{#c9}");
+  });
+});
+
+describe("RFM-13 a real second feedback write after a Roughdraft write", () => {
+  const golden = readFileSync(
+    join(import.meta.dir, "fixtures", "review", "golden-muse-written.md"),
+    "utf8",
+  );
+
+  function museWrite(text: string): string {
+    const lifted = liftReviewLayer(text);
+    const replied = appendRoughdraftReply(restoreReviewLayer(lifted.source, lifted), {
+      parentId: "c2",
+      message: "Muse reviewer: agreed, add the SCA step.",
+      author: "muse-agent",
+      at: "2026-12-14T17:00:00Z",
+    });
+    const marker = "\n---\n";
+    const at = replied.lastIndexOf(marker);
+    const doc = parseDocument(replied.slice(at + marker.length));
+    doc.setIn(["review", "reviewer"], "muse-agent");
+    doc.setIn(["answers", "decision"], "ship");
+    return replied.slice(0, at + marker.length) + String(doc);
+  }
+
+  test("both reviewers' bodies, parent ids and unknown keys survive", () => {
+    const roughdraftWrite = appendRoughdraftReply(golden, {
+      parentId: "c1",
+      message: "Roughdraft reviewer: five days is fine.",
+      author: "roughdraft-user",
+      at: "2026-12-14T16:00:00Z",
+    });
+    const final = museWrite(roughdraftWrite);
+    expect(validateRoughdraftMarkdown(final).errors).toEqual([]);
+
+    const end = parseYaml(final.slice(final.lastIndexOf("\n---\n") + 5)) as {
+      comments: Record<
+        string,
+        { body?: string; by: string; re?: string; block?: string; target?: string }
+      >;
+      suggestions: Record<string, { by: string }>;
+      answers: Record<string, string>;
+      review: Record<string, string>;
+    };
+    const replies = Object.values(end.comments).filter((c) => c.re);
+    expect(replies).toHaveLength(3);
+    expect(replies.find((c) => c.by === "AI")).toMatchObject({
+      re: "c1",
+      body: "Seven days covers long weekends. I will change it.",
+    });
+    expect(replies.find((c) => c.by === "roughdraft-user")).toMatchObject({
+      re: "c1",
+      body: "Roughdraft reviewer: five days is fine.",
+    });
+    expect(replies.find((c) => c.by === "muse-agent")).toMatchObject({
+      re: "c2",
+      body: "Muse reviewer: agreed, add the SCA step.",
+    });
+    expect(end.comments.c2).toMatchObject({ block: "notify", target: "paragraph" });
+    expect(end.suggestions.s1).toBeDefined();
+    expect(end.answers).toMatchObject({ window: "7 days", decision: "ship" });
+    expect(end.review).toMatchObject({ status: "done-reviewing", reviewer: "muse-agent" });
   });
 });

@@ -22,17 +22,18 @@ interface Mark {
 interface Fence {
   marker: string;
   length: number;
-  quoted: boolean;
+  depth: number;
+  info: string;
 }
 
 const PLACEHOLDER_BASE = "MuseReview";
-const ID_REFERENCE = /^\{#[A-Za-z][A-Za-z0-9_-]*\}/;
+const ID_REFERENCE = /\{#[A-Za-z][A-Za-z0-9_-]*\}/y;
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const ENDMATTER_DELIMITER = /\n---[ \t]*\r?\n/g;
-const FRONTMATTER = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
-const QUOTE_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)*/;
-const FENCE_OPENER = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const FENCE_LINE = /^((?:[ \t]{0,3}>[ \t]?)*)[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
 const ESM_LINE = /^(?:import|export)\s/;
+const BLANK_LINE_BREAK = /\r?\n[ \t]*\r?\n/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -77,11 +78,27 @@ function nextLine(text: string, offset: number): number {
 }
 
 function fenceOf(line: string): Fence | null {
-  const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? "";
-  const match = FENCE_OPENER.exec(line.slice(prefix.length));
+  const match = FENCE_LINE.exec(line);
   if (!match) return null;
-  const run = match[1] ?? "";
-  return { marker: run[0] ?? "", length: run.length, quoted: prefix.includes(">") };
+  const run = match[2] ?? "";
+  return {
+    marker: run[0] ?? "",
+    length: run.length,
+    depth: (match[1] ?? "").split(">").length - 1,
+    info: (match[3] ?? "").trim(),
+  };
+}
+
+function frontmatterLength(text: string): number {
+  const match = FRONTMATTER.exec(text);
+  if (!match) return 0;
+  const content = match[1] ?? "";
+  if (content.trim() === "") return match[0].length;
+  try {
+    return isPlainObject(parseYaml(content)) ? match[0].length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function inlineCodeEnd(text: string, offset: number): number | null {
@@ -134,7 +151,8 @@ function metadataEnd(text: string, offset: number, allowLegacy: boolean): number
     return close === -1 ? null : close + 2;
   }
   if (text[offset] !== "{") return null;
-  const reference = ID_REFERENCE.exec(text.slice(offset, offset + 64));
+  ID_REFERENCE.lastIndex = offset;
+  const reference = ID_REFERENCE.exec(text);
   if (reference) return offset + reference[0].length;
   return canonicalMetadataEnd(text, offset);
 }
@@ -193,7 +211,7 @@ function skipQuoted(text: string, offset: number): number {
   const quote = text[offset];
   let cursor = offset + 1;
   while (cursor < text.length) {
-    if (text[cursor] === "\\" && quote !== '"') {
+    if (text[cursor] === "\\") {
       cursor += 2;
       continue;
     }
@@ -255,7 +273,7 @@ function pickTag(text: string): string {
 
 export function liftReviewLayer(text: string): LiftedReviewLayer {
   const tag = pickTag(text);
-  const frontmatter = FRONTMATTER.exec(text)?.[0] ?? "";
+  const frontmatter = text.slice(0, frontmatterLength(text));
   const { body, endmatter } = splitEndmatter(text, frontmatter.length);
   const spans: ReviewSpan[] = [];
   let out = frontmatter;
@@ -266,15 +284,22 @@ export function liftReviewLayer(text: string): LiftedReviewLayer {
     if (pos === 0 || body[pos - 1] === "\n") {
       const lineEnd = nextLine(body, pos);
       const line = body.slice(pos, lineEnd).replace(/\r?\n$/, "");
-      if (fence?.quoted && !/^[ \t]{0,3}>/.test(line)) fence = null;
+      if (fence && fence.depth > 0 && !/^[ \t]{0,3}>/.test(line)) fence = null;
       const found = fenceOf(line);
-      if (found && !fence) {
+      if (found && !fence && !(found.marker === "`" && found.info.includes("`"))) {
         fence = found;
         out += body.slice(pos, lineEnd);
         pos = lineEnd;
         continue;
       }
-      if (found && fence && found.marker === fence.marker && found.length >= fence.length) {
+      if (
+        found &&
+        fence &&
+        found.depth === fence.depth &&
+        found.marker === fence.marker &&
+        found.length >= fence.length &&
+        found.info === ""
+      ) {
         fence = null;
         out += body.slice(pos, lineEnd);
         pos = lineEnd;
@@ -286,12 +311,23 @@ export function liftReviewLayer(text: string): LiftedReviewLayer {
         continue;
       }
       if (ESM_LINE.test(line)) {
-        const gap = body.indexOf("\n\n", pos);
-        const stop = gap === -1 ? body.length : gap;
+        const gap = BLANK_LINE_BREAK.exec(body.slice(pos));
+        const stop = gap ? pos + gap.index : body.length;
         out += body.slice(pos, stop);
         pos = stop;
         continue;
       }
+    }
+
+    if (
+      body[pos] === "\\" &&
+      pos + 1 < body.length &&
+      body[pos + 1] !== "\n" &&
+      body[pos + 1] !== "\r"
+    ) {
+      out += body.slice(pos, pos + 2);
+      pos += 2;
+      continue;
     }
 
     const codeEnd = inlineCodeEnd(body, pos);
