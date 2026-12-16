@@ -79,6 +79,8 @@ plan-state.json            generated local state
 agent-handoff.*            generated after approval
 ```
 
+`review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte and throws if a placeholder is missing or duplicated. Marks are found by RFM's own review index plus standalone highlights, then settled against the parse tree: the marks are removed from the text, the result is parsed (`remark-mdx` for `.mdx`, plain `remark-parse` for `.md`), the protected ranges (code, HTML, JSX tags, `{...}` expressions, ESM, frontmatter) are mapped back to the original offsets, and the scan repeats until the set of marks stops changing. A document that is not valid MDX once its marks are removed makes `liftReviewLayer` throw for `.mdx` input; `.md` input never throws for that reason. Frontmatter counts only at the file start (after an optional BOM), when its first line is not blank and it parses as a YAML mapping. A standalone `{==..==}` highlight is lifted on its own; a highlight pairs only with an immediately following comment. A mark right after an odd run of backslashes takes the backslash into its span. Marks inside image alt text, image/definition references or link destinations and titles are removed from the string field (it keeps the original text) and a review anchor component follows the node (a definition gets it as a separate block that keeps its list or quote prefix); restore needs the original lifted source (a snapshot is kept, so editing `lifted.source` makes restore throw). Marks inside tilde-fenced code in a blockquote are lifted exactly where RFM's index lifts them: the code text stays clean and a block anchor follows the code block (RFM's index itself does not index backtick fences in blockquotes, so Muse leaves those marks literal). Two differences from RFM are intentional and kept as `rfmMissesLive` regression tests: a mark after a code block inside a list item, and a mark between separate code expressions (`{"`"} Text MARK {"`"}`) are lifted although RFM's index misses them. After lifting, `verify` re-parses the mark-free baseline and the lifted source in the same mode and compares block types, headings, lists, quotes, code, link/image fields, resolved references, ESM and frontmatter, with review components removed; on any difference `liftReviewLayer` throws "review mark <id> at line <n> can't be placed safely here" instead of returning a changed document. Restore requires the private snapshot made by `liftReviewLayer`, so clones and edited sources are rejected. Replies Roughdraft 0.1.10 must show are written inline (`{>>text<<}{id="c3" re="c1" by="AI" at="..."}` right after the parent mark, no endmatter entry because a second `c3` would be a duplicate id) by `review-write.ts` `appendMuseReply`; reply bodies kept only in the endmatter are valid RFM but Roughdraft does not display them. Review marks are never passed to the MDX compiler directly. `tests/roughdraft-compat.browser.ts` opens a Muse-written golden file in the pinned `roughdraft` package (headless) and runs in `vp run check`.
+
 Core source files:
 
 - `shared.ts` defines the supported MDX component names.
@@ -172,6 +174,15 @@ Before yielding after behavior or UI changes:
    - zoom controls mutate `.mermaid-canvas.style.transform`,
    - review controls remain visible and usable.
 
+## Known limits (phase 2)
+
+- In `.md` input, `<Card>MARK</Card>` is inline HTML inside a paragraph and lifts normally. A mark inside a real HTML block (a line that starts a block-level tag such as `<div>`) is HTML content, not prose: in `.md` input the lift refuses loudly with "inside an HTML block", found from the HTML ranges of the original source (so a mark on its own line inside `<div>` or `<Card>` gets the same message). In `.mdx` input HTML is JSX and follows the JSX rules. The earlier "did not settle" error came from the settle loop absorbing marks next to inline HTML as if it were a block; only block HTML absorbs now.
+
+- ADV-04: a literal `<MuseRev` + mark + `iew1 n="0" />` inside a quoted tilde fence makes restore throw (loud).
+- ADV-06: `{++i} and {j++}` in prose is read as one addition (restores byte for byte; not valid RFM).
+- ADV-07: thousands of standalone highlights lift in quadratic time; indexed marks are linear.
+- ADV-08: bare `@mdx-js/mdx` cannot compile frontmatter containing `{`; phase 3 splits frontmatter off before compile.
+
 ## Documentation expectations
 
 Human docs live in `README.md`. Keep the README visual and outcome-first.
@@ -196,6 +207,7 @@ lives in **[docs/dox.md](docs/dox.md)**. Read it before editing any file in this
 - [`configs/openclaw/AGENTS.md`](configs/openclaw/AGENTS.md) owns OpenClaw's lightweight rules guidance and its use of the canonical `do-muse` skill and command templates.
 - [`configs/codex/AGENTS.md`](configs/codex/AGENTS.md) owns Codex installation, discovery, invocation, and browser constraints for `do-muse`.
 - [`configs/pi/AGENTS.md`](configs/pi/AGENTS.md) owns Pi package installation, prompt invocation, legacy-copy compatibility, and optional sharing dependencies.
+- [`plugins/Muse/vendor/rfm/AGENTS.md`](plugins/Muse/vendor/rfm/AGENTS.md) owns the vendored RFM 0.2 format core, its licence and its local-change rules.
 - [`configs/empryo/AGENTS.md`](configs/empryo/AGENTS.md) owns Empryo installation through GAP, discovery from `~/.agents/skills`, and the split between generated pages and Empryo's native `show` tool.
 
 Add another child contract when a folder becomes a durable boundary with local rules that do not belong in this repository-wide guide.

@@ -2,35 +2,35 @@
   "name": "muse",
   "version": "0.9.4",
   "description": "Agent skill that generates beautiful HTML pages for diagrams, diff reviews, plan reviews, slide decks, and data tables",
-  "license": "MIT",
+  "keywords": [
+    "agent-skill",
+    "claude-code-plugin",
+    "claude-marketplace",
+    "codex",
+    "cursor",
+    "diagrams",
+    "diff-review",
+    "html",
+    "interactive-plans",
+    "mdx",
+    "mermaid",
+    "oh-my-pi",
+    "omp",
+    "openclaw",
+    "pi-package",
+    "plan-review",
+    "slides",
+    "visualization"
+  ],
   "homepage": "https://github.com/edheltzel/Muse#readme",
+  "bugs": {
+    "url": "https://github.com/edheltzel/Muse/issues"
+  },
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/edheltzel/Muse.git"
   },
-  "bugs": {
-    "url": "https://github.com/edheltzel/Muse/issues"
-  },
-  "keywords": [
-    "agent-skill",
-    "pi-package",
-    "claude-code-plugin",
-    "claude-marketplace",
-    "omp",
-    "oh-my-pi",
-    "codex",
-    "openclaw",
-    "cursor",
-    "diagrams",
-    "html",
-    "visualization",
-    "diff-review",
-    "plan-review",
-    "slides",
-    "mermaid",
-    "interactive-plans",
-    "mdx"
-  ],
   "files": [
     "plugins/Muse",
     ".claude-plugin",
@@ -45,34 +45,40 @@
     "LICENSE"
   ],
   "type": "module",
-  "packageManager": "bun@1.3.14",
-  "trustedDependencies": [
-    "agent-browser",
-    "puppeteer"
-  ],
-  "config": {
-    "testedAgentBrowserVersion": "0.31.1"
-  },
   "scripts": {
     "test": "bun test --max-concurrency 1",
     "build": "vp build --config vite.config.ts",
-    "check": "vp run test && vp run component-explorer:test-browser && vp run visual-plan:build",
+    "check": "vp run test && vp run component-explorer:test-browser && vp run roughdraft-compat:test-browser && vp run visual-plan:build",
     "visual-plan:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts",
     "visual-plan:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts",
     "component-explorer:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts tests/fixtures/interactive-plans/component-library-showcase",
     "component-explorer:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts tests/fixtures/interactive-plans/component-library-showcase 7375",
     "component-explorer:test-browser": "bun tests/component-explorer.browser.ts",
+    "roughdraft-compat:test-browser": "bun tests/roughdraft-compat.browser.ts",
     "visual-plan:runtime:build": "bun build plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts --target bun --format esm --minify --outfile plugins/Muse/skills/do-muse/tools/interactive-plan/runtime.mjs",
     "visual-plan:build": "vp build --config vite.config.ts && vp run visual-plan:runtime:build"
   },
+  "dependencies": {
+    "parse5": "8.0.1",
+    "remark-mdx": "3.1.1",
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5",
+    "yaml": "2.9.0"
+  },
   "devDependencies": {
+    "@mdx-js/mdx": "^3.1.1",
     "@types/bun": "^1.2.0",
     "agent-browser": "0.31.1",
     "happy-dom": "^20.10.6",
     "puppeteer": "25.3.0",
+    "roughdraft": "0.1.10",
     "typescript": "^7.0.2",
     "vite-plus": "0.2.2"
   },
+  "config": {
+    "testedAgentBrowserVersion": "0.31.1"
+  },
+  "packageManager": "bun@1.3.14",
   "pi": {
     "skills": [
       "./plugins/Muse"
@@ -81,7 +87,8 @@
       "./plugins/Muse/commands"
     ]
   },
-  "dependencies": {
-    "parse5": "8.0.1"
-  }
+  "trustedDependencies": [
+    "agent-browser",
+    "puppeteer"
+  ]
 }
