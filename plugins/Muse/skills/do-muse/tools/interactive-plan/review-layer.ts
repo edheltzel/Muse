@@ -3,7 +3,6 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { parse as parseYaml } from "yaml";
 
-import { findUnquotedTagEnd } from "./shared";
 import { extractRoughdraftReviewIndex } from "../../../../vendor/rfm/src/index";
 
 export type ReviewSpanKind = "comment" | "highlight" | "addition" | "deletion" | "substitution";
@@ -213,6 +212,24 @@ interface TreeFacts {
   strings: Array<Range & { anchorAt: number; block: boolean; nodeStart: number }>;
 }
 
+function jsxTagRanges(node: MdNode, own: Range, text: string): Range[] | null {
+  let from = own.start + 1 + (node.name ? node.name.length : 0);
+  const attributes = Array.isArray(node.attributes) ? (node.attributes as MdNode[]) : [];
+  for (const attribute of attributes) {
+    const end = offsets(attribute)?.end;
+    if (end !== undefined) from = Math.max(from, end);
+  }
+  const openEnd = text.indexOf(">", from);
+  if (openEnd === -1 || openEnd >= own.end) return null;
+  if (text.slice(own.start + 1, openEnd + 1).trimEnd().endsWith("/>")) return null;
+  const closeStart = text.lastIndexOf("</", own.end);
+  if (closeStart <= openEnd) return null;
+  return [
+    { start: own.start, end: openEnd + 1 },
+    { start: closeStart, end: own.end },
+  ];
+}
+
 function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = false): void {
   const own = offsets(node);
   if (own) {
@@ -249,35 +266,12 @@ function collectFacts(node: MdNode, facts: TreeFacts, text: string, inQuote = fa
       });
     }
     if (JSX_ELEMENTS.has(node.type)) {
-      const children = node.children ?? [];
-      const first = children[0] && offsets(children[0])?.start;
-      const last =
-        children.length > 0 ? offsets(children[children.length - 1] as MdNode)?.end : undefined;
-      const selfClosing = /\/\s*>$/.test(text.slice(own.start, own.end));
-      if (
-        selfClosing ||
-        (node.name !== null &&
-          node.name !== undefined &&
-          first === undefined &&
-          !/<\/[^>]*>\s*$/.test(text.slice(own.start, own.end)))
-      ) {
+      const tags = jsxTagRanges(node, own, text);
+      if (!tags) {
         facts.guarded.push(own);
         return;
       }
-      let openEnd = findUnquotedTagEnd(text, own.start);
-      if (openEnd === -1 || openEnd >= own.end || (first !== undefined && openEnd >= first)) {
-        openEnd = first !== undefined ? first - 1 : own.end - 1;
-      }
-      const closeStart = text.lastIndexOf("</", own.end);
-      if (closeStart <= openEnd) {
-        facts.guarded.push(own);
-        return;
-      }
-      facts.guarded.push(
-        { start: own.start, end: openEnd + 1 },
-        { start: closeStart, end: own.end },
-      );
-      void last;
+      facts.guarded.push(...tags);
     }
   }
   for (const child of node.children ?? [])
