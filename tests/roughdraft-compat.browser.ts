@@ -60,6 +60,13 @@ try {
   }
   assert.deepEqual(pageErrors, []);
 
+  const replyText = "Seven days covers long weekends";
+  const pageText = (await page.evaluate(() => document.body.textContent)) ?? "";
+  assert.ok(
+    !pageText.includes(replyText),
+    "KNOWN LIMIT RFM-12 changed: Roughdraft 0.1.10 did not render endmatter-only reply c3; it does now, so assert it instead",
+  );
+
   const after = await readFile(file, "utf8");
   assert.equal(after, await readFile(golden, "utf8"), "Roughdraft rewrote the golden file on open");
   console.log(
