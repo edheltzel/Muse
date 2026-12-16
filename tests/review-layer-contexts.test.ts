@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { compile } from "@mdx-js/mdx";
-import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../vendor/rfm/src/index";
+import {
+  appendRoughdraftDocumentComment,
+  extractRoughdraftReviewIndex,
+  validateRoughdraftMarkdown,
+} from "../vendor/rfm/src/index";
 import {
   liftReviewLayer,
   restoreReviewLayer,
@@ -195,17 +199,17 @@ const contexts: ContextCase[] = [
   {
     name: "image alt text",
     text: "![Text " + LIVE + "](http://example.com/a.png)\n",
-    components: 0,
+    components: 1,
   },
   {
     name: "single-quoted link title",
     text: "[link](http://example.com '" + LIVE + "')\n",
-    components: 0,
+    components: 1,
   },
   {
     name: "double-quoted link title",
     text: '[link](http://example.com "' + LIVE + '")\n',
-    components: 0,
+    components: 1,
   },
   { name: "thematic break after text", text: "Intro\n\n---\ntitle: x\n---\n\nText " + LIVE + "\n" },
 ];
@@ -331,38 +335,114 @@ describe("round 4 repros", () => {
     },
     {
       id: "RFM-18a",
-      name: "image alt text gets a text placeholder, never JSX",
+      name: "image alt text stays clean and one anchor follows the image",
       text: "![Text " + MARK + "](http://example.com/a.png)\n",
       run: async (text) => {
         const lifted = liftReviewLayer(text);
         expect(lifted.spans).toHaveLength(1);
+        const nl = text.includes("\r\n") ? "\r\n" : "\n";
+        expect(lifted.source).toBe(
+          "![Text ](http://example.com/a.png)<" + lifted.tag + ' n="0" />' + nl,
+        );
         const output = (await compiledOutput(lifted.source)) ?? "";
-        expect(output).toContain('src: "http://example.com/a.png"');
-        expect(output).not.toContain("<" + lifted.tag);
-        expect(componentCount(output, lifted.tag)).toBe(0);
+        expect(output).toContain('alt: "Text "');
+        expect(componentCount(output, lifted.tag)).toBe(1);
         expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
       },
     },
     {
       id: "RFM-18b",
-      name: "a single-quoted link title keeps the link",
+      name: "a single-quoted link title stays clean and gets an anchor",
       text: "[link](http://example.com '" + MARK + "')\n",
       run: async (text) => {
         const lifted = liftReviewLayer(text);
         const output = (await compiledOutput(lifted.source)) ?? "";
         expect(output).toContain('href: "http://example.com"');
-        expect(output).not.toContain("<" + lifted.tag);
+        expect(output).not.toContain("MuseReview1_text");
+        expect(componentCount(output, lifted.tag)).toBe(1);
         expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
       },
     },
     {
       id: "RFM-18c",
-      name: "a double-quoted link title with a short-id comment keeps the link",
+      name: "a double-quoted link title with a short-id comment keeps the link and an anchor",
       text: '[link](http://example.com "{>>check<<}{#c1}")\n',
       run: async (text) => {
         const lifted = liftReviewLayer(text);
         const output = (await compiledOutput(lifted.source)) ?? "";
         expect(output).toContain('href: "http://example.com"');
+        expect(componentCount(output, lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-18d",
+      name: "a mark glued to a link destination leaves the destination intact",
+      text: "[link](http://example.com" + MARK + ")\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(output).toContain('href: "http://example.com"');
+        expect(componentCount(output, lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-18e",
+      name: "two marks in one image and a mark in a definition",
+      text:
+        "![a " +
+        MARK +
+        " b " +
+        LIVE +
+        "](u)\n\n[ref]: http://example.com '" +
+        DEAD.replace("dead", "live2") +
+        "'\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(3);
+        const output = (await compiledOutput(lifted.source)) ?? "";
+        expect(componentCount(output, lifted.tag)).toBe(3);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-19",
+      name: "a preliminary match cannot cross a code fence",
+      text: "~~~\n{>>\n~~~\n\nText " + MARK + "\n",
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans).toHaveLength(1);
+        expect(lifted.source).toMatch(/\{>>\r?\n~~~/);
+        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+      },
+    },
+    {
+      id: "RFM-20",
+      name: "a .md file Roughdraft wrote with a stray brace lifts as Markdown",
+      text: appendRoughdraftDocumentComment("Use {#unfinished\n", {
+        message: "check",
+        author: "ed",
+        at: "2026-04-28T12:00:00Z",
+      }),
+      run: async (text) => {
+        expect(validateRoughdraftMarkdown(text).errors).toEqual([]);
+        const lifted = liftReviewLayer(text, "notes.md");
+        expect(lifted.source.trimEnd()).toBe("Use {#unfinished");
+        expect(lifted.endmatter).toContain("comments:");
+        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+        expect(() => liftReviewLayer(text, "notes.mdx")).toThrow(/not valid MDX/);
+      },
+    },
+    {
+      id: "RFM-21",
+      name: "a standalone highlight after a comment that mentions an opener",
+      text: 'Text {>>use {==<<}{id="c1" by="ed" at="2026-04-28T12:00:00Z"} and {==yes==}\n',
+      run: async (text) => {
+        const lifted = liftReviewLayer(text);
+        expect(lifted.spans.map((span) => span.kind)).toEqual(["comment", "highlight"]);
+        expect(await compiles(lifted.source)).toBe(true);
         expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
       },
     },
