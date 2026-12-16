@@ -3,6 +3,8 @@ import {
   validateRoughdraftMarkdown,
 } from "../../../../vendor/rfm/src/index";
 
+import { liftReviewLayer, type ReviewSourceFormat } from "./review-layer";
+
 export interface MuseReply {
   parentId: string;
   id: string;
@@ -11,11 +13,16 @@ export interface MuseReply {
   at: string;
 }
 
+const CLOSE_DELIMITERS = ["<<}", "++}", "--}", "==}", "~~}"];
 const ATTRIBUTE_VALUE = /^[^"\\\r\n]*$/;
 
-export function appendMuseReply(text: string, reply: MuseReply): string {
-  if (reply.message.includes("<<}"))
-    throw new Error("reply text must not contain the comment close delimiter");
+export function appendMuseReply(
+  text: string,
+  reply: MuseReply,
+  format: ReviewSourceFormat = "mdx",
+): string {
+  if (CLOSE_DELIMITERS.some((delimiter) => reply.message.includes(delimiter)))
+    throw new Error("reply text must not contain a mark close delimiter (<<} ++} --} ==} ~~})");
   for (const value of [reply.id, reply.parentId, reply.author, reply.at]) {
     if (!ATTRIBUTE_VALUE.test(value))
       throw new Error("reply metadata must not contain quotes, backslashes or newlines");
@@ -26,7 +33,20 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
   const documentLevel = parent.endOffset <= parent.offset;
   if (index.items.some((item) => item.id === reply.id))
     throw new Error("review id already used: " + reply.id);
+  let at = documentLevel ? parent.offset : parent.endOffset;
+  if (documentLevel && text[at - 1] === "\r") at -= 1;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const before = text.slice(0, at);
+  const prefix =
+    !documentLevel || at === 0
+      ? ""
+      : /(?:\r?\n){2}$/.test(before)
+        ? ""
+        : /\r?\n$/.test(before)
+          ? eol
+          : eol + eol;
   const inline =
+    prefix +
     "{>>" +
     reply.message +
     '<<}{id="' +
@@ -38,8 +58,6 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
     '" at="' +
     reply.at +
     '"}';
-  let at = documentLevel ? parent.offset : parent.endOffset;
-  if (documentLevel && text[at - 1] === "\r") at -= 1;
   const next = text.slice(0, at) + inline + text.slice(at);
   const written = extractRoughdraftReviewIndex(next).items.find((item) => item.id === reply.id);
   if (!written || written.parentId !== reply.parentId)
@@ -52,5 +70,17 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
       "reply would make the file invalid RFM: " +
         result.errors.map((error) => error.code).join(", "),
     );
+  let lifted;
+  try {
+    lifted = liftReviewLayer(next, format);
+  } catch (error) {
+    throw new Error("reply would not lift cleanly: " + String(error));
+  }
+  if (
+    !documentLevel &&
+    !lifted.spans.some((span) => span.raw.includes(reply.id) || span.raw.includes(reply.parentId))
+  ) {
+    throw new Error("reply parent " + reply.parentId + " is not a lifted review mark");
+  }
   return next;
 }
