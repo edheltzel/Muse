@@ -36,7 +36,8 @@ try {
     .at(-1);
   assert.ok(url, "roughdraft open printed no URL: " + output);
 
-  browser = await puppeteer.launch({ headless: true });
+  const args = (process.env.AGENT_BROWSER_ARGS ?? "").split(",").filter(Boolean);
+  browser = await puppeteer.launch({ headless: true, args: process.env.CI ? args : [] });
   const page = await browser.newPage();
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(String(error)));
