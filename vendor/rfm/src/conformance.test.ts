@@ -13,7 +13,8 @@ const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
 
 describe("decodeFixtureMarkdown", () => {
   test("keeps real multi-line markdown untouched", () => {
-    const real = "{>>use \\n literally<<}{#c1}\n\n---\ncomments:\n  c1:\n    by: ed\n    at: \"2026-04-28T12:00:00Z\"\n";
+    const real =
+      '{>>use \\n literally<<}{#c1}\n\n---\ncomments:\n  c1:\n    by: ed\n    at: "2026-04-28T12:00:00Z"\n';
     expect(decodeFixtureMarkdown(real)).toBe(real);
     expect(validateRoughdraftMarkdown(real).errors).toEqual([]);
   });
