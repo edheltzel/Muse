@@ -366,14 +366,10 @@ describe("round 6 repros", () => {
     },
     {
       id: "RFM-23",
-      name: "a definition anchor keeps its list item",
+      name: "a definition anchor that would loosen its list item is refused",
       text: "- [ref]: /url" + MARK + "\n  next\n",
       run: async (text) => {
-        const lifted = liftReviewLayer(text);
-        const base = liftReviewLayer("- [ref]: /url\n  next\n");
-        expect(structure(lifted.source, lifted.tag)).toEqual(structure(base.source, base.tag));
-        expect(componentCount((await compiledOutput(lifted.source)) ?? "", lifted.tag)).toBe(1);
-        expect(restoreReviewLayer(lifted.source, lifted)).toBe(text);
+        expect(() => liftReviewLayer(text)).toThrow(/can't be placed safely/);
       },
     },
     {

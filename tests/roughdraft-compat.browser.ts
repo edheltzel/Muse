@@ -3,6 +3,9 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { writeFile } from "node:fs/promises";
+import { appendRoughdraftDocumentComment } from "../vendor/rfm/src/index";
+import { appendMuseReply } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-write";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "node_modules", ".bin", "roughdraft");
@@ -64,6 +67,36 @@ try {
   const pageText = (await page.evaluate(() => document.body.textContent)) ?? "";
   assert.ok(pageText.includes(replyText), "Roughdraft does not show reply c3");
   await page.waitForSelector("[data-testid=comment-rail-c3]", { timeout: 30000 });
+
+  const docFile = join(home, "doc.md");
+  await writeFile(
+    docFile,
+    appendMuseReply(
+      appendRoughdraftDocumentComment("Text\n", {
+        message: "doc note",
+        author: "ed",
+        at: "2026-04-28T12:00:00Z",
+      }),
+      {
+        parentId: "c1",
+        id: "c2",
+        message: "doc reply visible",
+        author: "AI",
+        at: "2026-04-28T12:01:00Z",
+      },
+    ),
+  );
+  const docOutput = await roughdraft(["open", docFile, "--print-url", "--no-watch"]);
+  const docUrl = docOutput
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("http"))
+    .at(-1);
+  assert.ok(docUrl, "no URL for the document-comment file");
+  await page.goto(docUrl, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => document.body.textContent?.includes("doc reply visible"), {
+    timeout: 30000,
+  });
 
   const after = await readFile(file, "utf8");
   assert.equal(after, await readFile(golden, "utf8"), "Roughdraft rewrote the golden file on open");

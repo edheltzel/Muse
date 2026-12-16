@@ -66,7 +66,6 @@ afterAll(() => {
 
 describe("a mark at every token boundary is a correct lift or a loud refusal", () => {
   for (const context of contexts) {
-    if (context.rfmMissesLive) continue;
     for (const [eolName, convert] of [
       ["LF", (text: string) => text],
       ["CRLF", (text: string) => text.replaceAll("\n", "\r\n")],

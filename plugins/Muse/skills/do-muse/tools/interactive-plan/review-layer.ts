@@ -39,6 +39,7 @@ interface MdNode {
   alt?: string | null;
   depth?: number;
   ordered?: boolean | null;
+  spread?: boolean | null;
   start?: number | null;
   lang?: string | null;
   meta?: string | null;
@@ -53,7 +54,11 @@ interface Range {
   end: number;
 }
 
-const SNAPSHOTS = new WeakMap<LiftedReviewLayer, string>();
+const SNAPSHOTS = new WeakMap<LiftedReviewLayer, { source: string; meta: string }>();
+
+function metaOf(lifted: LiftedReviewLayer): string {
+  return JSON.stringify([lifted.spans, lifted.endmatter, lifted.tag]);
+}
 const PLACEHOLDER_BASE = "MuseReview";
 const ENDMATTER_DELIMITER = /\n---[ \t]*\r?\n/g;
 const FRONTMATTER = /^---[ \t]*\r?\n(?![ \t]*\r?\n)([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
@@ -105,9 +110,7 @@ function splitEndmatter(text: string, bodyStart: number): { body: string; endmat
   try {
     parsed = parseYaml(raw.replace(/^\n---[ \t]*\r?\n/, ""));
   } catch {
-    return /^["']?(?:comments|suggestions)["']?:/m.test(raw)
-      ? { body: before, endmatter: raw }
-      : { body: text, endmatter: "" };
+    return { body: text, endmatter: "" };
   }
   if (!isPlainObject(parsed) || !("comments" in parsed || "suggestions" in parsed)) {
     return { body: text, endmatter: "" };
@@ -172,6 +175,20 @@ function offsets(node: MdNode): Range | null {
 
 function isFenced(text: string, own: Range): boolean {
   return FENCED_CODE.test(text.slice(own.start, own.end));
+}
+
+function collectQuotedBacktickFences(
+  node: MdNode,
+  body: string,
+  into: Range[],
+  inQuote = false,
+): void {
+  const own = offsets(node);
+  if (own && inQuote && node.type === "code" && body.slice(own.start, own.end).includes("```")) {
+    if (/^[ \t>]*`{3,}/.test(body.slice(own.start, own.end))) into.push(own);
+  }
+  for (const child of node.children ?? [])
+    collectQuotedBacktickFences(child, body, into, inQuote || node.type === "blockquote");
 }
 
 function collectPlainCode(
@@ -381,6 +398,7 @@ function settle(
   frontmatter: number,
   format: ReviewSourceFormat,
   initial: Range[],
+  noHighlight: Range[] = [],
 ): Settled {
   const clean = blankOutFrontmatter(body, frontmatter);
   let marks = initial;
@@ -406,7 +424,7 @@ function settle(
       prefix: field.block ? containerPrefix(body, mapStart(kept, field.nodeStart)) : "",
     }));
     const guardIndex = locator(guarded);
-    const next = candidateRanges(blank(text, guarded), body, frontmatter).filter(
+    const next = candidateRanges(blank(text, guarded), body, frontmatter, noHighlight).filter(
       (range) => !inside(range.start, guardIndex),
     );
     if (sameRanges(next, marks)) return { marks, guarded, strings };
@@ -428,7 +446,12 @@ function blank(text: string, ranges: Range[]): string {
   return parts.join("");
 }
 
-function candidateRanges(visible: string, body: string, from: number): Range[] {
+function candidateRanges(
+  visible: string,
+  body: string,
+  from: number,
+  noHighlight: Range[] = [],
+): Range[] {
   const items = extractRoughdraftReviewIndex(visible)
     .items.filter(
       (item) =>
@@ -443,7 +466,7 @@ function candidateRanges(visible: string, body: string, from: number): Range[] {
     if (!previous || item.start >= previous.end) ranges.push(item);
   }
 
-  const unclaimed = blank(visible, ranges);
+  const unclaimed = blank(visible, [...ranges, ...noHighlight]);
   HIGHLIGHT.lastIndex = from;
   for (let match = HIGHLIGHT.exec(unclaimed); match; match = HIGHLIGHT.exec(unclaimed)) {
     if (match.index >= body.length) break;
@@ -523,7 +546,9 @@ function labelOf(node: MdNode, definitions: Map<string, string>): string {
     case "heading":
       return "heading:" + node.depth;
     case "list":
-      return "list:" + node.ordered + ":" + node.start;
+      return "list:" + node.ordered + ":" + node.start + ":" + node.spread;
+    case "listItem":
+      return "listItem:" + node.spread;
     case "code":
       return "code:" + node.lang + ":" + node.meta + ":" + node.value;
     case "inlineCode":
@@ -739,14 +764,17 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   const plainCode: Range[] = [...frontmatterRange];
   collectPlainCode(parseWith(clean, false), body, plainCode, format);
 
+  const noHighlight: Range[] = [];
+  collectQuotedBacktickFences(parseWith(clean, false), body, noHighlight);
+
   const attempt = (initial: Range[]): { key: string; lifted: LiftedReviewLayer } => {
-    const { marks, strings } = settle(text, body, frontmatter, format, initial);
+    const { marks, strings } = settle(text, body, frontmatter, format, initial, noHighlight);
     const lifted = build(body, endmatter, tag, marks, strings);
     verify(body, marks, lifted, format);
     return { key: JSON.stringify(marks), lifted };
   };
   const finish = (lifted: LiftedReviewLayer): LiftedReviewLayer => {
-    SNAPSHOTS.set(lifted, lifted.source);
+    SNAPSHOTS.set(lifted, { source: lifted.source, meta: metaOf(lifted) });
     return lifted;
   };
 
@@ -754,7 +782,7 @@ export function liftReviewLayer(text: string, pathOrFormat: string = "mdx"): Lif
   let settledProtected = true;
   let failure: unknown;
   try {
-    settle(text, body, frontmatter, format, protectedStart);
+    settle(text, body, frontmatter, format, protectedStart, noHighlight);
   } catch (error) {
     settledProtected = false;
     failure = error;
@@ -789,8 +817,11 @@ export function restoreReviewLayer(source: string, lifted: LiftedReviewLayer): s
   if (snapshot === undefined) {
     throw new Error("review layer was not produced by liftReviewLayer in this process");
   }
-  if (source !== snapshot) {
+  if (source !== snapshot.source) {
     throw new Error("review marks can only be restored into the unchanged lifted source");
+  }
+  if (metaOf(lifted) !== snapshot.meta) {
+    throw new Error("review layer metadata was modified after lifting");
   }
   const seen = new Set<number>();
   let count = 0;

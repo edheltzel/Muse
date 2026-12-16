@@ -22,8 +22,8 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
   }
   const index = extractRoughdraftReviewIndex(text);
   const parent = index.items.find((item) => item.id === reply.parentId);
-  if (!parent || parent.endOffset <= parent.offset)
-    throw new Error("review item not found: " + reply.parentId);
+  if (!parent) throw new Error("review item not found: " + reply.parentId);
+  const documentLevel = parent.endOffset <= parent.offset;
   if (index.items.some((item) => item.id === reply.id))
     throw new Error("review id already used: " + reply.id);
   const inline =
@@ -38,7 +38,8 @@ export function appendMuseReply(text: string, reply: MuseReply): string {
     '" at="' +
     reply.at +
     '"}';
-  const next = text.slice(0, parent.endOffset) + inline + text.slice(parent.endOffset);
+  const at = documentLevel ? parent.offset : parent.endOffset;
+  const next = text.slice(0, at) + inline + text.slice(at);
   const result = validateRoughdraftMarkdown(next);
   if (!result.ok)
     throw new Error(
