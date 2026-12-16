@@ -79,7 +79,7 @@ plan-state.json            generated local state
 agent-handoff.*            generated after approval
 ```
 
-`review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte. Review marks are never passed to the MDX compiler directly.
+`review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte and throws if a placeholder is missing or duplicated. The scan follows RFM's own grammar (first closing delimiter wins, metadata and endmatter rules) and also skips JSX tags, `{...}` expressions, ESM lines, frontmatter and fenced code inside blockquotes. Review marks are never passed to the MDX compiler directly. `tests/roughdraft-compat.browser.ts` opens a Muse-written golden file in the pinned `roughdraft` package (headless) and runs in `vp run check`.
 
 Core source files:
 
