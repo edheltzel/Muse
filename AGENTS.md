@@ -79,6 +79,8 @@ plan-state.json            generated local state
 agent-handoff.*            generated after approval
 ```
 
+`review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte. Review marks are never passed to the MDX compiler directly.
+
 Core source files:
 
 - `shared.ts` defines the supported MDX component names.
@@ -196,6 +198,7 @@ lives in **[docs/dox.md](docs/dox.md)**. Read it before editing any file in this
 - [`configs/openclaw/AGENTS.md`](configs/openclaw/AGENTS.md) owns OpenClaw's lightweight rules guidance and its use of the canonical `do-muse` skill and command templates.
 - [`configs/codex/AGENTS.md`](configs/codex/AGENTS.md) owns Codex installation, discovery, invocation, and browser constraints for `do-muse`.
 - [`configs/pi/AGENTS.md`](configs/pi/AGENTS.md) owns Pi package installation, prompt invocation, legacy-copy compatibility, and optional sharing dependencies.
+- [`vendor/rfm/AGENTS.md`](vendor/rfm/AGENTS.md) owns the vendored RFM 0.2 format core, its licence and its local-change rules.
 - [`configs/empryo/AGENTS.md`](configs/empryo/AGENTS.md) owns Empryo installation through GAP, discovery from `~/.agents/skills`, and the split between generated pages and Empryo's native `show` tool.
 
 Add another child contract when a folder becomes a durable boundary with local rules that do not belong in this repository-wide guide.
