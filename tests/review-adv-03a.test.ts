@@ -5,7 +5,7 @@ import {
   restoreReviewLayer,
 } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-layer";
 
-const M = '{>>c<<}{#c1}';
+const M = "{>>c<<}{#c1}";
 const END = '\n\n---\ncomments:\n  c1:\n    by: ed\n    at: "2026-04-28T12:00:00Z"\n';
 
 describe("ADV-03a fragments", () => {
