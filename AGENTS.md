@@ -176,6 +176,8 @@ Before yielding after behavior or UI changes:
 
 ## Known limits (phase 2)
 
+- In `.md` input a mark that fills a whole unknown-tag HTML wrapper (`<Card>MARK</Card>`) sits inside a CommonMark HTML block, so the lift refuses loudly; `.mdx` handles it.
+
 - ADV-04: a literal `<MuseRev` + mark + `iew1 n="0" />` inside a quoted tilde fence makes restore throw (loud).
 - ADV-06: `{++i} and {j++}` in prose is read as one addition (restores byte for byte; not valid RFM).
 - ADV-07: thousands of standalone highlights lift in quadratic time; indexed marks are linear.
