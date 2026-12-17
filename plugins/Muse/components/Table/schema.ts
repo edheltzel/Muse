@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CHIP_TONES, defineComponent, id, PipeError, text } from "../define";
-import { cellValue } from "../pipe";
+import { cellValue, requireText } from "../pipe";
 
 const chip = z.strictObject({
   chip: z.strictObject({ tone: z.enum(CHIP_TONES), label: text }),
@@ -42,6 +42,6 @@ export default defineComponent({
         throw new PipeError(`row has ${row.cells.length} ${row.cells.length === 1 ? "cell" : "cells"}; the header has ${header.cells.length} columns`, row.line, row.column);
       }
     }
-    return { columns: header.cells.map((cell) => cell.text), rows: rows.map((row) => row.cells.map(cellValue)) };
+    return { columns: header.cells.map((cell, index) => requireText(cell, `header cell ${index + 1}`)), rows: rows.map((row) => row.cells.map(cellValue)) };
   },
 });

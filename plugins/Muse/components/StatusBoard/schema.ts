@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { CHIP_TONES, defineComponent, id, PipeError, text } from "../define";
+import { requireText } from "../pipe";
 
 const item = z.strictObject({
   label: text,
@@ -26,8 +27,8 @@ export default defineComponent({
       if (chip) throw new PipeError("only the third cell can hold a [tone] status", chip.line, chip.column);
       if (status && !status.chip && status.text !== "") throw new PipeError("the status cell needs a [tone] label, such as [ok] On track", status.line, status.column);
       return {
-        label: label.text,
-        value: value.text,
+        label: requireText(label, "label"),
+        value: requireText(value, "value"),
         ...(status?.chip ? { tone: status.chip.tone, status: status.chip.label } : {}),
         ...(note?.text ? { delta: note.text } : {}),
       };

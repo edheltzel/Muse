@@ -17,8 +17,9 @@ function splitCells(line: string): { raw: string; offset: number }[] {
     }
   }
   cells.push({ raw: line.slice(start), offset: start });
-  if (cells.length > 1 && cells[0].raw.trim() === "") cells.shift();
-  if (cells.length > 1 && cells.at(-1)!.raw.trim() === "") cells.pop();
+  const trimmed = line.trim();
+  if (cells.length > 1 && trimmed.startsWith("|")) cells.shift();
+  if (cells.length > 1 && /(^|[^\\])\|$/.test(trimmed)) cells.pop();
   return cells;
 }
 
@@ -29,7 +30,7 @@ function unescape(raw: string): string {
 function readCell(raw: string, line: number, column: number): PipeCell {
   const lead = raw.length - raw.trimStart().length;
   const trimmed = raw.trim();
-  const at = column + lead;
+  const at = trimmed === "" ? column : column + lead;
   const token = TOKEN.exec(trimmed);
   if (!token) return { text: unescape(trimmed), line, column: at };
   const tone = token[1];
@@ -53,6 +54,11 @@ export function parsePipeRows(source: string, firstLine: number, firstColumn: nu
     rows.push({ line, column: base + lead, cells: cells.map((cell) => readCell(cell.raw, line, base + cell.offset)) });
   });
   return rows;
+}
+
+export function requireText(cell: PipeCell, what: string): string {
+  if (cell.text.trim() === "") throw new PipeError(`${what} is blank`, cell.line, cell.column);
+  return cell.text;
 }
 
 export function cellValue(cell: PipeCell): string | { chip: { tone: ChipTone; label: string } } {
