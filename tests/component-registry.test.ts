@@ -256,6 +256,14 @@ describe("restricted children are read once", () => {
   });
 });
 
+describe("children that React cannot read keep their location", () => {
+  test("an object child", async () => {
+    const message = await renderError('<Steps label="x" children={{ bad: 1 }} />\n');
+    expect(message).toContain("docs/plan.mdx:1:1");
+    expect(message).toContain("<Steps>");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
