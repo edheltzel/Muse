@@ -168,6 +168,18 @@ describe("render-page runs each document once", () => {
   });
 });
 
+describe("runtime default path", () => {
+  test("the legacy render does not load the Poncho renderer or React", async () => {
+    const planDir = join(dir, "lazy");
+    await Bun.write(join(planDir, "plan.mdx"), "# Hello\n");
+    const probe = join(dir, "loaded-probe.ts");
+    await Bun.write(probe, 'process.on("exit", () => console.error(`LOADED ${Object.keys(require.cache).filter((k) => /react-dom|render-page\\.ts/.test(k)).length}`));\n');
+    const proc = Bun.spawnSync(["bun", "--preload", probe, runtimeEntry, "render", planDir], { cwd: root });
+    expect(proc.exitCode).toBe(0);
+    expect(proc.stderr.toString().trim()).toBe("LOADED 0");
+  });
+});
+
 const chromeAvailable = existsSync(await puppeteer.executablePath());
 
 describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome", () => {
