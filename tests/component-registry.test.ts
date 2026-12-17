@@ -248,6 +248,14 @@ describe("only registry parts and HTML tags may appear as JSX", () => {
   });
 });
 
+describe("restricted children are read once", () => {
+  test("an iterable that changes on its second read renders what was checked", async () => {
+    const html = await renderPage({ source: '<Steps label="X" children={{ *[Symbol.iterator]() { yield this.n++ ? "bad" : " " }, n: 0 }} />\n', format: "mdx", path: "docs/plan.mdx" });
+    expect(html).toContain('data-block="steps"');
+    expect(html).not.toContain(">bad<");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
