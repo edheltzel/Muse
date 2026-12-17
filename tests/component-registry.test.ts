@@ -188,6 +188,19 @@ describe("registry names cannot be shadowed", () => {
   });
 });
 
+describe("text props keep their exact value", () => {
+  test("file names are not trimmed", async () => {
+    const html = await renderPage({ source: '<FileTree label="src" entries={[{ name: " a " }, { name: "a" }]} />\n', format: "mdx", path: "docs/plan.mdx" });
+    expect(html).toContain("> a <");
+  });
+
+  test("a blank file name is still refused", async () => {
+    const message = await renderError('<FileTree label="src" entries={[{ name: "  " }]} />\n');
+    expect(message).toContain("docs/plan.mdx:1:1");
+    expect(message).toContain("entries.0.name");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
