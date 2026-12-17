@@ -136,3 +136,17 @@ Open questions | 3
     expect(message).toContain("label");
   });
 });
+
+describe("a leading byte-order mark does not shift the rows", () => {
+  test("the last cell keeps every character", async () => {
+    const source = '<Table caption="T">\nA | B\nx | 100\n</Table>\n';
+    const withBom = article(await render(`\uFEFF${source}`));
+    expect(withBom).toContain("<td>100</td>");
+    expect(withBom).toBe(article(await render(source)));
+  });
+
+  test("errors keep their line and column", async () => {
+    const message = await renderError('\uFEFF<Table caption="T">\nA | B\nx | [okay] y\n</Table>\n');
+    expect(message).toContain(`${path}:3:5`);
+  });
+});
