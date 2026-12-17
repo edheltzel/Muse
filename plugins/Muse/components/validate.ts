@@ -137,28 +137,28 @@ function contentChildren(node: MdxNode): MdxNode[] {
   return (node.children ?? []).flatMap((child) => (child.type === "paragraph" && child.children?.every((c) => isJsx(c) || isBlank(c)) ? (child.children ?? []) : [child])).filter((child) => !isBlank(child));
 }
 
-function containerPrefix(source: string, node: MdxNode): RegExp | undefined {
-  const start = node.position?.start;
-  if (start?.offset === undefined) return undefined;
-  const lineStart = source.lastIndexOf("\n", start.offset - 1) + 1;
-  const depth = (source.slice(lineStart, start.offset).match(/>/g) ?? []).length;
-  return depth === 0 ? undefined : new RegExp(`^(?:[ \\t]*>){${depth}}[ \\t]?`);
-}
-
-function withoutContainerPrefix(source: string, node: MdxNode, raw: string): string {
-  const prefix = containerPrefix(source, node);
-  if (!prefix) return raw;
+function withoutQuoteMarkers(raw: string, depth: number): string {
+  if (depth === 0) return raw;
   return raw
     .split("\n")
-    .map((line, index) => (index === 0 ? line : line.replace(prefix, (match) => " ".repeat(match.length))))
+    .map((line, index) => {
+      if (index === 0) return line;
+      let end = 0;
+      for (let seen = 0; seen < depth; seen++) {
+        const marker = /^[ \t]*>[ \t]?/.exec(line.slice(end));
+        if (!marker) break;
+        end += marker[0].length;
+      }
+      return " ".repeat(end) + line.slice(end);
+    })
     .join("\n");
 }
 
-function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string): Record<string, unknown> {
+function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string, quoteDepth: number): Record<string, unknown> {
   const children = node.children ?? [];
   const first = children[0]?.position?.start;
   const last = children.at(-1)?.position?.end;
-  const raw = first?.offset !== undefined && last?.offset !== undefined ? withoutContainerPrefix(source, node, source.slice(first.offset, last.offset)) : "";
+  const raw = first?.offset !== undefined && last?.offset !== undefined ? withoutQuoteMarkers(source.slice(first.offset, last.offset), quoteDepth) : "";
   try {
     const rows = first ? parsePipeRows(raw, first.line, first.column) : [];
     if (rows.length === 0) throw new PipeError("has no rows; separator lines like --- are skipped, so the first row must be the header or data", first?.line ?? 1, first?.column ?? 1);
@@ -172,7 +172,7 @@ function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry
 export function remarkValidateComponents(options: ValidateOptions) {
   const known = Object.keys(options.registry).sort();
   let source = "";
-  const visit = (node: MdxNode) => {
+  const visit = (node: MdxNode, quoteDepth: number) => {
     if (node.type === "mdxjsEsm" && node.data?.estree) {
       const clash = esmBindings(node.data.estree).find((binding) => Object.hasOwn(options.registry, bindingName(binding)));
       if (clash) {
@@ -198,7 +198,7 @@ export function remarkValidateComponents(options: ValidateOptions) {
       if (reserved) throw new ComponentError(`${at} <${node.name}>: ${reserved.name} is reserved for Muse.`);
       const payload: MusePayload = { at };
       if (entry.spec.children === "pipe" && contentChildren(node).length > 0) {
-        payload.pipe = pipeProps(options, node, entry, at, source);
+        payload.pipe = pipeProps(options, node, entry, at, source, quoteDepth);
         node.children = [];
       }
       const allowed = allowedChildren(entry.spec.children);
@@ -216,11 +216,11 @@ export function remarkValidateComponents(options: ValidateOptions) {
       options.payloads.set(token, payload);
       node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: MUSE_PROP, value: token }];
     }
-    for (const child of node.children ?? []) visit(child);
+    for (const child of node.children ?? []) visit(child, quoteDepth + (node.type === "blockquote" ? 1 : 0));
   };
   return (tree: MdxNode, file: { value: unknown }) => {
     source = String(file.value).replace(/^\uFEFF/, "");
-    visit(tree);
+    visit(tree, 0);
   };
 }
 
