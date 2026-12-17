@@ -28,6 +28,9 @@ async function loadComponents(dir: string): Promise<Loaded[]> {
     if (spec?.name !== folder) throw new Error(`${folder}/schema.ts: name "${spec?.name}" does not match its folder "${folder}"`);
     loaded.push({ folder, spec, example: await readFile(join(dir, folder, "example.mdx"), "utf8"), readme: await readFile(join(dir, folder, "README.md"), "utf8") });
   }
+  for (const { folder, spec } of loaded) {
+    if ((spec.children === "pipe") !== (typeof spec.fromPipe === "function")) throw new Error(`${folder}/schema.ts: a "pipe" children rule and fromPipe go together`);
+  }
   const names = new Set(loaded.map((c) => c.folder));
   for (const { folder, spec } of loaded) {
     const allowed = allowedChildren(spec.children);
@@ -81,7 +84,8 @@ function propsTable(spec: ComponentSpec): string {
   const schema = jsonSchema(spec);
   const required = new Set(schema.required ?? []);
   const rows = Object.entries(schema.properties ?? {}).map(([name, prop]) => `| \`${name}\` | ${typeName(prop)} | ${required.has(name) ? "yes" : "no"} |`);
-  const children = spec.children === "none" ? "none" : spec.children === "markdown" ? "Markdown" : allowedChildren(spec.children) === "any" ? "Markdown" : (allowedChildren(spec.children) as string[]).map((n) => `\`<${n}>\``).join(", ");
+  const allowed = allowedChildren(spec.children);
+  const children = spec.children === "pipe" ? "pipe rows, or none when the props are given" : allowed === "none" ? "none" : allowed === "any" ? "Markdown" : allowed.map((n) => `\`<${n}>\``).join(", ");
   return `| Prop | Type | Required |\n| --- | --- | --- |\n${rows.join("\n")}\n\nChildren: ${children}.`;
 }
 

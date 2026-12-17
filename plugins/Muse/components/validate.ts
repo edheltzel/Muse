@@ -1,9 +1,11 @@
 import { Children, createElement, isValidElement, type ComponentType, type ReactNode } from "react";
 import type { z } from "zod";
 
-import { allowedChildren, type RegistryEntry } from "./define";
+import { allowedChildren, PipeError, type RegistryEntry } from "./define";
+import { parsePipeRows } from "./pipe";
 
 export const LOCATION_PROP = "__museAt";
+export const PIPE_PROP = "__musePipe";
 
 interface Point {
   line: number;
@@ -32,7 +34,7 @@ interface MdxNode extends Estree {
   value?: string;
   attributes?: MdxAttribute[];
   children?: MdxNode[];
-  position?: { start: Point };
+  position?: { start: Point & { offset?: number }; end?: Point & { offset?: number } };
 }
 
 export interface ValidateOptions {
@@ -130,8 +132,23 @@ function contentChildren(node: MdxNode): MdxNode[] {
   return (node.children ?? []).flatMap((child) => (child.type === "paragraph" && child.children?.every((c) => isJsx(c) || isBlank(c)) ? (child.children ?? []) : [child])).filter((child) => !isBlank(child));
 }
 
+function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string): string {
+  const children = node.children ?? [];
+  const first = children[0]?.position?.start;
+  const last = children.at(-1)?.position?.end;
+  const raw = first?.offset !== undefined && last?.offset !== undefined ? source.slice(first.offset, last.offset) : "";
+  try {
+    const rows = first ? parsePipeRows(raw, first.line, first.column) : [];
+    return JSON.stringify(entry.spec.fromPipe!(rows));
+  } catch (error) {
+    if (!(error instanceof PipeError)) throw error;
+    throw new ComponentError(`${options.path}:${error.line + (options.lineOffset ?? 0)}:${error.column} <${node.name}> at ${at}: ${error.message}.`);
+  }
+}
+
 export function remarkValidateComponents(options: ValidateOptions) {
   const known = Object.keys(options.registry).sort();
+  let source = "";
   const visit = (node: MdxNode) => {
     if (node.type === "mdxjsEsm" && node.data?.estree) {
       const clash = esmBindings(node.data.estree).find((binding) => Object.hasOwn(options.registry, bindingName(binding)));
@@ -154,6 +171,13 @@ export function remarkValidateComponents(options: ValidateOptions) {
       const at = locate(options, node);
       const entry = Object.hasOwn(options.registry, node.name) ? options.registry[node.name] : undefined;
       if (!entry) throw new ComponentError(`${at} Unknown component <${node.name}>. Known components: ${known.join(", ")}.`);
+      const reserved = (node.attributes ?? []).find((attribute) => attribute.name?.startsWith("__muse"));
+      if (reserved) throw new ComponentError(`${at} <${node.name}>: ${reserved.name} is reserved for Muse.`);
+      if (entry.spec.children === "pipe" && contentChildren(node).length > 0) {
+        const props = pipeProps(options, node, entry, at, source);
+        node.children = [];
+        node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: PIPE_PROP, value: props }];
+      }
       const allowed = allowedChildren(entry.spec.children);
       const children = contentChildren(node);
       if (allowed === "none" && children.length > 0) {
@@ -169,7 +193,10 @@ export function remarkValidateComponents(options: ValidateOptions) {
     }
     for (const child of node.children ?? []) visit(child);
   };
-  return (tree: MdxNode) => visit(tree);
+  return (tree: MdxNode, file: { value: unknown }) => {
+    source = String(file.value);
+    visit(tree);
+  };
 }
 
 function describe(node: MdxNode): string {
@@ -205,8 +232,14 @@ export function bindComponents(registry: Record<string, RegistryEntry>) {
   const bound = Object.fromEntries(
     Object.entries(registry).map(([name, { spec, render }]) => {
       const Bound = (props: Record<string, unknown> & { children?: ReactNode }) => {
-        const { [LOCATION_PROP]: at, children, ...rest } = props;
+        const { [LOCATION_PROP]: at, [PIPE_PROP]: pipe, children, ...rest } = props;
         const where = typeof at === "string" ? at : name;
+        if (typeof pipe === "string") {
+          const fromPipe = JSON.parse(pipe) as Record<string, unknown>;
+          const both = Object.keys(fromPipe).find((key) => Object.hasOwn(rest, key));
+          if (both) throw new ComponentError(`${where} <${name}>: ${both} is given both as a prop and by the pipe rows; use one`);
+          Object.assign(rest, fromPipe);
+        }
         const checked = checkChildren(name, spec.children, children, names);
         if (checked.error) throw new ComponentError(`${where} ${checked.error}`);
         const parsed = spec.props.safeParse(rest);
