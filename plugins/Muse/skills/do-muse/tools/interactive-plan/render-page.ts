@@ -25,6 +25,10 @@ export const PAGE_STYLESHEETS = ["patterns/tokens.css", "patterns/patterns.css",
 
 const THEME_SCRIPT = `(()=>{const k="muse-theme",r=document.documentElement;let t="light";try{t=localStorage.getItem(k)||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}r.dataset.theme=t;document.addEventListener("DOMContentLoaded",()=>{const b=document.querySelector("[data-theme-toggle]");if(!b)return;const sync=()=>b.setAttribute("aria-pressed",String(r.dataset.theme==="dark"));sync();b.hidden=false;b.addEventListener("click",()=>{r.dataset.theme=r.dataset.theme==="dark"?"light":"dark";sync();try{localStorage.setItem(k,r.dataset.theme)}catch{}})})})();`;
 
+async function readAsset(path: string): Promise<string> {
+  return (await readFile(path, "utf8")).replace(/\r\n?/g, "\n");
+}
+
 function sha256(text: string): string {
   return `'sha256-${new Bun.CryptoHasher("sha256").update(text).digest("base64")}'`;
 }
@@ -50,8 +54,8 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const content = await renderContent(body, input.format);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
-  if (content.includes("<poncho-tabs")) scripts.push(await readFile(join(PATTERNS_DIR, "tabs.js"), "utf8"));
-  const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readFile(join(DESIGN_DIR, file), "utf8")));
+  if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
+  const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
   const shell = (staticMode: boolean) => {
     const styles = staticMode
       ? styleSources.map((css) => `<style>${css}</style>`).join("")
