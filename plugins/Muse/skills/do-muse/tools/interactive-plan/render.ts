@@ -132,6 +132,7 @@ export async function renderPlanFolder(
   const source = await readFile(mdx, "utf8");
   const reviewParts = MDX_COMPONENT_NAMES.filter((name) => !["Callout", "Table", "FileTree", "Tabs"].includes(name));
   const needsReview = new RegExp(`<(${reviewParts.join("|")})[\\s/>]`).test(source)
+    || /<Tabs\b[^>]*>\s*file:/.test(source)
     || /<(?:Table|Tabs|FileTree)\s+[^>]*\btitle=/.test(source)
     || await Bun.file(join(rootDir, "canvas.mdx")).exists()
     || await Bun.file(join(rootDir, "visual-explainer.json")).exists();
