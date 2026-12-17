@@ -1,0 +1,110 @@
+import { compile, run } from "@mdx-js/mdx";
+import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
+import { createElement, type ComponentType } from "react";
+import * as runtime from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { assertUniqueBlockIds } from "../../../../design/patterns/document";
+import * as poncho from "../../../../design/patterns/react/document";
+import { escapeHtml } from "./components";
+import { parseFrontmatter } from "./mdx-loader";
+
+export type PageFormat = "md" | "mdx";
+
+export interface PageInput {
+  source: string;
+  format: PageFormat;
+  title?: string;
+  staticMode?: boolean;
+}
+
+export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
+const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
+export const PAGE_STYLESHEETS = ["patterns/tokens.css", "patterns/patterns.css", "patterns/document.css", "muse.css"] as const;
+
+const THEME_SCRIPT = `(()=>{const k="muse-theme",r=document.documentElement;let t="light";try{t=localStorage.getItem(k)||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}r.dataset.theme=t;document.addEventListener("DOMContentLoaded",()=>{const b=document.querySelector("[data-theme-toggle]");if(!b)return;const sync=()=>b.setAttribute("aria-pressed",String(r.dataset.theme==="dark"));sync();b.hidden=false;b.addEventListener("click",()=>{r.dataset.theme=r.dataset.theme==="dark"?"light":"dark";sync();try{localStorage.setItem(k,r.dataset.theme)}catch{}})})})();`;
+
+function sha256(text: string): string {
+  return `'sha256-${new Bun.CryptoHasher("sha256").update(text).digest("base64")}'`;
+}
+
+function pageTitle(body: string, frontmatter: Record<string, string>, fallback?: string): string {
+  return frontmatter.title || body.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1] || fallback || "Untitled";
+}
+
+async function renderContent(body: string, format: PageFormat): Promise<string> {
+  const code = String(await compile(body, { format, outputFormat: "function-body" }));
+  const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof poncho }> };
+  return renderToStaticMarkup(createElement(Content, { components: poncho }));
+}
+
+export async function renderPage(input: PageInput): Promise<string> {
+  const { frontmatter, body } = parseFrontmatter(input.source);
+  const title = pageTitle(body, frontmatter, input.title);
+  const content = await renderContent(body, input.format);
+  assertUniqueBlockIds(content);
+  const scripts = [THEME_SCRIPT];
+  if (content.includes("<poncho-tabs")) scripts.push(await readFile(join(PATTERNS_DIR, "tabs.js"), "utf8"));
+  const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readFile(join(DESIGN_DIR, file), "utf8")));
+  const styles = input.staticMode
+    ? styleSources.map((css) => `<style>${css}</style>`).join("")
+    : PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("");
+  const styleSrc = input.staticMode ? styleSources.map(sha256).join(" ") : "'self'";
+  const csp = [
+    "default-src 'none'",
+    `style-src ${styleSrc}`,
+    "img-src 'self' data:",
+    "font-src 'self'",
+    `script-src ${scripts.map(sha256).join(" ")}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  const [themeScript, ...bodyScripts] = scripts;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+${styles}
+<script>${themeScript}</script>
+</head>
+<body>
+<div class="column muse-page">
+<header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
+<main class="muse-page__doc"><article class="doc">${content}</article></main>
+</div>
+${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
+</body>
+</html>
+`;
+}
+
+async function resolveSource(inputPath: string): Promise<{ file: string; outDir: string }> {
+  if ((await stat(inputPath)).isFile()) return { file: inputPath, outDir: join(inputPath, "..", "dist") };
+  for (const name of ["plan.mdx", "plan.md"]) {
+    const file = join(inputPath, name);
+    if (await stat(file).then((s) => s.isFile(), () => false)) return { file, outDir: join(inputPath, "dist") };
+  }
+  throw new Error(`No plan.mdx or plan.md in ${inputPath}`);
+}
+
+export async function renderPageFile(inputPath: string, outDir?: string): Promise<{ indexPath: string; staticExportPath: string }> {
+  const source = await resolveSource(inputPath);
+  const dist = outDir ?? source.outDir;
+  const format: PageFormat = extname(source.file) === ".md" ? "md" : "mdx";
+  const text = await readFile(source.file, "utf8");
+  const fallback = basename(source.file, extname(source.file));
+  await mkdir(join(dist, "design"), { recursive: true });
+  await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
+    await mkdir(join(dist, "design", file, ".."), { recursive: true });
+    await cp(join(DESIGN_DIR, file), join(dist, "design", file));
+  }));
+  const indexPath = join(dist, "index.html");
+  const staticExportPath = join(dist, "static-export.html");
+  await writeFile(indexPath, await renderPage({ source: text, format, title: fallback }));
+  await writeFile(staticExportPath, await renderPage({ source: text, format, title: fallback, staticMode: true }));
+  return { indexPath, staticExportPath };
+}

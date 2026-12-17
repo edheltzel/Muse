@@ -1,0 +1,4 @@
+.muse-page { padding-block: 24px 64px; }
+.muse-page__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; margin-bottom: 32px; border-bottom: 1px solid var(--ink); }
+.muse-page__head .btn { --h: 40px; }
+.muse-page__doc { max-width: 880px; }
