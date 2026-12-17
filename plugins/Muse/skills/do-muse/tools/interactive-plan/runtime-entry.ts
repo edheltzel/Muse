@@ -1,5 +1,4 @@
 import { renderPlanFolder } from "./render";
-import { renderPageFile } from "./render-page";
 import { reviewUrl, servePlanPreferringPort } from "./server";
 
 function usage(): never {
@@ -16,7 +15,7 @@ if (command === "serve" && renderer === "poncho") {
 }
 
 if (command === "render") {
-  const outputs = renderer === "poncho" ? await renderPageFile(planDir) : await renderPlanFolder(planDir);
+  const outputs = renderer === "poncho" ? await (await import("./render-page")).renderPageFile(planDir) : await renderPlanFolder(planDir);
   console.log(`Rendered ${outputs.indexPath}`);
   console.log(`Static ${outputs.staticExportPath}`);
 } else if (command === "serve") {
