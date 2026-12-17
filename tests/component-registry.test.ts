@@ -201,6 +201,23 @@ describe("text props keep their exact value", () => {
   });
 });
 
+describe("every export form that binds a registry name is refused", () => {
+  const cases: [string, string, string][] = [
+    ["an aliased export", 'export const x = () => <b>other</b>\nexport { x as Code }\n\n<Code code={45} />\n', "docs/plan.mdx:2:15"],
+    ["a re-export", 'export { Code } from "IMP"\n\n<Code code="x" bogus="y" />\n', "docs/plan.mdx:1:10"],
+    ["an aliased re-export", 'export { Callout as Code } from "IMP"\n\nHi\n', "docs/plan.mdx:1:21"],
+    ["a namespace re-export", 'export * as Tabs from "IMP"\n\nHi\n', "docs/plan.mdx:1:13"],
+    ["a named default function", "export default function Code() { return null }\n\nHi\n", "docs/plan.mdx:1:25"],
+  ];
+  for (const [name, source, at] of cases) {
+    test(name, async () => {
+      const message = await renderError(source.replace("IMP", "../../../../design/patterns/react/document.tsx"));
+      expect(message).toContain(at);
+      expect(message).toContain("is a Muse component");
+    });
+  }
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
