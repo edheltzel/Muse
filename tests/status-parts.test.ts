@@ -296,3 +296,15 @@ describe("render tokens never collide", () => {
     }
   });
 });
+
+describe("bare CR line endings", () => {
+  test("rows split on CR as they do on LF", async () => {
+    const source = '<Table caption="T">\nA | B\nx | [ok] Done\ny | 2\n</Table>\n';
+    expect(article(await render(source.replaceAll("\n", "\r")))).toBe(article(await render(source)));
+  });
+
+  test("errors keep their line on CR input", async () => {
+    const message = await renderError('<Table caption="T">\rA | B\rx | [okay] y\r</Table>\r');
+    expect(message).toContain(`${path}:3:5`);
+  });
+});
