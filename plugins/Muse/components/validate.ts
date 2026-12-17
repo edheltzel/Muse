@@ -152,7 +152,7 @@ export function remarkValidateComponents(options: ValidateOptions) {
     }
     if (isJsx(node) && node.name && isComponentName(node.name)) {
       const at = locate(options, node);
-      const entry = options.registry[node.name];
+      const entry = Object.hasOwn(options.registry, node.name) ? options.registry[node.name] : undefined;
       if (!entry) throw new ComponentError(`${at} Unknown component <${node.name}>. Known components: ${known.join(", ")}.`);
       const allowed = allowedChildren(entry.spec.children);
       const children = contentChildren(node);
