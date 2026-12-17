@@ -218,6 +218,36 @@ describe("every export form that binds a registry name is refused", () => {
   }
 });
 
+describe("only registry parts and HTML tags may appear as JSX", () => {
+  const raw = 'import { StatusChip as RAWNAME } from "../../../../design/patterns/react/document.tsx"\n\n';
+  for (const alias of ["_Raw", "$Raw"]) {
+    test(`${alias} in an expression`, async () => {
+      const message = await renderError(`${raw.replace("RAWNAME", alias)}{<${alias} tone="ok" label="raw" />}\n`);
+      expect(message).toContain("docs/plan.mdx:3:2");
+      expect(message).toContain(`<${alias}>`);
+    });
+
+    test(`${alias} as a document tag`, async () => {
+      const message = await renderError(`${raw.replace("RAWNAME", alias)}<${alias} tone="ok" label="raw" />\n`);
+      expect(message).toContain("docs/plan.mdx:3:1");
+      expect(message).toContain(`<${alias}>`);
+    });
+  }
+
+  test("a dotted name as a document tag", async () => {
+    const message = await renderError('export const ui = { Box: () => null }\n\n<ui.Box />\n');
+    expect(message).toContain("docs/plan.mdx:3:1");
+    expect(message).toContain("<ui.Box>");
+  });
+
+  test("lowercase, custom-element and namespaced HTML tags still render", async () => {
+    const html = await renderPage({ source: "<em>a</em> <my-el>b</my-el> {<span>c</span>}\n", format: "mdx", path: "docs/plan.mdx" });
+    expect(html).toContain("<em>a</em>");
+    expect(html).toContain("<my-el>b</my-el>");
+    expect(html).toContain("<span>c</span>");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
