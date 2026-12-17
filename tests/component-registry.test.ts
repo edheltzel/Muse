@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { renderPage } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
@@ -22,7 +21,7 @@ const MARKERS: Record<string, string> = {
   Table: 'data-block="table"',
   Tabs: 'data-block="tabs"',
 };
-const PONCHO_PARTS = ["Callout", "Code", "Diff", "FileTree", "Figure", "Stat", "Stats", "Step", "Steps", "Tab", "Table", "Tabs"];
+const PONCHO_PARTS = ["Callout", "Code", "Diff", "Figure", "FileTree", "Stat", "Stats", "Step", "Steps", "Tab", "Table", "Tabs"];
 
 async function renderError(source: string, path = "docs/plan.mdx"): Promise<string> {
   const error = await renderPage({ source, format: "mdx", path }).catch((caught: unknown) => caught);
@@ -44,7 +43,7 @@ describe("component registry", () => {
   });
 
   test("a new component folder makes the registry stale until it is regenerated", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "muse-registry-"));
+    const dir = await mkdtemp(join(root, "node_modules", ".muse-registry-"));
     try {
       await cp(componentsDir, dir, { recursive: true });
       await cp(join(dir, "Callout"), join(dir, "Notice"), { recursive: true });
@@ -61,7 +60,7 @@ describe("component registry", () => {
   });
 
   test("a schema whose name does not match its folder is refused", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "muse-registry-"));
+    const dir = await mkdtemp(join(root, "node_modules", ".muse-registry-"));
     try {
       await cp(componentsDir, dir, { recursive: true });
       await writeFile(join(dir, "Callout/schema.ts"), (await Bun.file(join(dir, "Callout/schema.ts")).text()).replace('name: "Callout"', 'name: "Callouts"'));
