@@ -39,7 +39,12 @@ async function renderContent(body: string, format: PageFormat): Promise<string> 
   return renderToStaticMarkup(createElement(Content, { components: poncho }));
 }
 
-export async function renderPage(input: PageInput): Promise<string> {
+export interface RenderedPages {
+  index: string;
+  staticExport: string;
+}
+
+export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
   const { frontmatter, body } = parseFrontmatter(input.source);
   const title = pageTitle(body, frontmatter, input.title);
   const content = await renderContent(body, input.format);
@@ -47,21 +52,22 @@ export async function renderPage(input: PageInput): Promise<string> {
   const scripts = [THEME_SCRIPT];
   if (content.includes("<poncho-tabs")) scripts.push(await readFile(join(PATTERNS_DIR, "tabs.js"), "utf8"));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readFile(join(DESIGN_DIR, file), "utf8")));
-  const styles = input.staticMode
-    ? styleSources.map((css) => `<style>${css}</style>`).join("")
-    : PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("");
-  const styleSrc = input.staticMode ? styleSources.map(sha256).join(" ") : "'self'";
-  const csp = [
-    "default-src 'none'",
-    `style-src ${styleSrc}`,
-    "img-src 'self' data:",
-    "font-src 'self'",
-    `script-src ${scripts.map(sha256).join(" ")}`,
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join("; ");
-  const [themeScript, ...bodyScripts] = scripts;
-  return `<!doctype html>
+  const shell = (staticMode: boolean) => {
+    const styles = staticMode
+      ? styleSources.map((css) => `<style>${css}</style>`).join("")
+      : PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("");
+    const styleSrc = staticMode ? styleSources.map(sha256).join(" ") : "'self'";
+    const csp = [
+      "default-src 'none'",
+      `style-src ${styleSrc}`,
+      "img-src 'self' data:",
+      "font-src 'self'",
+      `script-src ${scripts.map(sha256).join(" ")}`,
+      "base-uri 'none'",
+      "form-action 'none'",
+    ].join("; ");
+    const [themeScript, ...bodyScripts] = scripts;
+    return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -80,6 +86,13 @@ ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>
 </html>
 `;
+  };
+  return { index: shell(false), staticExport: shell(true) };
+}
+
+export async function renderPage(input: PageInput): Promise<string> {
+  const pages = await renderPages(input);
+  return input.staticMode ? pages.staticExport : pages.index;
 }
 
 async function resolveSource(inputPath: string): Promise<{ file: string; outDir: string }> {
@@ -103,6 +116,7 @@ export async function renderPageFile(inputPath: string, outDir?: string): Promis
   const format = pageFormat(source.file);
   const text = await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
+  const pages = await renderPages({ source: text, format, title: fallback });
   await mkdir(join(dist, "design"), { recursive: true });
   await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
     await mkdir(join(dist, "design", file, ".."), { recursive: true });
@@ -110,7 +124,7 @@ export async function renderPageFile(inputPath: string, outDir?: string): Promis
   }));
   const indexPath = join(dist, "index.html");
   const staticExportPath = join(dist, "static-export.html");
-  await writeFile(indexPath, await renderPage({ source: text, format, title: fallback }));
-  await writeFile(staticExportPath, await renderPage({ source: text, format, title: fallback, staticMode: true }));
+  await writeFile(indexPath, pages.index);
+  await writeFile(staticExportPath, pages.staticExport);
   return { indexPath, staticExportPath };
 }
