@@ -4,8 +4,12 @@ import type { z } from "zod";
 import { allowedChildren, PipeError, type RegistryEntry } from "./define";
 import { parsePipeRows } from "./pipe";
 
-export const LOCATION_PROP = "__museAt";
-export const PIPE_PROP = "__musePipe";
+export const MUSE_PROP = "__muse";
+
+export interface MusePayload {
+  at: string;
+  pipe?: Record<string, unknown>;
+}
 
 interface Point {
   line: number;
@@ -39,6 +43,7 @@ interface MdxNode extends Estree {
 
 export interface ValidateOptions {
   registry: Record<string, RegistryEntry>;
+  payloads: Map<string, MusePayload>;
   path: string;
   lineOffset?: number;
 }
@@ -149,7 +154,7 @@ function withoutContainerPrefix(source: string, node: MdxNode, raw: string): str
     .join("\n");
 }
 
-function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string): string {
+function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string): Record<string, unknown> {
   const children = node.children ?? [];
   const first = children[0]?.position?.start;
   const last = children.at(-1)?.position?.end;
@@ -157,7 +162,7 @@ function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry
   try {
     const rows = first ? parsePipeRows(raw, first.line, first.column) : [];
     if (rows.length === 0) throw new PipeError("has no rows; separator lines like --- are skipped, so the first row must be the header or data", first?.line ?? 1, first?.column ?? 1);
-    return JSON.stringify(entry.spec.fromPipe!(rows));
+    return entry.spec.fromPipe!(rows);
   } catch (error) {
     if (!(error instanceof PipeError)) throw error;
     throw new ComponentError(`${options.path}:${error.line + (options.lineOffset ?? 0)}:${error.column} <${node.name}> at ${at}: ${error.message}.`);
@@ -191,10 +196,10 @@ export function remarkValidateComponents(options: ValidateOptions) {
       if (!entry) throw new ComponentError(`${at} Unknown component <${node.name}>. Known components: ${known.join(", ")}.`);
       const reserved = (node.attributes ?? []).find((attribute) => attribute.name?.startsWith("__muse"));
       if (reserved) throw new ComponentError(`${at} <${node.name}>: ${reserved.name} is reserved for Muse.`);
+      const payload: MusePayload = { at };
       if (entry.spec.children === "pipe" && contentChildren(node).length > 0) {
-        const props = pipeProps(options, node, entry, at, source);
+        payload.pipe = pipeProps(options, node, entry, at, source);
         node.children = [];
-        node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: PIPE_PROP, value: props }];
       }
       const allowed = allowedChildren(entry.spec.children);
       const children = contentChildren(node);
@@ -207,7 +212,9 @@ export function remarkValidateComponents(options: ValidateOptions) {
           throw new ComponentError(`${locate(options, wrong)} <${node.name}> at ${at} only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${describe(wrong)}.`);
         }
       }
-      node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: LOCATION_PROP, value: at }];
+      const token = crypto.randomUUID();
+      options.payloads.set(token, payload);
+      node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: MUSE_PROP, value: token }];
     }
     for (const child of node.children ?? []) visit(child);
   };
@@ -245,18 +252,21 @@ function checkChildren(name: string, rule: RegistryEntry["spec"]["children"], ch
   return { children: snapshot, error: wrong === undefined ? undefined : `<${name}> only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${childLabel(wrong, names)}` };
 }
 
-export function bindComponents(registry: Record<string, RegistryEntry>) {
+export function bindComponents(registry: Record<string, RegistryEntry>, payloads: Map<string, MusePayload>) {
   const names = new Map<unknown, string>();
   const bound = Object.fromEntries(
     Object.entries(registry).map(([name, { spec, render }]) => {
       const Bound = (props: Record<string, unknown> & { children?: ReactNode }) => {
-        const { [LOCATION_PROP]: at, [PIPE_PROP]: pipe, children, ...rest } = props;
-        const where = typeof at === "string" ? at : name;
-        if (typeof pipe === "string") {
-          const fromPipe = JSON.parse(pipe) as Record<string, unknown>;
-          const both = Object.keys(fromPipe).find((key) => Object.hasOwn(rest, key));
+        const { [MUSE_PROP]: token, children, ...rest } = props;
+        const payload = typeof token === "string" ? payloads.get(token) : undefined;
+        const where = payload?.at ?? name;
+        if (!payload) throw new ComponentError(`${where} <${name}> was not placed by the document, so it cannot be checked.`);
+        const reserved = Object.keys(rest).find((key) => key.startsWith(MUSE_PROP));
+        if (reserved) throw new ComponentError(`${where} <${name}>: ${reserved} is reserved for Muse.`);
+        if (payload.pipe) {
+          const both = Object.keys(payload.pipe).find((key) => Object.hasOwn(rest, key));
           if (both) throw new ComponentError(`${where} <${name}>: ${both} is given both as a prop and by the pipe rows; use one`);
-          Object.assign(rest, fromPipe);
+          Object.assign(rest, payload.pipe);
         }
         const checked = checkChildren(name, spec.children, children, names);
         if (checked.error) throw new ComponentError(`${where} ${checked.error}`);

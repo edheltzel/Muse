@@ -6,7 +6,7 @@ import * as runtime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { registry } from "../../../../components/registry.generated";
-import { bindComponents, remarkValidateComponents } from "../../../../components/validate";
+import { bindComponents, remarkValidateComponents, type MusePayload } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
 import { escapeHtml } from "./components";
 import { parseFrontmatter } from "./mdx-loader";
@@ -21,7 +21,6 @@ export interface PageInput {
   staticMode?: boolean;
 }
 
-const components = bindComponents(registry);
 
 export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
 const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
@@ -46,7 +45,9 @@ function lineOffset(source: string, body: string): number {
 }
 
 async function renderContent(body: string, format: PageFormat, path: string, offset: number): Promise<string> {
-  const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, path, lineOffset: offset }] as const] : [];
+  const payloads = new Map<string, MusePayload>();
+  const components = bindComponents(registry, payloads);
+  const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, payloads, path, lineOffset: offset }] as const] : [];
   const code = String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
   const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof components }> };
   return renderToStaticMarkup(createElement(Content, { components }));
