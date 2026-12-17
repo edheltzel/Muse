@@ -264,6 +264,20 @@ describe("children that React cannot read keep their location", () => {
   });
 });
 
+describe("aliases that bind only another name are allowed", () => {
+  for (const [name, line] of [
+    ["an aliased import", 'import { Code as Raw } from "../../../../design/patterns/react/document.tsx"\n\nImported: {typeof Raw}\n\n'],
+    ["an aliased re-export", 'export { Code as Raw } from "../../../../design/patterns/react/document.tsx"\n\n'],
+  ]) {
+    test(`${name} renders and leaves <Code> checked`, async () => {
+      const html = await renderPage({ source: `${line}<Code code="ok" />\n`, format: "mdx", path: "docs/plan.mdx" });
+      expect(html).toContain('data-block="code"');
+      const message = await renderError(`${line}<Code code={45} />\n`);
+      expect(message).toContain("<Code>: code:");
+    });
+  }
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
