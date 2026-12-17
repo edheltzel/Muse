@@ -88,3 +88,26 @@ describe("Poncho is the default look", () => {
     }
   });
 });
+
+for (const extension of ["md", "mdx"]) {
+  test(`no flag uses the document renderer for .${extension} in render and serve`, async () => {
+    const folder = join(dir, extension);
+    const source = extension === "md" ? "# Paper\n\n{1+1}" : '<StatusChip tone="ok" label="Ready" />';
+    await Bun.write(join(folder, `plan.${extension}`), source);
+    const result = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "render", folder]);
+    expect(result.exitCode).toBe(0);
+    const page = await readFile(join(folder, "dist/index.html"), "utf8");
+    expect(page.includes("Content-Security-Policy")).toBe(true);
+    expect(page.includes(extension === "md" ? "{1+1}" : 'class="doc-chip"')).toBe(true);
+    expectPoncho(await readFile(join(folder, "dist/static-export.html"), "utf8"), "document");
+    const server = await servePlan(folder);
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      expect(await (await fetch(base)).text()).toBe(page);
+      expect(await (await fetch(`${base}/design/patterns/tokens.css`)).text()).toContain("--page: #f3f1ea");
+      expect((await fetch(`${base}/design/DESIGN.md`)).status).toBe(404);
+    } finally {
+      await server.stop(true);
+    }
+  });
+}
