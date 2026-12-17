@@ -29,4 +29,4 @@ export function allowedChildren(rule: ChildrenRule): string[] | "any" | "none" {
 }
 
 export const id = z.string().min(1).optional();
-export const text = z.string().trim().min(1);
+export const text = z.string().min(1).refine((value) => value.trim() !== "", "must not be blank");
