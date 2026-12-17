@@ -14,6 +14,8 @@ const MARKERS: Record<string, string> = {
   FileTree: 'data-block="tree"',
   Figure: 'data-block="figure"',
   Stat: 'class="doc-stat"',
+  StatusBoard: 'data-block="stats"',
+  StatusChip: 'class="doc-chip"',
   Stats: 'data-block="stats"',
   Step: 'data-block="step"',
   Steps: 'data-block="steps"',
@@ -21,7 +23,7 @@ const MARKERS: Record<string, string> = {
   Table: 'data-block="table"',
   Tabs: 'data-block="tabs"',
 };
-const PONCHO_PARTS = ["Callout", "Code", "Diff", "Figure", "FileTree", "Stat", "Stats", "Step", "Steps", "Tab", "Table", "Tabs"];
+const PONCHO_PARTS = ["Callout", "Code", "Diff", "Figure", "FileTree", "Stat", "Stats", "StatusBoard", "StatusChip", "Step", "Steps", "Tab", "Table", "Tabs"];
 
 async function renderError(source: string, path = "docs/plan.mdx"): Promise<string> {
   const error = await renderPage({ source, format: "mdx", path }).catch((caught: unknown) => caught);

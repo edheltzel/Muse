@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+
+import { renderPage } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
+
+const path = "docs/status.mdx";
+const render = (source: string) => renderPage({ source, format: "mdx", path });
+async function renderError(source: string): Promise<string> {
+  const error = await render(source).catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(Error);
+  return (error as Error).message;
+}
+const article = (html: string) => html.match(/<article class="doc">([\s\S]*?)<\/article>/)?.[1] ?? "";
+
+describe("StatusChip", () => {
+  test("renders a toned chip with its printed label", async () => {
+    const html = article(await render('Rollout is <StatusChip tone="warn" label="At risk" /> this week.\n'));
+    expect(html).toContain('<span class="doc-chip" data-tone="warn">');
+    expect(html).toContain("At risk</span>");
+  });
+
+  test("a bad tone names the line", async () => {
+    const message = await renderError('Intro\n\n<StatusChip tone="red" label="Bad" />\n');
+    expect(message).toContain(`${path}:3:1`);
+    expect(message).toContain("<StatusChip>");
+    expect(message).toContain("tone");
+  });
+
+  test("a blank label is refused", async () => {
+    const message = await renderError('<StatusChip tone="ok" label="  " />\n');
+    expect(message).toContain(`${path}:1:1`);
+    expect(message).toContain("label");
+  });
+});
+
+const pipeTable = `# Status
+
+<Table caption="Muse revival phases" rowHeaders>
+Phase | Work | Status | Note
+muse-p1 | Poncho document layer | [ok] Done | Poncho PR #1, merged
+rd-p4 | Review loop and CLI | [stop] Blocked | Waits on rd-p3
+rd-p5 | MCP and skill | [neutral] Not started | Waits on rd-p4
+</Table>
+`;
+
+describe("Table pipe rows", () => {
+  test("the first row is the header and [tone] label cells become chips", async () => {
+    const html = article(await render(pipeTable));
+    expect(html).toContain("<caption>Muse revival phases</caption>");
+    expect(html).toContain('<th scope="col">Phase</th><th scope="col">Work</th><th scope="col">Status</th><th scope="col">Note</th>');
+    expect(html).toContain('<th scope="row">muse-p1</th>');
+    expect(html).toContain('<td><span class="doc-chip" data-tone="ok">');
+    expect(html).toContain("Done</span></td>");
+    expect(html).toContain('data-tone="stop"');
+    expect(html).toContain('data-tone="neutral"');
+    expect(html).toContain("<td>Poncho PR #1, merged</td>");
+    expect(html).not.toContain("[ok]");
+  });
+
+  test("Markdown inside the body is kept as written", async () => {
+    const html = article(await render('<Table caption="Literal">\nName | Pattern\nstar | *not emphasis* and `code`\n</Table>\n'));
+    expect(html).toContain("<td>*not emphasis* and `code`</td>");
+  });
+
+  test("escaped brackets and pipes stay literal", async () => {
+    const html = article(await render('<Table caption="Escapes">\nTag | Value\n\\\\[draft] note | a \\\\| b\n</Table>\n'));
+    expect(html).toContain("<td>[draft] note</td>");
+    expect(html).toContain("<td>a | b</td>");
+  });
+
+  test("a row with the wrong number of cells names its own line", async () => {
+    const message = await renderError('# Status\n\n<Table caption="Bad">\nA | B | C\n1 | 2 | 3\n4 | 5\n</Table>\n');
+    expect(message).toContain(`${path}:6:1`);
+    expect(message).toContain("<Table>");
+    expect(message).toContain("2 cells");
+    expect(message).toContain("3 columns");
+  });
+
+  test("an unknown tone names its cell", async () => {
+    const message = await renderError('<Table caption="Bad">\nPhase | Status\np1 | [okay] Done\n</Table>\n');
+    expect(message).toContain(`${path}:3:6`);
+    expect(message).toContain("[okay]");
+    expect(message).toContain("ok, warn, info, stop, neutral");
+  });
+
+  test("a body and rows together are refused", async () => {
+    const message = await renderError('<Table caption="Both" columns={["A"]} rows={[["1"]]}>\nA\n1\n</Table>\n');
+    expect(message).toContain(`${path}:1:1`);
+    expect(message).toContain("<Table>");
+  });
+
+  test("a Table with neither body nor rows is refused", async () => {
+    const message = await renderError('<Table caption="Empty" />\n');
+    expect(message).toContain(`${path}:1:1`);
+    expect(message).toContain("<Table>");
+  });
+
+  test("rows and columns as props still render", async () => {
+    const html = article(await render('<Table caption="Props" columns={["A", "B"]} rows={[["1", { chip: { tone: "info", label: "In review" } }]]} />\n'));
+    expect(html).toContain('data-tone="info"');
+  });
+});
+
+describe("StatusBoard", () => {
+  test("renders toned stats from pipe rows", async () => {
+    const html = article(await render(`<StatusBoard label="Rollout health">
+Regions live | 1 | [ok] On track | EU this week
+At risk | 1 | [warn] At risk
+Blocked | 1 | [stop] Blocked | waits on QA
+Open questions | 3
+</StatusBoard>
+`));
+    expect(html).toContain('data-block="stats"');
+    expect(html).toContain('aria-label="Rollout health"');
+    expect((html.match(/class="doc-stat"/g) ?? []).length).toBe(4);
+    expect(html).toContain('<div class="doc-stat" data-tone="ok"><dt>Regions live</dt><dd class="doc-stat__value">1</dd>');
+    expect(html).toContain("On track</span>");
+    expect(html).toContain('<dd class="doc-stat__delta">EU this week</dd>');
+    expect(html).toContain('<div class="doc-stat"><dt>Open questions</dt><dd class="doc-stat__value">3</dd></div>');
+  });
+
+  test("a row without a value names its line", async () => {
+    const message = await renderError('<StatusBoard label="Health">\nRegions live | 1\nOnly a label\n</StatusBoard>\n');
+    expect(message).toContain(`${path}:3:1`);
+    expect(message).toContain("<StatusBoard>");
+  });
+
+  test("a status cell without a tone names its cell", async () => {
+    const message = await renderError('<StatusBoard label="Health">\nRegions | 1 | On track\n</StatusBoard>\n');
+    expect(message).toContain(`${path}:2:15`);
+    expect(message).toContain("[tone]");
+  });
+
+  test("the label is required", async () => {
+    const message = await renderError("<StatusBoard>\nRegions | 1\n</StatusBoard>\n");
+    expect(message).toContain(`${path}:1:1`);
+    expect(message).toContain("label");
+  });
+});
