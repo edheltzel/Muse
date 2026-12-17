@@ -2,14 +2,20 @@ import { renderPlanFolder } from "./render";
 import { reviewUrl, servePlanPreferringPort } from "./server";
 
 function usage(): never {
-  throw new Error("Usage: bun runtime.mjs <render|serve> <plan-dir> [port]");
+  throw new Error("Usage: bun runtime.mjs render <plan-dir> [--renderer=poncho] | bun runtime.mjs serve <plan-dir> [port]");
 }
 
-const [command, planDir, portArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const renderer = args.find((arg) => arg.startsWith("--renderer="))?.slice("--renderer=".length) ?? "legacy";
+if (renderer !== "legacy" && renderer !== "poncho") usage();
+const [command, planDir, portArg] = args.filter((arg) => !arg.startsWith("--renderer="));
 if (!command || !planDir) usage();
+if (command === "serve" && renderer === "poncho") {
+  throw new Error("--renderer=poncho is render only for now; serve uses the legacy renderer");
+}
 
 if (command === "render") {
-  const outputs = await renderPlanFolder(planDir);
+  const outputs = renderer === "poncho" ? await (await import("./render-page")).renderPageFile(planDir) : await renderPlanFolder(planDir);
   console.log(`Rendered ${outputs.indexPath}`);
   console.log(`Static ${outputs.staticExportPath}`);
 } else if (command === "serve") {
