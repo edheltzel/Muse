@@ -283,3 +283,17 @@ describe("outer pipes are found by the scanner", () => {
     expect(html).toContain('<dd class="doc-stat__delta">C:\\</dd>');
   });
 });
+
+describe("render tokens never collide", () => {
+  test("two Tables keep their own rows when randomUUID repeats", async () => {
+    const original = crypto.randomUUID;
+    crypto.randomUUID = (() => "00000000-0000-4000-8000-000000000000") as typeof crypto.randomUUID;
+    try {
+      const html = article(await render('<Table caption="One">\nA | B\nLate | X\n</Table>\n\n<Table caption="Two">\nA | B\nOther | X\n</Table>\n'));
+      expect(html).toContain("<td>Late</td>");
+      expect(html).toContain("<td>Other</td>");
+    } finally {
+      crypto.randomUUID = original;
+    }
+  });
+});
