@@ -111,9 +111,10 @@ function declarationNames(declaration: EstreeNode | null | undefined): EstreeNod
 function esmBindings(program: EstreeNode): EstreeNode[] {
   return ((program.body as EstreeNode[]) ?? []).flatMap((statement) => {
     const specifiers = (statement.specifiers as EstreeNode[] | undefined) ?? [];
-    if (statement.type === "ImportDeclaration") return specifiers.flatMap((s) => [s.local as EstreeNode, s.imported as EstreeNode]);
+    if (statement.type === "ImportDeclaration") return specifiers.map((s) => s.local as EstreeNode);
     if (statement.type === "ExportNamedDeclaration") {
-      return [...declarationNames(statement.declaration as EstreeNode), ...specifiers.flatMap((s) => [s.exported as EstreeNode, s.local as EstreeNode])];
+      const names = statement.source ? specifiers.map((s) => s.exported as EstreeNode) : specifiers.flatMap((s) => [s.exported as EstreeNode, s.local as EstreeNode]);
+      return [...declarationNames(statement.declaration as EstreeNode), ...names];
     }
     if (statement.type === "ExportDefaultDeclaration") return declarationNames(statement.declaration as EstreeNode);
     if (statement.type === "ExportAllDeclaration") return [statement.exported as EstreeNode];
