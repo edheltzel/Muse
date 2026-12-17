@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { registry } from "../../../../components/registry.generated";
 import { bindComponents, remarkValidateComponents, type MusePayload } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
+import { fontFaceCss, readFontNotices } from "./assets";
 import { escapeHtml } from "./components";
 import { parseFrontmatter } from "./mdx-loader";
 
@@ -66,6 +67,8 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const scripts = [THEME_SCRIPT];
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
+  const fonts = await fontFaceCss(true);
+  const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
     const styles = staticMode
       ? styleSources.map((css) => `<style>${css}</style>`).join("")
@@ -73,9 +76,9 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
     const styleSrc = staticMode ? styleSources.map(sha256).join(" ") : "'self'";
     const csp = [
       "default-src 'none'",
-      `style-src ${styleSrc}`,
+      `style-src ${styleSrc} ${sha256(fonts)}`,
       "img-src 'self' data:",
-      "font-src 'self'",
+      "font-src 'self' data:",
       `script-src ${scripts.map(sha256).join(" ")}`,
       "base-uri 'none'",
       "form-action 'none'",
@@ -88,6 +91,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
+<style>${fonts}</style>
 ${styles}
 <script>${themeScript}</script>
 </head>
@@ -95,6 +99,7 @@ ${styles}
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
+<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>

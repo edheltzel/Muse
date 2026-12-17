@@ -6,12 +6,12 @@ function usage(): never {
 }
 
 const args = process.argv.slice(2);
-const renderer = args.find((arg) => arg.startsWith("--renderer="))?.slice("--renderer=".length) ?? "legacy";
-if (renderer !== "legacy" && renderer !== "poncho") usage();
+const renderer = args.find((arg) => arg.startsWith("--renderer="))?.slice("--renderer=".length) ?? "auto";
+if (renderer !== "auto" && renderer !== "poncho") usage();
 const [command, planDir, portArg] = args.filter((arg) => !arg.startsWith("--renderer="));
 if (!command || !planDir) usage();
 if (command === "serve" && renderer === "poncho") {
-  throw new Error("--renderer=poncho is render only for now; serve uses the legacy renderer");
+  throw new Error("--renderer=poncho is render only for now; serve selects the renderer automatically");
 }
 
 if (command === "render") {

@@ -237,6 +237,12 @@ export async function servePlan(planDir: string, port = 0, signal?: AbortSignal)
       const url = new URL(request.url);
       try {
         requireLoopbackHost(request, server.port ?? port);
+        if (url.pathname.startsWith("/design/")) {
+          const { PAGE_STYLESHEETS, DESIGN_DIR } = await import("./render-page");
+          const file = PAGE_STYLESHEETS.find((name) => url.pathname === `/design/${name}`);
+          if (!file) return new Response("Not found", { status: 404 });
+          return new Response(await readFile(join(DESIGN_DIR, file)), { headers: { "content-type": "text/css; charset=utf-8" } });
+        }
         if (url.pathname.startsWith("/assets/")) {
           const filename = url.pathname.slice("/assets/".length);
           if (!isFontAsset(filename)) return new Response("Not found", { status: 404 });
