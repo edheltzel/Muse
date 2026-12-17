@@ -264,6 +264,102 @@
       "additionalProperties": false
     }
   },
+  "StatusBoard": {
+    "family": "recipe",
+    "summary": "A row of headline numbers, each with an optional status chip and note.",
+    "children": "pipe",
+    "block": true,
+    "props": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "items": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "warn",
+                  "info",
+                  "stop",
+                  "neutral"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "minLength": 1
+              },
+              "delta": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "label",
+        "items"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "StatusChip": {
+    "family": "poncho",
+    "summary": "A status word with its own glyph and tone; colour is never the only signal.",
+    "children": "none",
+    "block": false,
+    "props": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "tone": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "warn",
+            "info",
+            "stop",
+            "neutral"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "tone",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  },
   "Step": {
     "family": "poncho",
     "summary": "One step inside Steps: done, current or todo.",
@@ -346,8 +442,8 @@
   },
   "Table": {
     "family": "poncho",
-    "summary": "A captioned data table that scrolls sideways inside its own region.",
-    "children": "none",
+    "summary": "A captioned data table; write it as pipe rows or as columns and rows props.",
+    "children": "pipe",
     "block": true,
     "props": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

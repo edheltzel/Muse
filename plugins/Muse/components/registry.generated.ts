@@ -12,6 +12,10 @@ import StatRender from "./Stat/render";
 import StatSpec from "./Stat/schema";
 import StatsRender from "./Stats/render";
 import StatsSpec from "./Stats/schema";
+import StatusBoardRender from "./StatusBoard/render";
+import StatusBoardSpec from "./StatusBoard/schema";
+import StatusChipRender from "./StatusChip/render";
+import StatusChipSpec from "./StatusChip/schema";
 import StepRender from "./Step/render";
 import StepSpec from "./Step/schema";
 import StepsRender from "./Steps/render";
@@ -32,6 +36,8 @@ export const registry = {
   FileTree: { spec: FileTreeSpec, render: FileTreeRender },
   Stat: { spec: StatSpec, render: StatRender },
   Stats: { spec: StatsSpec, render: StatsRender },
+  StatusBoard: { spec: StatusBoardSpec, render: StatusBoardRender },
+  StatusChip: { spec: StatusChipSpec, render: StatusChipRender },
   Step: { spec: StepSpec, render: StepRender },
   Steps: { spec: StepsSpec, render: StepsRender },
   Tab: { spec: TabSpec, render: TabRender },
