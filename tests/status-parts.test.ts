@@ -62,7 +62,7 @@ describe("Table pipe rows", () => {
   });
 
   test("escaped brackets and pipes stay literal", async () => {
-    const html = article(await render('<Table caption="Escapes">\nTag | Value\n\\\\[draft] note | a \\\\| b\n</Table>\n'));
+    const html = article(await render('<Table caption="Escapes">\nTag | Value\n\\[draft] note | a \\| b\n</Table>\n'));
     expect(html).toContain("<td>[draft] note</td>");
     expect(html).toContain("<td>a | b</td>");
   });
