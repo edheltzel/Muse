@@ -91,6 +91,26 @@ function estreesOf(node: MdxNode): EstreeNode[] {
   return trees.filter((tree): tree is EstreeNode => Boolean(tree));
 }
 
+function patternNames(pattern: EstreeNode | null | undefined): EstreeNode[] {
+  if (!pattern) return [];
+  if (pattern.type === "Identifier") return [pattern];
+  if (pattern.type === "ObjectPattern") return (pattern.properties as EstreeNode[]).flatMap((p) => patternNames((p.type === "RestElement" ? p.argument : p.value) as EstreeNode));
+  if (pattern.type === "ArrayPattern") return (pattern.elements as (EstreeNode | null)[]).flatMap((p) => patternNames(p));
+  if (pattern.type === "RestElement") return patternNames(pattern.argument as EstreeNode);
+  if (pattern.type === "AssignmentPattern") return patternNames(pattern.left as EstreeNode);
+  return [];
+}
+
+function esmBindings(program: EstreeNode): EstreeNode[] {
+  return ((program.body as EstreeNode[]) ?? []).flatMap((statement) => {
+    if (statement.type === "ImportDeclaration") return (statement.specifiers as EstreeNode[]).map((s) => s.local as EstreeNode);
+    if (statement.type !== "ExportNamedDeclaration" || !statement.declaration) return [];
+    const declaration = statement.declaration as EstreeNode;
+    if (declaration.type === "VariableDeclaration") return (declaration.declarations as EstreeNode[]).flatMap((d) => patternNames(d.id as EstreeNode));
+    return declaration.id ? [declaration.id as EstreeNode] : [];
+  });
+}
+
 function contentChildren(node: MdxNode): MdxNode[] {
   return (node.children ?? []).flatMap((child) => (child.type === "paragraph" && child.children?.every((c) => isJsx(c) || isBlank(c)) ? (child.children ?? []) : [child])).filter((child) => !isBlank(child));
 }
@@ -98,6 +118,14 @@ function contentChildren(node: MdxNode): MdxNode[] {
 export function remarkValidateComponents(options: ValidateOptions) {
   const known = Object.keys(options.registry).sort();
   const visit = (node: MdxNode) => {
+    if (node.type === "mdxjsEsm" && node.data?.estree) {
+      const clash = esmBindings(node.data.estree).find((binding) => Object.hasOwn(options.registry, String(binding.name)));
+      if (clash) {
+        const start = clash.loc?.start;
+        const at = start ? `${options.path}:${start.line + (options.lineOffset ?? 0)}:${start.column + 1}` : locate(options, node);
+        throw new ComponentError(`${at} "${String(clash.name)}" is a Muse component; an import or export cannot reuse its name.`);
+      }
+    }
     for (const tree of estreesOf(node)) {
       const jsx = findComponentJsx(tree);
       if (jsx) {
