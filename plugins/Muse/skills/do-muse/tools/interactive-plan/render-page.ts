@@ -91,10 +91,16 @@ async function resolveSource(inputPath: string): Promise<{ file: string; outDir:
   throw new Error(`No plan.mdx or plan.md in ${inputPath}`);
 }
 
+export function pageFormat(file: string): PageFormat {
+  const suffix = extname(file).toLowerCase();
+  if (suffix === ".md" || suffix === ".mdx") return suffix.slice(1) as PageFormat;
+  throw new Error(`Cannot render ${file}: only .md and .mdx files are supported`);
+}
+
 export async function renderPageFile(inputPath: string, outDir?: string): Promise<{ indexPath: string; staticExportPath: string }> {
   const source = await resolveSource(inputPath);
   const dist = outDir ?? source.outDir;
-  const format: PageFormat = extname(source.file) === ".md" ? "md" : "mdx";
+  const format = pageFormat(source.file);
   const text = await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
   await mkdir(join(dist, "design"), { recursive: true });

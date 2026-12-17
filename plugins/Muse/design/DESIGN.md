@@ -2,6 +2,12 @@
 
 Muse pages use [Poncho](https://github.com/edheltzel/Poncho) as their design system. Sections 1 to 8 are Poncho's `DESIGN.md`, word for word. Section 9 is the Muse skin. The pattern code is a copy of Poncho's `patterns/` in [`patterns/`](patterns/README.md); `poncho-source.json` records which Poncho commit it came from.
 
+## Trust boundary
+
+`.mdx` is code. The Poncho renderer compiles it and runs it in Bun at build time, with the full permissions of the person who runs Muse: an `import` or a `{...}` expression can read files, spawn processes or reach the network. The component map is not a sandbox, and the page CSP only protects the browser, not the build. Render only `.mdx` you would run as a script.
+
+`.md` is data. It is compiled as plain Markdown, with no imports, no exports and no expressions, so `{...}` stays text and raw HTML is dropped. The suffix decides, in any letter case; every other suffix is refused before anything is written.
+
 This file is used by the Poncho renderer (`render-page.ts`). Until the cut-over, the old renderer keeps reading `plugins/Muse/DESIGN.md`.
 
 ## 1. Principles
