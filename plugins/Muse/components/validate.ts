@@ -132,11 +132,28 @@ function contentChildren(node: MdxNode): MdxNode[] {
   return (node.children ?? []).flatMap((child) => (child.type === "paragraph" && child.children?.every((c) => isJsx(c) || isBlank(c)) ? (child.children ?? []) : [child])).filter((child) => !isBlank(child));
 }
 
+function containerPrefix(source: string, node: MdxNode): RegExp | undefined {
+  const start = node.position?.start;
+  if (start?.offset === undefined) return undefined;
+  const lineStart = source.lastIndexOf("\n", start.offset - 1) + 1;
+  const depth = (source.slice(lineStart, start.offset).match(/>/g) ?? []).length;
+  return depth === 0 ? undefined : new RegExp(`^(?:[ \\t]*>){${depth}}[ \\t]?`);
+}
+
+function withoutContainerPrefix(source: string, node: MdxNode, raw: string): string {
+  const prefix = containerPrefix(source, node);
+  if (!prefix) return raw;
+  return raw
+    .split("\n")
+    .map((line, index) => (index === 0 ? line : line.replace(prefix, (match) => " ".repeat(match.length))))
+    .join("\n");
+}
+
 function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry, at: string, source: string): string {
   const children = node.children ?? [];
   const first = children[0]?.position?.start;
   const last = children.at(-1)?.position?.end;
-  const raw = first?.offset !== undefined && last?.offset !== undefined ? source.slice(first.offset, last.offset) : "";
+  const raw = first?.offset !== undefined && last?.offset !== undefined ? withoutContainerPrefix(source, node, source.slice(first.offset, last.offset)) : "";
   try {
     const rows = first ? parsePipeRows(raw, first.line, first.column) : [];
     return JSON.stringify(entry.spec.fromPipe!(rows));
