@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { renderPage } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
 
@@ -286,14 +286,13 @@ describe("outer pipes are found by the scanner", () => {
 
 describe("render tokens never collide", () => {
   test("two Tables keep their own rows when randomUUID repeats", async () => {
-    const original = crypto.randomUUID;
-    crypto.randomUUID = (() => "00000000-0000-4000-8000-000000000000") as typeof crypto.randomUUID;
+    const uuid = spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000000");
     try {
       const html = article(await render('<Table caption="One">\nA | B\nLate | X\n</Table>\n\n<Table caption="Two">\nA | B\nOther | X\n</Table>\n'));
       expect(html).toContain("<td>Late</td>");
       expect(html).toContain("<td>Other</td>");
     } finally {
-      crypto.randomUUID = original;
+      uuid.mockRestore();
     }
   });
 });
