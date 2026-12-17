@@ -156,6 +156,7 @@ function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry
   const raw = first?.offset !== undefined && last?.offset !== undefined ? withoutContainerPrefix(source, node, source.slice(first.offset, last.offset)) : "";
   try {
     const rows = first ? parsePipeRows(raw, first.line, first.column) : [];
+    if (rows.length === 0) throw new PipeError("has no rows; separator lines like --- are skipped, so the first row must be the header or data", first?.line ?? 1, first?.column ?? 1);
     return JSON.stringify(entry.spec.fromPipe!(rows));
   } catch (error) {
     if (!(error instanceof PipeError)) throw error;
