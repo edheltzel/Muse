@@ -138,6 +138,24 @@ describe("render-page: Markdown never runs code", () => {
   });
 });
 
+describe("runtime serve with --renderer=poncho", () => {
+  test("is refused before anything is written", async () => {
+    const planDir = join(dir, "serve-flag");
+    await Bun.write(join(planDir, "plan.mdx"), "# Hello\n\nPlain words.\n");
+    const render = Bun.spawnSync(["bun", runtimeEntry, "render", planDir, "--renderer=poncho"], { cwd: root });
+    expect(render.exitCode).toBe(0);
+    const before = await Promise.all(["index.html", "static-export.html"].map((file) => readFile(join(planDir, "dist", file), "utf8")));
+    const serve = Bun.spawn(["bun", runtimeEntry, "serve", planDir, "0", "--renderer=poncho"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    const timer = setTimeout(() => serve.kill(), 3000);
+    const exitCode = await serve.exited;
+    clearTimeout(timer);
+    expect(exitCode).not.toBe(0);
+    expect(await new Response(serve.stderr).text()).toContain("render only");
+    const after = await Promise.all(["index.html", "static-export.html"].map((file) => readFile(join(planDir, "dist", file), "utf8")));
+    expect(after).toEqual(before);
+  }, 15_000);
+});
+
 const chromeAvailable = existsSync(await puppeteer.executablePath());
 
 describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome", () => {
