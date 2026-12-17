@@ -42,7 +42,7 @@ flowchart LR
 
 **Now**: the research and decision round are complete. Implementation work is tracked in the project task list.
 
-**Next**: continue the phased work. Q9 is approved but still needs implementation.
+**Next**: continue the phased work. The approved Q8 config removal and Q9 upstream work still need implementation.
 
 **What we found**
 

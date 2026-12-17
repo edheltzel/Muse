@@ -1,7 +1,7 @@
 ---
 title: Muse revival - scope
 date: 2026-12-14
-status: all Q1-Q11 decided; Q9 implementation pending
+status: all Q1-Q11 decided; Q8 and Q9 implementation pending
 human version: docs/plans/2026-12-14-muse-revival-scope.human.md
 ---
 
