@@ -130,12 +130,13 @@ export async function renderPlanFolder(
   const mdx = join(rootDir, "plan.mdx");
   if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir);
   const source = await readFile(mdx, "utf8");
-  const reviewParts = MDX_COMPONENT_NAMES.filter((name) => !["Callout", "Table", "FileTree", "Tabs"].includes(name));
-  const needsReview = new RegExp(`<(${reviewParts.join("|")})[\\s/>]`).test(source)
-    || /<Tabs\b[^>]*>\s*file:/.test(source)
-    || /<(?:Table|Tabs|FileTree)\s+[^>]*\btitle=/.test(source)
-    || await Bun.file(join(rootDir, "canvas.mdx")).exists()
-    || await Bun.file(join(rootDir, "visual-explainer.json")).exists();
+  const extraInteractivePart = await Bun.file(join(rootDir, "canvas.mdx")).exists()
+    ? "canvas.mdx"
+    : await Bun.file(join(rootDir, "visual-explainer.json")).exists()
+      ? "visual-explainer.json"
+      : undefined;
+  const { planNeedsInteractiveRenderer } = await import("./routing");
+  const needsReview = await planNeedsInteractiveRenderer(source, mdx, extraInteractivePart);
   if (!needsReview) return (await import("./render-page")).renderPageFile(rootDir);
   const plan = await loadPlanFolder(rootDir);
   const distDir = join(rootDir, plan.manifest.dist);

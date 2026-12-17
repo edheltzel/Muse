@@ -149,12 +149,16 @@ describe("routing follows the actual MDX parts, not mentions of them", () => {
 
   test("interactive parts mixed with a StatusBoard name both sides instead of an unknown-component error", async () => {
     const folder = await writePlan(FM + SUMMARY + `<StatusBoard label="Health">\nReady | 80% | [ok] On track | Note here\n</StatusBoard>\n`);
-    await expect(renderPlanFolder(folder)).rejects.toThrow(/mixes interactive-only parts \(PlanSummary\) with Poncho document parts \(StatusBoard\)/);
+    let message = "";
+    try { await renderPlanFolder(folder); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+    expect(message).toContain("mixes interactive-only parts (PlanSummary) with Poncho document parts (StatusBoard)");
   });
 
   test("interactive parts mixed with a chip pipe Table refuse instead of printing the chip literally", async () => {
     const folder = await writePlan(FM + SUMMARY + `<Table id="t" caption="State">\nName | State\nAlpha | [ok] On track\n</Table>\n`);
-    await expect(renderPlanFolder(folder)).rejects.toThrow(/mixes interactive-only parts \(PlanSummary\) with Poncho document parts \(Table\)/);
+    let message = "";
+    try { await renderPlanFolder(folder); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+    expect(message).toContain("mixes interactive-only parts (PlanSummary) with Poncho document parts (Table)");
   });
 
   test("a StatusBoard on its own renders as a native document", async () => {
