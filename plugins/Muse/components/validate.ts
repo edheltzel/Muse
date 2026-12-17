@@ -10,11 +10,27 @@ interface Point {
   column: number;
 }
 
-interface MdxNode {
+interface EstreeNode {
+  type: string;
+  loc?: { start: Point };
+  [key: string]: unknown;
+}
+
+interface Estree {
+  data?: { estree?: EstreeNode | null };
+}
+
+interface MdxAttribute extends Estree {
+  type: string;
+  name?: string;
+  value?: unknown;
+}
+
+interface MdxNode extends Estree {
   type: string;
   name?: string | null;
   value?: string;
-  attributes?: { type: string; name?: string; value?: unknown }[];
+  attributes?: MdxAttribute[];
   children?: MdxNode[];
   position?: { start: Point };
 }
@@ -38,6 +54,43 @@ export function locate(options: ValidateOptions, node: MdxNode): string {
   return start ? `${options.path}:${start.line + (options.lineOffset ?? 0)}:${start.column}` : options.path;
 }
 
+function jsxName(node: EstreeNode): string {
+  const name = node as { type: string; name?: unknown; object?: EstreeNode; property?: EstreeNode; namespace?: EstreeNode };
+  if (name.type === "JSXIdentifier") return String(name.name);
+  if (name.type === "JSXMemberExpression") return `${jsxName(name.object!)}.${jsxName(name.property!)}`;
+  if (name.type === "JSXNamespacedName") return `${jsxName(name.namespace!)}:${jsxName(name.name as EstreeNode)}`;
+  return "";
+}
+
+function findComponentJsx(node: unknown): EstreeNode | undefined {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findComponentJsx(item);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  const estree = node as EstreeNode;
+  if (estree.type === "JSXElement" && isComponentName(jsxName((estree.openingElement as EstreeNode).name as EstreeNode))) return estree;
+  for (const [key, value] of Object.entries(estree)) {
+    if (key === "loc" || key === "range" || key === "comments") continue;
+    const found = findComponentJsx(value);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function estreesOf(node: MdxNode): EstreeNode[] {
+  const trees = [node.data?.estree];
+  for (const attribute of node.attributes ?? []) {
+    trees.push(attribute.data?.estree);
+    const value = attribute.value as Estree | undefined;
+    if (value && typeof value === "object") trees.push(value.data?.estree);
+  }
+  return trees.filter((tree): tree is EstreeNode => Boolean(tree));
+}
+
 function contentChildren(node: MdxNode): MdxNode[] {
   return (node.children ?? []).flatMap((child) => (child.type === "paragraph" && child.children?.every((c) => isJsx(c) || isBlank(c)) ? (child.children ?? []) : [child])).filter((child) => !isBlank(child));
 }
@@ -45,6 +98,15 @@ function contentChildren(node: MdxNode): MdxNode[] {
 export function remarkValidateComponents(options: ValidateOptions) {
   const known = Object.keys(options.registry).sort();
   const visit = (node: MdxNode) => {
+    for (const tree of estreesOf(node)) {
+      const jsx = findComponentJsx(tree);
+      if (jsx) {
+        const start = jsx.loc?.start;
+        const at = start ? `${options.path}:${start.line + (options.lineOffset ?? 0)}:${start.column + 1}` : locate(options, node);
+        const name = jsxName((jsx.openingElement as EstreeNode).name as EstreeNode);
+        throw new ComponentError(`${at} <${name}> inside a {...} expression is not checked; write it as a tag in the document instead.`);
+      }
+    }
     if (isJsx(node) && node.name && isComponentName(node.name)) {
       const at = locate(options, node);
       const entry = options.registry[node.name];
