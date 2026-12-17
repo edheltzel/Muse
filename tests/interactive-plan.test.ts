@@ -956,7 +956,7 @@ describe("interactive plan MDX loading", () => {
 });
 
 describe("interactive plan rendering", () => {
-  test("renders DESIGN.md colors.primary into interactive CSS", async () => {
+  test("interactive chrome keeps the shipped Poncho primary regardless of a project DESIGN.md", async () => {
     const project = await mkdtemp(join(tmpdir(), "muse-design-primary-"));
     try {
       await writeFile(
@@ -964,12 +964,10 @@ describe("interactive plan rendering", () => {
         `---\nname: override\ncolors:\n  primary: "#c0ffee"\n---\n`,
       );
       await withFixture("minimal-plan", async (planDir) => {
-        const { indexPath } = await renderPlanFolder(planDir, {
-          cwd: project,
-          home: join(project, "missing-home"),
-        });
+        const { indexPath } = await renderPlanFolder(planDir);
         const html = await readFile(indexPath, "utf8");
-        expect(html).toContain("--primary: #c0ffee");
+        expect(html).toContain("--primary: #e94e1b");
+        expect(html).not.toContain("#c0ffee");
         expect(html).not.toContain("--primary: #8a69f7");
       });
     } finally {

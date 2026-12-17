@@ -260,8 +260,8 @@ describe("coding-agent packaging", () => {
     expect(codexGuide).not.toContain("copy the skill to `~/.codex/skills/Muse`");
   });
 
-  test("ships DESIGN.md as the Muse default and resolves project then home then shipped", async () => {
-    const { resolveDesignMdPath, SHIPPED_DESIGN_MD } = await import(
+  test("ships DESIGN.md as the Muse default and parses its Poncho primary", async () => {
+    const { loadShippedDesignColors, parseDesignColors, SHIPPED_DESIGN_MD } = await import(
       "../plugins/Muse/skills/do-muse/tools/interactive-plan/design.ts"
     );
     const design = await readFile(join(repoRoot, "plugins/Muse/DESIGN.md"), "utf8");
@@ -276,22 +276,8 @@ describe("coding-agent packaging", () => {
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");
     expect(skill).toContain("If `plannotator` is on PATH");
     expect(skill).toContain("steer-chat is out of v1");
-    expect(await resolveDesignMdPath({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).toBe(
-      SHIPPED_DESIGN_MD,
-    );
-
-    const fixtureRoot = await mkdtemp(join(tmpdir(), "muse-design-"));
-    try {
-      const project = join(fixtureRoot, "project");
-      const home = join(fixtureRoot, "home");
-      await mkdir(join(home, ".agents"), { recursive: true });
-      await mkdir(project, { recursive: true });
-      await writeFile(join(home, ".agents", "DESIGN.md"), "global\n");
-      expect(await resolveDesignMdPath({ cwd: project, home })).toBe(join(home, ".agents", "DESIGN.md"));
-      await writeFile(join(project, "DESIGN.md"), "project\n");
-      expect(await resolveDesignMdPath({ cwd: project, home })).toBe(join(project, "DESIGN.md"));
-    } finally {
-      await rm(fixtureRoot, { recursive: true, force: true });
-    }
+    expect(SHIPPED_DESIGN_MD).toBe(join(repoRoot, "plugins/Muse/DESIGN.md"));
+    expect((await loadShippedDesignColors()).primary).toBe("#e94e1b");
+    expect(parseDesignColors(design).primary).toBe("#e94e1b");
   });
 });

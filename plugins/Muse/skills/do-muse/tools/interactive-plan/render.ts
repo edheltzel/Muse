@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
-import { loadDesignColors, type DesignResolveOptions } from "./design";
+import { loadShippedDesignColors } from "./design";
 import { loadPlanFolder, type LoadedPlanFolder } from "./mdx-loader";
 import { validateRenderedHtmlIds } from "./schema";
 import { getRendererOwnedIdsByRole, MDX_COMPONENT_META, MDX_COMPONENT_NAMES } from "./shared";
@@ -74,10 +74,9 @@ export async function renderPlanHtml(
   plan: LoadedPlanFolder,
   staticMode = false,
   shell?: string,
-  design?: DesignResolveOptions,
 ): Promise<string> {
   const template = shell ?? (await readShellTemplate());
-  const colors = await loadDesignColors(design);
+  const colors = await loadShippedDesignColors();
   const designDir = join(import.meta.dir, "../../../../design");
   const [tokens, review] = await Promise.all(["patterns/tokens.css", "review.css"].map((file) => readFile(join(designDir, file), "utf8")));
   const themedStyle = `${tokens}\n:root { --primary: ${colors.primary}; }\n${review}`;
@@ -124,7 +123,6 @@ export async function renderPlanHtml(
 
 export async function renderPlanFolder(
   rootDir: string,
-  design?: DesignResolveOptions,
 ): Promise<{ indexPath: string; staticExportPath: string }> {
   const file = (await stat(rootDir)).isFile();
   const mdx = join(rootDir, "plan.mdx");
@@ -145,8 +143,8 @@ export async function renderPlanFolder(
   const indexPath = join(distDir, "index.html");
   const staticExportPath = join(distDir, "static-export.html");
   const shell = await readShellTemplate();
-  await writeFile(indexPath, await renderPlanHtml(plan, false, shell, design));
-  await writeFile(staticExportPath, await renderPlanHtml(plan, true, shell, design));
+  await writeFile(indexPath, await renderPlanHtml(plan, false, shell));
+  await writeFile(staticExportPath, await renderPlanHtml(plan, true, shell));
   return { indexPath, staticExportPath };
 }
 

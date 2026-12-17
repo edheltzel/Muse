@@ -87,7 +87,7 @@ Core source files:
 
 - `shared.ts` defines the supported MDX component names.
 - `schema.ts` defines manifest, state, comments, and handoff types.
-- `design.ts` resolves DESIGN.md (project, `~/.agents/DESIGN.md`, shipped default) and parses hex color tokens for the renderer.
+- `design.ts` parses the shipped Poncho `DESIGN.md` for the renderer. A project or home DESIGN.md governs pages an agent authors, never Muse's own chrome, so rendered output does not depend on the cwd.
 - `mdx-loader.ts` parses frontmatter and component blocks.
 - `components.ts` renders MDX blocks to HTML.
 - `client.ts` owns browser interactions: theme toggle, Mermaid rendering, zoom/pan, tabs, persistence handlers.
@@ -112,7 +112,7 @@ The component-library fixture is the visual regression anchor. It should show ev
 
 ## Design rules
 
-Muse output consumes the resolved `DESIGN.md`: project cwd, then `~/.agents/DESIGN.md`, then the shipped `plugins/Muse/DESIGN.md`. Do not auto-create `~/.agents/DESIGN.md` or copy it into user projects.
+Pages an agent authors consume the resolved `DESIGN.md`: project cwd, then `~/.agents/DESIGN.md`, then the shipped `plugins/Muse/DESIGN.md`. Muse's own rendered plan chrome always uses the shipped Poncho DESIGN.md. Do not auto-create `~/.agents/DESIGN.md` or copy it into user projects.
 
 Avoid:
 
