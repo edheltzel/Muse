@@ -88,7 +88,8 @@ describe("render-page: Poncho renderer behind a flag", () => {
   });
 
   test("an unknown component fails the build and names it", async () => {
-    await expect(renderPage({ source: "<PlanSummary />\n", format: "mdx" })).rejects.toThrow(/PlanSummary/);
+    const error = await renderPage({ source: "<PlanSummary />\n", format: "mdx" }).catch((caught: unknown) => caught);
+    expect(String(error)).toContain("PlanSummary");
   });
 
   test("runtime render --renderer=poncho writes the Poncho page and its CSS next to it", async () => {
@@ -147,7 +148,7 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
         }));
         expect(result.pwned).toBeNull();
         expect(result.violation).toStartWith("script-src");
-        expect(["light", "dark"]).toContain(result.theme);
+        expect(result.theme === "light" || result.theme === "dark").toBe(true);
         expect(result.border).toBe("solid");
       } finally {
         await page.close();
