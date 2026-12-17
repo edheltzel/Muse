@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { renderPage } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
+import { generateRegistry, staleRegistryFiles } from "../scripts/gen-registry.ts";
+
+const root = join(import.meta.dir, "..");
+const componentsDir = join(root, "plugins/Muse/components");
+const MARKERS: Record<string, string> = {
+  Callout: 'data-block="callout"',
+  Code: 'data-block="code"',
+  Diff: 'data-block="diff"',
+  FileTree: 'data-block="tree"',
+  Figure: 'data-block="figure"',
+  Stat: 'class="doc-stat"',
+  Stats: 'data-block="stats"',
+  Step: 'data-block="step"',
+  Steps: 'data-block="steps"',
+  Tab: 'data-block="tab"',
+  Table: 'data-block="table"',
+  Tabs: 'data-block="tabs"',
+};
+const PONCHO_PARTS = ["Callout", "Code", "Diff", "FileTree", "Figure", "Stat", "Stats", "Step", "Steps", "Tab", "Table", "Tabs"];
+
+async function renderError(source: string, path = "docs/plan.mdx"): Promise<string> {
+  const error = await renderPage({ source, format: "mdx", path }).catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(Error);
+  return (error as Error).message;
+}
+
+describe("component registry", () => {
+  test("has one folder per Poncho part, each with schema, render, example and README", async () => {
+    const folders = (await readdir(componentsDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    expect(folders).toEqual(PONCHO_PARTS);
+    for (const name of folders) {
+      expect((await readdir(join(componentsDir, name))).sort()).toEqual(["README.md", "example.mdx", "render.tsx", "schema.ts"]);
+    }
+  });
+
+  test("generated files match the component folders", async () => {
+    expect(await staleRegistryFiles(componentsDir)).toEqual([]);
+  });
+
+  test("a new component folder makes the registry stale until it is regenerated", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "muse-registry-"));
+    try {
+      await cp(componentsDir, dir, { recursive: true });
+      await cp(join(dir, "Callout"), join(dir, "Notice"), { recursive: true });
+      await writeFile(join(dir, "Notice/schema.ts"), (await Bun.file(join(dir, "Callout/schema.ts")).text()).replace('name: "Callout"', 'name: "Notice"'));
+      await writeFile(join(dir, "Notice/example.mdx"), '<Notice tone="tip" title="New">A new part.</Notice>\n');
+      const stale = await staleRegistryFiles(dir);
+      expect(stale).toContain("registry.generated.ts");
+      expect(stale).toContain("showcase.generated.mdx");
+      await generateRegistry(dir);
+      expect(await staleRegistryFiles(dir)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a schema whose name does not match its folder is refused", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "muse-registry-"));
+    try {
+      await cp(componentsDir, dir, { recursive: true });
+      await writeFile(join(dir, "Callout/schema.ts"), (await Bun.file(join(dir, "Callout/schema.ts")).text()).replace('name: "Callout"', 'name: "Callouts"'));
+      const error = await generateRegistry(dir).catch((caught: unknown) => caught);
+      expect(String(error)).toContain("Callout/schema.ts");
+      expect(String(error)).toContain("Callouts");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("prop validation names file, line and column", () => {
+  test("a bad enum value", async () => {
+    const message = await renderError("# Plan\n\nIntro.\n\n<Callout tone=\"loud\" title=\"Hi\">\nBody.\n</Callout>\n");
+    expect(message).toContain("docs/plan.mdx:5:1");
+    expect(message).toContain("<Callout>");
+    expect(message).toContain("tone");
+  });
+
+  test("a missing required prop", async () => {
+    const message = await renderError("# Plan\n\n<Figure>\nNo caption.\n</Figure>\n");
+    expect(message).toContain("docs/plan.mdx:3:1");
+    expect(message).toContain("<Figure>");
+    expect(message).toContain("caption");
+  });
+
+  test("an expression of the wrong type, inline and indented", async () => {
+    const message = await renderError("# Plan\n\n- item <Code code={42} />\n");
+    expect(message).toContain("docs/plan.mdx:3:8");
+    expect(message).toContain("<Code>");
+    expect(message).toContain("code");
+  });
+
+  test("an unknown prop", async () => {
+    const message = await renderError("<Callout colour=\"red\">Hi</Callout>\n");
+    expect(message).toContain("docs/plan.mdx:1:1");
+    expect(message).toContain("colour");
+  });
+
+  test("an unknown component lists the known ones", async () => {
+    const message = await renderError("# Plan\n\n<PlanSummary title=\"x\" />\n");
+    expect(message).toContain("docs/plan.mdx:3:1");
+    expect(message).toContain("PlanSummary");
+    expect(message).toContain("Callout");
+  });
+
+  test("a child the parent does not allow", async () => {
+    const message = await renderError("<Tabs label=\"Ways\">\n  <Step title=\"One\" />\n</Tabs>\n");
+    expect(message).toContain("docs/plan.mdx:2:3");
+    expect(message).toContain("<Tabs>");
+    expect(message).toContain("Tab");
+  });
+
+  test("children on a part that takes none", async () => {
+    const message = await renderError("<Table columns={[\"A\"]} rows={[[\"1\"]]}>\nExtra\n</Table>\n");
+    expect(message).toContain("docs/plan.mdx:1:1");
+    expect(message).toContain("<Table>");
+  });
+
+  test("lines count from the top of the file, frontmatter included", async () => {
+    const message = await renderError("---\ntitle: Plan\n---\n\n<Callout tone=\"loud\">Hi</Callout>\n");
+    expect(message).toContain("docs/plan.mdx:5:1");
+  });
+});
+
+describe("every example renders", () => {
+  for (const name of PONCHO_PARTS) {
+    test(`${name}/example.mdx`, async () => {
+      const source = await Bun.file(join(componentsDir, name, "example.mdx")).text();
+      const html = await renderPage({ source, format: "mdx", path: `${name}/example.mdx` });
+      expect(html).toContain(MARKERS[name]);
+    });
+  }
+
+  test("the generated showcase shows all twelve parts", async () => {
+    const source = await Bun.file(join(componentsDir, "showcase.generated.mdx")).text();
+    const html = await renderPage({ source, format: "mdx", path: "showcase.generated.mdx" });
+    for (const kind of ["callout", "figure", "table", "code", "diff", "tabs", "tab", "steps", "step", "tree", "stats"]) {
+      expect(html).toContain(`data-block="${kind}"`);
+    }
+    expect(html).toContain('class="doc-stat"');
+  });
+});
