@@ -101,14 +101,27 @@ function patternNames(pattern: EstreeNode | null | undefined): EstreeNode[] {
   return [];
 }
 
+function declarationNames(declaration: EstreeNode | null | undefined): EstreeNode[] {
+  if (!declaration) return [];
+  if (declaration.type === "VariableDeclaration") return (declaration.declarations as EstreeNode[]).flatMap((d) => patternNames(d.id as EstreeNode));
+  return declaration.id ? [declaration.id as EstreeNode] : [];
+}
+
 function esmBindings(program: EstreeNode): EstreeNode[] {
   return ((program.body as EstreeNode[]) ?? []).flatMap((statement) => {
-    if (statement.type === "ImportDeclaration") return (statement.specifiers as EstreeNode[]).map((s) => s.local as EstreeNode);
-    if (statement.type !== "ExportNamedDeclaration" || !statement.declaration) return [];
-    const declaration = statement.declaration as EstreeNode;
-    if (declaration.type === "VariableDeclaration") return (declaration.declarations as EstreeNode[]).flatMap((d) => patternNames(d.id as EstreeNode));
-    return declaration.id ? [declaration.id as EstreeNode] : [];
-  });
+    const specifiers = (statement.specifiers as EstreeNode[] | undefined) ?? [];
+    if (statement.type === "ImportDeclaration") return specifiers.flatMap((s) => [s.local as EstreeNode, s.imported as EstreeNode]);
+    if (statement.type === "ExportNamedDeclaration") {
+      return [...declarationNames(statement.declaration as EstreeNode), ...specifiers.flatMap((s) => [s.exported as EstreeNode, s.local as EstreeNode])];
+    }
+    if (statement.type === "ExportDefaultDeclaration") return declarationNames(statement.declaration as EstreeNode);
+    if (statement.type === "ExportAllDeclaration") return [statement.exported as EstreeNode];
+    return [];
+  }).filter((name): name is EstreeNode => Boolean(name));
+}
+
+function bindingName(node: EstreeNode): string {
+  return node.type === "Literal" ? String(node.value) : String(node.name);
 }
 
 function contentChildren(node: MdxNode): MdxNode[] {
@@ -119,11 +132,11 @@ export function remarkValidateComponents(options: ValidateOptions) {
   const known = Object.keys(options.registry).sort();
   const visit = (node: MdxNode) => {
     if (node.type === "mdxjsEsm" && node.data?.estree) {
-      const clash = esmBindings(node.data.estree).find((binding) => Object.hasOwn(options.registry, String(binding.name)));
+      const clash = esmBindings(node.data.estree).find((binding) => Object.hasOwn(options.registry, bindingName(binding)));
       if (clash) {
         const start = clash.loc?.start;
         const at = start ? `${options.path}:${start.line + (options.lineOffset ?? 0)}:${start.column + 1}` : locate(options, node);
-        throw new ComponentError(`${at} "${String(clash.name)}" is a Muse component; an import or export cannot reuse its name.`);
+        throw new ComponentError(`${at} "${bindingName(clash)}" is a Muse component; an import or export cannot reuse its name.`);
       }
     }
     for (const tree of estreesOf(node)) {
