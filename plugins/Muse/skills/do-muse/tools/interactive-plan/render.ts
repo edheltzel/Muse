@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
-import { loadShippedDesignColors } from "./design";
+import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { loadPlanFolder, type LoadedPlanFolder } from "./mdx-loader";
 import { validateRenderedHtmlIds } from "./schema";
 import { getRendererOwnedIdsByRole, MDX_COMPONENT_META, MDX_COMPONENT_NAMES } from "./shared";
@@ -74,12 +74,13 @@ export async function renderPlanHtml(
   plan: LoadedPlanFolder,
   staticMode = false,
   shell?: string,
+  design?: DesignResolveOptions,
 ): Promise<string> {
   const template = shell ?? (await readShellTemplate());
-  const colors = await loadShippedDesignColors();
+  const colors = await loadDesignColors(design);
   const designDir = join(import.meta.dir, "../../../../design");
   const [tokens, review] = await Promise.all(["patterns/tokens.css", "review.css"].map((file) => readFile(join(designDir, file), "utf8")));
-  const themedStyle = `${tokens}\n:root { --primary: ${colors.primary}; }\n${review}`;
+  const themedStyle = `${tokens}\n${review}\n:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const componentExplorer = plan.manifest.kind === "styleguide";
   const content = [
     renderBlocks(plan.plan.blocks, { staticMode, componentExplorer }),
@@ -123,10 +124,11 @@ export async function renderPlanHtml(
 
 export async function renderPlanFolder(
   rootDir: string,
+  design?: DesignResolveOptions,
 ): Promise<{ indexPath: string; staticExportPath: string }> {
   const file = (await stat(rootDir)).isFile();
   const mdx = join(rootDir, "plan.mdx");
-  if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir);
+  if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir, undefined, design);
   const source = await readFile(mdx, "utf8");
   const extraInteractivePart = await Bun.file(join(rootDir, "canvas.mdx")).exists()
     ? "canvas.mdx"
@@ -135,7 +137,7 @@ export async function renderPlanFolder(
       : undefined;
   const { planNeedsInteractiveRenderer } = await import("./routing");
   const needsReview = await planNeedsInteractiveRenderer(source, mdx, extraInteractivePart);
-  if (!needsReview) return (await import("./render-page")).renderPageFile(rootDir);
+  if (!needsReview) return (await import("./render-page")).renderPageFile(rootDir, undefined, design);
   const plan = await loadPlanFolder(rootDir);
   const distDir = join(rootDir, plan.manifest.dist);
   await mkdir(distDir, { recursive: true });
@@ -143,8 +145,8 @@ export async function renderPlanFolder(
   const indexPath = join(distDir, "index.html");
   const staticExportPath = join(distDir, "static-export.html");
   const shell = await readShellTemplate();
-  await writeFile(indexPath, await renderPlanHtml(plan, false, shell));
-  await writeFile(staticExportPath, await renderPlanHtml(plan, true, shell));
+  await writeFile(indexPath, await renderPlanHtml(plan, false, shell, design));
+  await writeFile(staticExportPath, await renderPlanHtml(plan, true, shell, design));
   return { indexPath, staticExportPath };
 }
 

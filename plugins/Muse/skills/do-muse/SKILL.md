@@ -54,7 +54,7 @@ For prose accents, see "Prose Page Elements" in `./references/css-patterns.md`. 
 
 Never auto-create `~/.agents/DESIGN.md`. Never copy or auto-install DESIGN.md into the user's project or home. Muse owns the lookup; the user owns whether to keep a project or global file.
 
-The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text. Muse's rendered plan chrome always uses the shipped Poncho tokens; the resolution order above applies to pages you author, not to Muse's own review chrome.
+The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text. The resolved DESIGN.md `colors.primary` maps onto the consumed `--accent` token on both the document and interactive renderers, in both themes.
 
 **Review surface.** If `plannotator` is on PATH, use it for interactive plan and recap review. Otherwise use Muse review (`runtime.mjs serve`). Never auto-install Plannotator. Do not write `~/.plannotator/config.json`. steer-chat is out of v1 — do not add it.
 

@@ -10,6 +10,7 @@ import { bindComponents, remarkValidateComponents, type MusePayload } from "../.
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
 import { fontFaceCss, readFontNotices } from "./assets";
 import { escapeHtml } from "./components";
+import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter } from "./mdx-loader";
 
 export type PageFormat = "md" | "mdx";
@@ -20,6 +21,7 @@ export interface PageInput {
   title?: string;
   path?: string;
   staticMode?: boolean;
+  design?: DesignResolveOptions;
 }
 
 
@@ -67,13 +69,15 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const scripts = [THEME_SCRIPT];
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
+  const colors = await loadDesignColors(input.design);
+  const accentOverride = `:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const fonts = await fontFaceCss(true);
   const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
     const styles = staticMode
-      ? styleSources.map((css) => `<style>${css}</style>`).join("")
-      : PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("");
-    const styleSrc = staticMode ? styleSources.map(sha256).join(" ") : "'self'";
+      ? `${styleSources.map((css) => `<style>${css}</style>`).join("")}<style>${accentOverride}</style>`
+      : `${PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("")}<style>${accentOverride}</style>`;
+    const styleSrc = staticMode ? `${styleSources.map(sha256).join(" ")} ${sha256(accentOverride)}` : `'self' ${sha256(accentOverride)}`;
     const csp = [
       "default-src 'none'",
       `style-src ${styleSrc} ${sha256(fonts)}`,
@@ -129,13 +133,13 @@ export function pageFormat(file: string): PageFormat {
   throw new Error(`Cannot render ${file}: only .md and .mdx files are supported`);
 }
 
-export async function renderPageFile(inputPath: string, outDir?: string): Promise<{ indexPath: string; staticExportPath: string }> {
+export async function renderPageFile(inputPath: string, outDir?: string, design?: DesignResolveOptions): Promise<{ indexPath: string; staticExportPath: string }> {
   const source = await resolveSource(inputPath);
   const dist = outDir ?? source.outDir;
   const format = pageFormat(source.file);
   const text = await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
-  const pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file });
+  const pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file, design });
   await mkdir(join(dist, "design"), { recursive: true });
   await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
     await mkdir(join(dist, "design", file, ".."), { recursive: true });

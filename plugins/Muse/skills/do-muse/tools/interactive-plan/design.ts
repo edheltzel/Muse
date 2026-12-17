@@ -1,8 +1,14 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Muse-shipped default. Do not copy this file into the user's project or home. */
 export const SHIPPED_DESIGN_MD = join(import.meta.dir, "../../../../DESIGN.md");
+
+export type DesignResolveOptions = {
+  cwd?: string;
+  home?: string;
+};
 
 export type DesignColors = {
   primary: string;
@@ -12,13 +18,28 @@ export type DesignColors = {
 const HEX_COLOR = /^#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 
 /**
- * Muse's own rendered chrome always uses the shipped Poncho DESIGN.md.
- * A DESIGN.md in the project cwd or in ~/.agents governs pages an agent
- * authors with the templates; it never recolours Muse's plan pages, so
- * rendered output does not depend on where the command was run from.
+ * Resolve DESIGN.md: project cwd, then ~/.agents/DESIGN.md, then the Muse-shipped default.
+ * Never creates those files.
  */
-export async function loadShippedDesignColors(): Promise<DesignColors> {
-  return parseDesignColors(await readFile(SHIPPED_DESIGN_MD, "utf8"));
+export async function resolveDesignMdPath(options: DesignResolveOptions = {}): Promise<string> {
+  const cwd = options.cwd ?? process.cwd();
+  const home = options.home ?? homedir();
+  const candidates = [join(cwd, "DESIGN.md"), join(home, ".agents", "DESIGN.md"), SHIPPED_DESIGN_MD];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // keep looking
+    }
+  }
+  throw new Error(
+    "DESIGN.md not found: project, ~/.agents/DESIGN.md, and the Muse-shipped default are all missing",
+  );
+}
+
+export async function loadDesignColors(options: DesignResolveOptions = {}): Promise<DesignColors> {
+  return parseDesignColors(await readFile(await resolveDesignMdPath(options), "utf8"));
 }
 
 export function parseDesignColors(markdown: string): DesignColors {
