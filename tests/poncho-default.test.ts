@@ -1,0 +1,90 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { renderPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
+import { servePlan } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts";
+
+const root = join(import.meta.dir, "..");
+const tool = join(root, "plugins/Muse/skills/do-muse/tools/interactive-plan");
+const fixtures = join(root, "tests/fixtures/interactive-plans");
+const ELDRITCH = /#(?:8a69f7|0ad6ff|fb5bb6|a48cf2|04d1f9|f265b5|37f499|212337)\b/i;
+const OLD_FONTS = /Space Grotesk|Barlow Condensed/;
+
+function expectPoncho(html: string, label: string) {
+  expect(`${label} ${html.includes("--page: #f3f1ea")}`).toBe(`${label} true`);
+  expect(`${label} ${html.includes('"Inter Tight"')}`).toBe(`${label} true`);
+  expect(`${label} ${html.includes('"JetBrains Mono"')}`).toBe(`${label} true`);
+  expect(`${label} ${html.match(ELDRITCH)?.[0] ?? "none"}`).toBe(`${label} none`);
+  expect(`${label} ${html.match(OLD_FONTS)?.[0] ?? "none"}`).toBe(`${label} none`);
+}
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "muse-poncho-default-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function copyFixture(name: string): Promise<string> {
+  const target = join(dir, `${name}-${Math.random().toString(36).slice(2)}`);
+  await cp(join(fixtures, name), target, { recursive: true });
+  return target;
+}
+
+describe("Poncho is the default look", () => {
+  for (const name of ["component-library-showcase", "minimal-plan", "recap-with-diff", "ui-plan-with-canvas"]) {
+    test(`render with no flag: ${name}`, async () => {
+      const planDir = await copyFixture(name);
+      const { indexPath, staticExportPath } = await renderPlanFolder(planDir);
+      expectPoncho(await readFile(indexPath, "utf8"), "index.html");
+      expectPoncho(await readFile(staticExportPath, "utf8"), "static-export.html");
+    });
+  }
+
+  test("the installed runtime renders Poncho with no flag", async () => {
+    const planDir = await copyFixture("minimal-plan");
+    const proc = Bun.spawnSync(["bun", join(tool, "runtime.mjs"), "render", planDir], { cwd: root });
+    expect(proc.exitCode).toBe(0);
+    expectPoncho(await readFile(join(planDir, "dist/index.html"), "utf8"), "runtime index.html");
+  });
+
+  test("serve answers with the Poncho page", async () => {
+    const planDir = await copyFixture("minimal-plan");
+    const server = await servePlan(planDir, 0);
+    try {
+      const html = await (await fetch(`http://127.0.0.1:${server.port}/`)).text();
+      expectPoncho(html, "served page");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("Poncho's fonts ship with the page and the old ones do not", async () => {
+    const planDir = await copyFixture("minimal-plan");
+    await renderPlanFolder(planDir);
+    const assets = (await readdir(join(planDir, "dist/assets"))).filter((file) => file.endsWith(".woff2")).sort();
+    expect(assets.some((file) => file.startsWith("inter-tight-"))).toBe(true);
+    expect(assets.some((file) => file.startsWith("jetbrains-mono-"))).toBe(true);
+    expect(assets.filter((file) => /space-grotesk|barlow/.test(file))).toEqual([]);
+  });
+
+  test("the shipped DESIGN.md is Poncho's", async () => {
+    const design = await readFile(join(root, "plugins/Muse/DESIGN.md"), "utf8");
+    expect(design).toContain("Poncho");
+    expect(design).toContain("#f3f1ea");
+    expect(design.match(ELDRITCH)?.[0] ?? "none").toBe("none");
+    expect(design.match(OLD_FONTS)?.[0] ?? "none").toBe("none");
+  });
+
+  test("the HTML templates carry no Eldritch colours or fonts", async () => {
+    const templates = join(root, "plugins/Muse/skills/do-muse/templates");
+    for (const file of (await readdir(templates)).filter((name) => name.endsWith(".html"))) {
+      const html = await readFile(join(templates, file), "utf8");
+      expect(`${file} ${html.match(ELDRITCH)?.[0] ?? "none"}`).toBe(`${file} none`);
+      expect(`${file} ${html.match(OLD_FONTS)?.[0] ?? "none"}`).toBe(`${file} none`);
+    }
+  });
+});
