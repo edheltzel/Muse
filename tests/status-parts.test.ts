@@ -150,3 +150,28 @@ describe("a leading byte-order mark does not shift the rows", () => {
     expect(message).toContain(`${path}:3:5`);
   });
 });
+
+describe("pipe rows inside containers", () => {
+  test("a Table in a blockquote reads rows without the > markers", async () => {
+    const html = article(await render('> <Table caption="T">\n> A | B\n> [warn] Late | X\n> </Table>\n'));
+    expect(html).toContain('<td><span class="doc-chip" data-tone="warn">');
+    expect(html).not.toContain("&gt; [warn]");
+    expect(html).toContain("<td>X</td>");
+  });
+
+  test("a Table in a list item reads rows without the indent", async () => {
+    const html = article(await render('- Item\n\n  <Table caption="T">\n  A | B\n  [ok] Done | Y\n  </Table>\n'));
+    expect(html).toContain('data-tone="ok"');
+    expect(html).toContain("<td>Y</td>");
+  });
+
+  test("errors in a quoted Table keep the physical column", async () => {
+    const message = await renderError('> <Table caption="T">\n> A | B\n> x | [okay] y\n> </Table>\n');
+    expect(message).toContain(`${path}:3:7`);
+  });
+
+  test("a literal > in an unquoted cell is kept", async () => {
+    const html = article(await render('<Table caption="T">\nA | B\n> 5 | x\n</Table>\n'));
+    expect(html).toContain("<td>&gt; 5</td>");
+  });
+});
