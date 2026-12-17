@@ -956,7 +956,7 @@ describe("interactive plan MDX loading", () => {
 });
 
 describe("interactive plan rendering", () => {
-  test("interactive chrome keeps the shipped Poncho primary regardless of a project DESIGN.md", async () => {
+  test("renders DESIGN.md colors.primary into --primary and the consumed --accent token in both themes", async () => {
     const project = await mkdtemp(join(tmpdir(), "muse-design-primary-"));
     try {
       await writeFile(
@@ -964,11 +964,18 @@ describe("interactive plan rendering", () => {
         `---\nname: override\ncolors:\n  primary: "#c0ffee"\n---\n`,
       );
       await withFixture("minimal-plan", async (planDir) => {
-        const { indexPath } = await renderPlanFolder(planDir);
-        const html = await readFile(indexPath, "utf8");
-        expect(html).toContain("--primary: #e94e1b");
-        expect(html).not.toContain("#c0ffee");
-        expect(html).not.toContain("--primary: #8a69f7");
+        const { indexPath, staticExportPath } = await renderPlanFolder(planDir, {
+          cwd: project,
+          home: join(project, "missing-home"),
+        });
+        for (const path of [indexPath, staticExportPath]) {
+          const html = await readFile(path, "utf8");
+          expect(html).toContain("--primary: #c0ffee");
+          expect(html.split("--accent: #c0ffee").length - 1).toBeGreaterThanOrEqual(2);
+          const dark = html.match(/:root\[data-theme="dark"\]\s*\{[^}]*--accent: #c0ffee/);
+          expect(dark).not.toBeNull();
+          expect(html).not.toContain("--primary: #8a69f7");
+        }
       });
     } finally {
       await rm(project, { recursive: true, force: true });

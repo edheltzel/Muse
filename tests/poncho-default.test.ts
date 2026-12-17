@@ -171,23 +171,44 @@ describe("routing follows the actual MDX parts, not mentions of them", () => {
   });
 });
 
-describe("Muse chrome ignores DESIGN.md overrides from the cwd and home", () => {
-  test("a project or home DESIGN.md cannot put non-Poncho colours into an interactive page", async () => {
+function expectAccentOverride(html: string, label: string) {
+  expect(`${label} ${(html.split("--accent: #c0ffee").length - 1) >= 2}`).toBe(`${label} true`);
+  const style = html.match(/<style>([^<]*--accent: #c0ffee[^<]*)<\/style>/)?.[1]
+    ?? html.match(/<style>([^<]*--accent:#c0ffee[^<]*)<\/style>/)?.[1];
+  expect(`${label} ${style !== undefined}`).toBe(`${label} true`);
+  if (!style) return;
+  const digest = `'sha256-${Buffer.from(new Bun.CryptoHasher("sha256").update(style).digest()).toString("base64")}'`;
+  expect(`${label} ${html.includes(digest)}`).toBe(`${label} true`);
+}
+
+describe("the resolved DESIGN.md primary maps onto the consumed --accent token on both routes", () => {
+  test("project primary reaches --accent, in both themes and under CSP, on interactive and document pages", async () => {
     const project = join(dir, `design-project-${Math.random().toString(36).slice(2)}`);
     const home = join(dir, `design-home-${Math.random().toString(36).slice(2)}`);
-    await Bun.write(join(project, "DESIGN.md"), `---\nname: old\ncolors:\n  primary: "#8a69f7"\n---\n`);
+    await Bun.write(join(project, "DESIGN.md"), `---\nname: override\ncolors:\n  primary: "#c0ffee"\n---\n`);
     await Bun.write(join(home, ".agents/DESIGN.md"), `---\nname: old global\ncolors:\n  primary: "#0ad6ff"\n---\n`);
-    const folder = join(dir, `design-plan-${Math.random().toString(36).slice(2)}`);
-    await Bun.write(join(folder, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n`);
-    const proc = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "render", folder], {
+    const render = (folder: string) => Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "render", folder], {
       cwd: project,
       env: { ...process.env, HOME: home },
     });
-    expect(proc.exitCode).toBe(0);
-    const html = await readFile(join(folder, "dist/index.html"), "utf8");
-    expect(html.includes("#8a69f7")).toBe(false);
-    expect(html.includes("#0ad6ff")).toBe(false);
-    expect(html.includes("--primary: #e94e1b")).toBe(true);
-    expectPoncho(html, "interactive chrome");
+
+    const interactive = join(dir, `design-interactive-${Math.random().toString(36).slice(2)}`);
+    await Bun.write(join(interactive, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n`);
+    expect(render(interactive).exitCode).toBe(0);
+    for (const file of ["index.html", "static-export.html"]) {
+      const html = await readFile(join(interactive, "dist", file), "utf8");
+      expect(html.includes("--primary: #c0ffee")).toBe(true);
+      expect(html.split("--accent: #c0ffee").length - 1).toBeGreaterThanOrEqual(2);
+      expect(html.includes("#0ad6ff")).toBe(false);
+    }
+
+    const document = join(dir, `design-document-${Math.random().toString(36).slice(2)}`);
+    await Bun.write(join(document, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n# Routed\n\nHello\n`);
+    expect(render(document).exitCode).toBe(0);
+    for (const file of ["index.html", "static-export.html"]) {
+      const html = await readFile(join(document, "dist", file), "utf8");
+      expectAccentOverride(html, `document ${file}`);
+      expect(html.includes("#0ad6ff")).toBe(false);
+    }
   });
 });
