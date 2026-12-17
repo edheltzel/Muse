@@ -1,7 +1,7 @@
 ---
 title: Muse revival - scope
 date: 2026-12-14
-status: phase 0 in progress; Q1-Q5 and Q10 decided, Q6-Q9 and Q11 open
+status: all Q1-Q11 decided; Q8 and Q9 implementation pending
 human version: docs/plans/2026-12-14-muse-revival-scope.human.md
 ---
 
@@ -263,7 +263,7 @@ Phases 1 and 2 can overlap once the first Poncho classes exist. Phase 6 can star
 | Annotation anchors break when the agent rewrites MDX | Lost feedback | KTD-4 drift states; never delete, only downgrade |
 | C1/C2 remain public while the rebuild runs | Someone uses the old code | README already says archived; fix or add a security note in phase 0 |
 
-## 14. Open questions for Ed
+## 14. Questions asked and decisions
 
 1. **Q1 History**: tag plus rebuild branch merged normally (recommended), or an orphan `master` with a force push?
 2. **Q2 JSX runtime**: allow React for server rendering (matches Poncho wrappers and Empryo `show`, still no client React), or keep "No React" with a small HTML JSX runtime?
@@ -277,7 +277,7 @@ Phases 1 and 2 can overlap once the first Poncho classes exist. Phase 6 can star
 10. **Q10 Old security holes**: patch C1/C2 on the archived line now, or leave it archived with a warning until the rebuild ships?
 11. **Q11 DoSkills timing**: wait for the DoSkills layout cleanup before adding the thin `do-muse` there?
 
-## Decisions (Ed, 2026-12-14)
+## Decisions (Ed, 2026-12-14; follow-up 2026-12-17)
 
 | Q | Decision |
 | --- | --- |
@@ -286,9 +286,14 @@ Phases 1 and 2 can overlap once the first Poncho classes exist. Phase 6 can star
 | Q3 Look | Plain Poncho skin. The Eldritch palette is dropped. |
 | Q4 Poncho scope | Poncho gains shared document components. |
 | Q5 Hosts | Claude Code, Codex, Pi, and OMP work from day one, not Empryo only. |
+| Q6 Toolchain | Use Vite+ (`vp`). |
+| Q7 Commands | Keep six command templates; remove `generate-slides`, `fact-check`, and `share-page`. Slide and HTML-sharing capabilities remain available through the skill. |
+| Q8 Configs | Drop Cursor and OpenClaw support; approved, implementation pending. |
+| Q9 Upstream | Vendor Pele for build-time Mermaid and re-link the GitHub fork to `nicobailon/visual-explainer`; approved, implementation pending. |
 | Q10 Old security holes | Patch the holes on current master now (branch `fix/review-server-security`): loopback-only bind, reject missing or foreign `Origin` on mutations, close script injection in `StateGallery` and HTML event attributes. |
+| Q11 DoSkills timing | Wait for the DoSkills layout cleanup before adding the thin `do-muse` skill. |
 
-Q6-Q9 and Q11 are still open. `AGENTS.md` keeps "no React" until phase 2 starts; then it changes to "no React in the browser".
+Ed answered Q6-Q9 and Q11 on 2026-12-17. The approved Q8 and Q9 actions still need implementation. `AGENTS.md` keeps "no React" until phase 2 starts; then it changes to "no React in the browser".
 
 ## 15. todo.txt section (proposed, not added)
 

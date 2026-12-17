@@ -25,7 +25,7 @@ flowchart LR
 | 6 Empryo | waiting | Plan opens inline and on the canvas; "Send to agent" reaches the chat |
 | 7 DoSkills and GAP | waiting | `gap sync` installs it; Plannotator links point to Muse |
 
-**Decided by Ed (2026-12-14)**
+**Decided by Ed (2026-12-14; follow-up 2026-12-17)**
 
 - Keep history: tag old master, build on a `rebuild` branch, merge normally, no force push.
 - React for server-side rendering only; none in the browser.
@@ -33,12 +33,16 @@ flowchart LR
 - Poncho gets shared document components.
 - Claude Code, Codex, Pi and OMP from day one.
 - Security holes are patched on current master now.
+- Use Vite+ (`vp`); keep six command templates and remove `generate-slides`, `fact-check`, and `share-page`.
+- Drop Cursor and OpenClaw support; implementation is pending.
+- Vendor Pele and re-link the GitHub fork upstream; approved, implementation is pending.
+- Wait for DoSkills' layout cleanup before adding `do-muse` there.
 
 **Goal**: bring Muse back on Poncho, with real MDX components, annotation, chat back to the session, and Empryo as the main place to see it.
 
-**Now**: research is done. Nothing is built or committed.
+**Now**: the research and decision round are complete. Implementation work is tracked in the project task list.
 
-**Next**: answer the questions below, then tag the old master and start phase 0.
+**Next**: continue the phased work. The approved Q8 config removal and Q9 upstream work still need implementation.
 
 **What we found**
 
@@ -50,4 +54,4 @@ flowchart LR
 
 **Risks**: the rebuild stalls half way; a React choice splits Muse and Empryo; big plans do not fit inline in Empryo.
 
-**Your decisions**: keep history or start clean; allow React for server rendering; Poncho skin or Eldritch; let Poncho grow document parts; Empryo only or every host; keep Vite+; which commands stay; Cursor and OpenClaw; vendor Pele and re-link the fork; patch the old security holes now; DoSkills timing.
+**Command templates kept**: `generate-web-diagram`, `generate-visual-plan`, `generate-visual-recap`, `diff-review`, `plan-review`, and `project-recap`. Slide decks and HTML sharing remain available through the skill without dedicated command templates.
