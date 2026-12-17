@@ -1,11 +1,6 @@
-<Table
-  caption="Retry risks"
-  columns={["Risk", "Impact", "Mitigation", "Cases"]}
-  align={["left", "left", "left", "right"]}
-  rowHeaders
-  rows={[
-    ["Double charge", "High", "Idempotency key per attempt", 3],
-    ["Card expired", "Medium", "Ask for a new card", 41],
-    ["Bank holiday", "Low", "Seven day window and reminder", 0],
-  ]}
-/>
+<Table caption="Retry risks" rowHeaders align={["left", "left", "left", "right"]}>
+Risk | Status | Mitigation | Cases
+Double charge | [stop] Open | Idempotency key per attempt | 3
+Card expired | [warn] Watching | Ask for a new card | 41
+Bank holiday | [ok] Covered | Seven day window and reminder | 0
+</Table>
