@@ -77,10 +77,12 @@ const expectedMermaidUrl = `https://cdn.jsdelivr.net/npm/mermaid@${expectedMerma
 const expectedMermaidSha256 = "74d7c46dabca328c2294733910a8aa1ed0c37451776e8d5295da38a2b758fb9b";
 const expectedMermaidSri = "sha384-T/0lMUdJpd2S1ZHtRiofG3htU3xPCrFVeAQ1UUE2TJwlEJSV5NUwn30kP28n238E";
 const expectedFontFaces = [
-  { family: "Space Grotesk", weight: "500", sha256: "1b1a8131d9edf975d9decee81e2f2bf504812f7a4f498e5500f28a613e22e64c" },
-  { family: "Space Grotesk", weight: "600", sha256: "685bbbf69fa616df1ef81847c85fc76be097ddfb3468ff2257be54511ab3130f" },
-  { family: "Barlow Condensed", weight: "400", sha256: "7fff1bb22e5773f0d1a55d3093068b6dac4539e8bb3ac23fb9f0a729df2c7bb4" },
-  { family: "Barlow Condensed", weight: "500", sha256: "460f141ec8f6c9a1516bfd2bd9fe71656246d7a9d04a0955faf53158d8970c4c" },
+  { family: "Inter Tight", weight: "400", sha256: "6f32da94d4f26e98cb6ccd97034d306aa38945322c816f54a93c7d15dc0905b8" },
+  { family: "Inter Tight", weight: "500", sha256: "6c0019f88d5bc179f2c972998ed8c14e779254566da9081c5e29f364a0a0aeb6" },
+  { family: "Inter Tight", weight: "600", sha256: "db1a039d03ed646ef6a899f9ff92bf2f6fe382a49f1b0992066e85caf88b5be9" },
+  { family: "Inter Tight", weight: "700", sha256: "9c4f02f38678f2628292d66c4f7a1a6a06af7ffac4d279359b09074e7d0f1fe0" },
+  { family: "JetBrains Mono", weight: "400", sha256: "14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb" },
+  { family: "JetBrains Mono", weight: "600", sha256: "400c6bfda18d5d14acad1c15d6dcb9f8e13c015e7286317e0b9a482539bef147" },
 ] as const;
 let agentBrowserExecutable = "";
 

@@ -267,10 +267,10 @@ describe("coding-agent packaging", () => {
     const design = await readFile(join(repoRoot, "plugins/Muse/DESIGN.md"), "utf8");
     const skill = await readFile(join(repoRoot, "plugins/Muse/skills/do-muse/SKILL.md"), "utf8");
 
-    expect(design).toContain("name: Muse default");
-    expect(design).toContain("Space Grotesk");
-    expect(design).toContain("Barlow Condensed");
-    expect(design).toContain("Tanker is out");
+    expect(design).toContain("name: Muse default (Poncho)");
+    expect(design).toContain("Inter Tight");
+    expect(design).toContain("JetBrains Mono");
+    expect(design).toContain("design/DESIGN.md");
     expect(skill).toContain("plugins/Muse/DESIGN.md");
     expect(skill).toContain("~/.agents/DESIGN.md");
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");

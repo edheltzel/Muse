@@ -45,44 +45,58 @@ afterEach(() => {
 
 const fontAssetRoot = join(repoRoot, "plugins", "Muse", "skills", "do-muse", "tools", "interactive-plan", "assets");
 const expectedFontAssets = {
-  "space-grotesk-latin-500-normal.woff2": {
-    sha256: "1b1a8131d9edf975d9decee81e2f2bf504812f7a4f498e5500f28a613e22e64c",
-    sha384: "Bg6xtBETlk4OH8G9p8JpunITXrv/s8tntKNJ32QbeDSgfNktSk6PphJamfR70b6a",
-    package: "@fontsource/space-grotesk",
-    version: "5.2.10",
-    notice: "notices/fontsource-space-grotesk-5.2.10-LICENSE.txt",
+  "inter-tight-latin-400-normal.woff2": {
+    sha256: "6f32da94d4f26e98cb6ccd97034d306aa38945322c816f54a93c7d15dc0905b8",
+    sha384: "u/mN3pqUATvc6j4J6YlEHmmcErufxbSSXb1ybDqUvraImsN1ftptcgYSxUQgBPcc",
+    package: "@fontsource/inter-tight",
+    version: "5.3.1",
+    notice: "notices/fontsource-inter-tight-5.3.1-LICENSE.txt",
   },
-  "space-grotesk-latin-600-normal.woff2": {
-    sha256: "685bbbf69fa616df1ef81847c85fc76be097ddfb3468ff2257be54511ab3130f",
-    sha384: "UglM4y3uagIx+6rBW+5RRW5QEstMHpJATYPvjywetDYAySJDZkmPFZMMbhamYkPe",
-    package: "@fontsource/space-grotesk",
-    version: "5.2.10",
-    notice: "notices/fontsource-space-grotesk-5.2.10-LICENSE.txt",
+  "inter-tight-latin-500-normal.woff2": {
+    sha256: "6c0019f88d5bc179f2c972998ed8c14e779254566da9081c5e29f364a0a0aeb6",
+    sha384: "Y2dE8dd458RWCZVzjdYQQq8TRRd5588YoQn05UiIqwuFKuOPpHFed3hUsrj6FwcB",
+    package: "@fontsource/inter-tight",
+    version: "5.3.1",
+    notice: "notices/fontsource-inter-tight-5.3.1-LICENSE.txt",
   },
-  "barlow-condensed-latin-400-normal.woff2": {
-    sha256: "7fff1bb22e5773f0d1a55d3093068b6dac4539e8bb3ac23fb9f0a729df2c7bb4",
-    sha384: "+sVjctU0J+mE/zRMCCrDKycD/c18b7mXUlPiMz9VprmzTUi1xwRDnAVhwzDI5e4k",
-    package: "@fontsource/barlow-condensed",
-    version: "5.2.8",
-    notice: "notices/fontsource-barlow-condensed-5.2.8-LICENSE.txt",
+  "inter-tight-latin-600-normal.woff2": {
+    sha256: "db1a039d03ed646ef6a899f9ff92bf2f6fe382a49f1b0992066e85caf88b5be9",
+    sha384: "+Y1ZFFlaLcVM6ukqKeboehGnABbWs7xALsVjn8ldSTeMcEHK+95dfnR6CgydETM/",
+    package: "@fontsource/inter-tight",
+    version: "5.3.1",
+    notice: "notices/fontsource-inter-tight-5.3.1-LICENSE.txt",
   },
-  "barlow-condensed-latin-500-normal.woff2": {
-    sha256: "460f141ec8f6c9a1516bfd2bd9fe71656246d7a9d04a0955faf53158d8970c4c",
-    sha384: "iVQMJ2wPzlVYAg3U3zOHcVY+OxYs/X/HaFWAFou8YCkD7CSeOyHm41QKEr4FwtOf",
-    package: "@fontsource/barlow-condensed",
-    version: "5.2.8",
-    notice: "notices/fontsource-barlow-condensed-5.2.8-LICENSE.txt",
+  "inter-tight-latin-700-normal.woff2": {
+    sha256: "9c4f02f38678f2628292d66c4f7a1a6a06af7ffac4d279359b09074e7d0f1fe0",
+    sha384: "I4mPaMrkMgqV6auv6v5icOS41Nb9dmtqNP+OF9Fj0qypDUPXpezNxH/xVFPS7Dxg",
+    package: "@fontsource/inter-tight",
+    version: "5.3.1",
+    notice: "notices/fontsource-inter-tight-5.3.1-LICENSE.txt",
+  },
+  "jetbrains-mono-latin-400-normal.woff2": {
+    sha256: "14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb",
+    sha384: "/4dCc3INKaFZBsZMku6bd44i8Gr1uXW1GYvdcNjsbHXHh2nGnk9G4RAhHf8hx3GT",
+    package: "@fontsource/jetbrains-mono",
+    version: "5.3.1",
+    notice: "notices/fontsource-jetbrains-mono-5.3.1-LICENSE.txt",
+  },
+  "jetbrains-mono-latin-600-normal.woff2": {
+    sha256: "400c6bfda18d5d14acad1c15d6dcb9f8e13c015e7286317e0b9a482539bef147",
+    sha384: "CJcnMceWe1sniaYjmkgYIY3CKU5deQQZc389ekYG19zjKrIwnEmdCyVrjyXxdad+",
+    package: "@fontsource/jetbrains-mono",
+    version: "5.3.1",
+    notice: "notices/fontsource-jetbrains-mono-5.3.1-LICENSE.txt",
   },
 } as const;
 
 const expectedFontNotices = {
-  "notices/fontsource-space-grotesk-5.2.10-LICENSE.txt": {
-    sha256: "18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943",
-    copyright: "Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)",
+  "notices/fontsource-inter-tight-5.3.1-LICENSE.txt": {
+    sha256: "1e1c8b3dc6dfcbd5498a33f17fcc68ff2d39c599f6e8195fbf14601261dbef6a",
+    copyright: "Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight)",
   },
-  "notices/fontsource-barlow-condensed-5.2.8-LICENSE.txt": {
-    sha256: "046ee27d8bddc6b6ee08eee53c96dbf3ec1f6df561644e018507dd8ffcb11d31",
-    copyright: "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)",
+  "notices/fontsource-jetbrains-mono-5.3.1-LICENSE.txt": {
+    sha256: "403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b",
+    copyright: "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)",
   },
 } as const;
 
@@ -1632,18 +1646,18 @@ describe("generic table and Mermaid accessibility", () => {
 
       zoomIn.click();
       const transform = canvas.style.transform;
-      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#0ad6ff");
+      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#6d6a60");
 
       toggle.click();
       await completeRender();
       expect(window.document.documentElement.dataset.theme).toBe("dark");
-      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#04d1f9");
+      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#8f8c82");
       expect(canvas.style.transform).toBe(transform);
 
       toggle.click();
       await completeRender();
       expect(window.document.documentElement.dataset.theme).toBe("light");
-      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#0ad6ff");
+      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#6d6a60");
       expect(canvas.style.transform).toBe(transform);
 
       toggle.click();
@@ -1653,9 +1667,9 @@ describe("generic table and Mermaid accessibility", () => {
       await Promise.resolve();
       expect(pendingRenders).toHaveLength(0);
       expect(window.document.documentElement.dataset.theme).toBe("light");
-      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#0ad6ff");
+      expect(canvas.querySelector("svg")?.getAttribute("data-line-color")).toBe("#6d6a60");
       expect(canvas.style.transform).toBe(transform);
-      expect(renderedColors).toEqual(["#0ad6ff", "#04d1f9", "#0ad6ff"]);
+      expect(renderedColors).toEqual(["#6d6a60", "#8f8c82", "#6d6a60"]);
       expect(source?.textContent?.trim()).toBe("flowchart LR\nA --> B");
     } finally {
       await browser.close();
