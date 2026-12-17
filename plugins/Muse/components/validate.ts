@@ -184,13 +184,14 @@ function childLabel(child: ReactNode, names: Map<unknown, string>): string {
   return typeof child === "string" || typeof child === "number" ? "text" : typeof child;
 }
 
-function checkChildren(name: string, rule: RegistryEntry["spec"]["children"], children: ReactNode, names: Map<unknown, string>): string | undefined {
+function checkChildren(name: string, rule: RegistryEntry["spec"]["children"], children: ReactNode, names: Map<unknown, string>): { children: ReactNode; error?: string } {
   const allowed = allowedChildren(rule);
-  if (allowed === "any") return undefined;
-  const items = Children.toArray(children).filter((child) => !(typeof child === "string" && child.trim() === ""));
-  if (allowed === "none") return items.length > 0 ? `<${name}> takes no children; found ${childLabel(items[0], names)}` : undefined;
+  if (allowed === "any") return { children };
+  const snapshot = Children.toArray(children);
+  const items = snapshot.filter((child) => !(typeof child === "string" && child.trim() === ""));
+  if (allowed === "none") return { children: snapshot, error: items.length > 0 ? `<${name}> takes no children; found ${childLabel(items[0], names)}` : undefined };
   const wrong = items.find((child) => !(isValidElement(child) && allowed.includes(names.get(child.type) ?? "")));
-  return wrong === undefined ? undefined : `<${name}> only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${childLabel(wrong, names)}`;
+  return { children: snapshot, error: wrong === undefined ? undefined : `<${name}> only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${childLabel(wrong, names)}` };
 }
 
 export function bindComponents(registry: Record<string, RegistryEntry>) {
@@ -200,11 +201,11 @@ export function bindComponents(registry: Record<string, RegistryEntry>) {
       const Bound = (props: Record<string, unknown> & { children?: ReactNode }) => {
         const { [LOCATION_PROP]: at, children, ...rest } = props;
         const where = typeof at === "string" ? at : name;
-        const childError = checkChildren(name, spec.children, children, names);
-        if (childError) throw new ComponentError(`${where} ${childError}`);
+        const checked = checkChildren(name, spec.children, children, names);
+        if (checked.error) throw new ComponentError(`${where} ${checked.error}`);
         const parsed = spec.props.safeParse(rest);
         if (!parsed.success) throw new ComponentError(`${where} <${name}>: ${formatIssues(parsed.error.issues)}`);
-        return createElement(render as never, { ...(parsed.data as object), children } as never);
+        return createElement(render as never, { ...(parsed.data as object), children: checked.children } as never);
       };
       Bound.displayName = `Muse(${name})`;
       names.set(Bound, name);
