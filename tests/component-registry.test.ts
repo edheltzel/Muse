@@ -127,6 +127,38 @@ describe("prop validation names file, line and column", () => {
   });
 });
 
+describe("component JSX inside expressions is refused at its position", () => {
+  test("a forbidden child hidden in an expression", async () => {
+    const message = await renderError('# Plan\n\n{true && <Steps label="X"><Code code="bad" /></Steps>}\n');
+    expect(message).toContain("docs/plan.mdx:3:10");
+    expect(message).toContain("<Steps>");
+  });
+
+  test("a bad prop in an expression keeps its location", async () => {
+    const message = await renderError("Intro\n\n{<Code code={45} />}\n");
+    expect(message).toContain("docs/plan.mdx:3:2");
+    expect(message).toContain("<Code>");
+  });
+
+  test("an unregistered component reached through an expression", async () => {
+    const message = await renderError('Intro\n\n{<StatusChip label="ok" tone="ok" />}\n');
+    expect(message).toContain("docs/plan.mdx:3:2");
+    expect(message).toContain("StatusChip");
+  });
+
+  test("component JSX in a prop value", async () => {
+    const message = await renderError('<Callout title={<Code code="x" />}>Hi</Callout>\n');
+    expect(message).toContain("docs/plan.mdx:1:17");
+    expect(message).toContain("<Code>");
+  });
+
+  test("scalar expressions and lowercase HTML in expressions still render", async () => {
+    const html = await renderPage({ source: "Sum {1 + 1} and {<em>soft</em>}\n", format: "mdx", path: "docs/plan.mdx" });
+    expect(html).toContain("Sum 2");
+    expect(html).toContain("<em>soft</em>");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
