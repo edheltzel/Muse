@@ -194,7 +194,7 @@ export function remarkValidateComponents(options: ValidateOptions) {
     for (const child of node.children ?? []) visit(child);
   };
   return (tree: MdxNode, file: { value: unknown }) => {
-    source = String(file.value);
+    source = String(file.value).replace(/^\uFEFF/, "");
     visit(tree);
   };
 }
