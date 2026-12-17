@@ -175,3 +175,18 @@ describe("pipe rows inside containers", () => {
     expect(html).toContain("<td>&gt; 5</td>");
   });
 });
+
+describe("pipe bodies with no header row", () => {
+  test("a separator-only Table names its first line", async () => {
+    const message = await renderError('Intro\n\n<Table caption="T">\n--- | ---\n</Table>\n');
+    expect(message).toContain(`${path}:4:1`);
+    expect(message).toContain("<Table>");
+    expect(message).toContain("header");
+  });
+
+  test("a separator-only StatusBoard names its first line", async () => {
+    const message = await renderError('<StatusBoard label="B">\n---\n</StatusBoard>\n');
+    expect(message).toContain(`${path}:2:1`);
+    expect(message).toContain("<StatusBoard>");
+  });
+});
