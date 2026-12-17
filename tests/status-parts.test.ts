@@ -190,3 +190,28 @@ describe("pipe bodies with no header row", () => {
     expect(message).toContain("<StatusBoard>");
   });
 });
+
+describe("blank required cells name their own cell", () => {
+  test("a blank StatusBoard value", async () => {
+    const message = await renderError('<StatusBoard label="B">\nOk|1\nBad||[ok] Hi\n</StatusBoard>\n');
+    expect(message).toContain(`${path}:3:5`);
+    expect(message).toContain("value");
+  });
+
+  test("a blank StatusBoard label", async () => {
+    const message = await renderError('<StatusBoard label="B">\n|  | 4 |\n</StatusBoard>\n');
+    expect(message).toContain(`${path}:2:2`);
+    expect(message).toContain("label");
+  });
+
+  test("a blank Table header cell", async () => {
+    const message = await renderError('<Table caption="T">\nA || C\na|b|c\n</Table>\n');
+    expect(message).toContain(`${path}:2:4`);
+    expect(message).toContain("header");
+  });
+
+  test("a blank data cell in a Table is still allowed", async () => {
+    const html = article(await render('<Table caption="T">\nA | B | C\nx |  | z\n</Table>\n'));
+    expect(html).toContain("<td>x</td><td></td><td>z</td>");
+  });
+});
