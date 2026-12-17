@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -216,6 +216,42 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
       }
     });
   }
+
+  test("assets checked out with CRLF line endings keep their CSP hashes", async () => {
+    const copyRoot = await mkdtemp(join(root, "node_modules", ".muse-crlf-"));
+    try {
+      await cp(join(root, "plugins/Muse"), join(copyRoot, "Muse"), { recursive: true });
+      for (const file of ["design/patterns/tabs.js", "design/patterns/document.css"]) {
+        const path = join(copyRoot, "Muse", file);
+        await writeFile(path, (await readFile(path, "utf8")).replace(/\r?\n/g, "\r\n"));
+      }
+      const planDir = join(dir, "crlf");
+      await Bun.write(join(planDir, "plan.mdx"), `${mdx}\n<Tabs label="Ways"><Tab label="One">First.</Tab><Tab label="Two">Second.</Tab></Tabs>\n`);
+      const proc = Bun.spawnSync(["bun", join(copyRoot, "Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts"), "render", planDir, "--renderer=poncho"], { cwd: root });
+      expect(proc.stderr.toString()).toBe("");
+      for (const file of ["index.html", "static-export.html"]) {
+        const page = await browser.newPage();
+        try {
+          await page.evaluateOnNewDocument(() => {
+            document.addEventListener("securitypolicyviolation", (event) => {
+              document.documentElement.dataset.violation = event.violatedDirective;
+            });
+          });
+          await page.goto(pathToFileURL(join(planDir, "dist", file)).href, { waitUntil: "load" });
+          const result = await page.evaluate(() => ({
+            violation: document.documentElement.dataset.violation ?? null,
+            tabs: document.querySelectorAll('[role="tab"]').length,
+            border: getComputedStyle(document.querySelector(".doc-callout")!).borderLeftStyle,
+          }));
+          expect(`${file} ${JSON.stringify(result)}`).toBe(`${file} ${JSON.stringify({ violation: null, tabs: 2, border: "solid" })}`);
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      await rm(copyRoot, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   test("the theme toggle switches data-theme", async () => {
     const planDir = join(dir, "toggle");
