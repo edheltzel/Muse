@@ -17,9 +17,8 @@ function splitCells(line: string): { raw: string; offset: number }[] {
     }
   }
   cells.push({ raw: line.slice(start), offset: start });
-  const trimmed = line.trim();
-  if (cells.length > 1 && trimmed.startsWith("|")) cells.shift();
-  if (cells.length > 1 && /(^|[^\\])\|$/.test(trimmed)) cells.pop();
+  if (cells.length > 1 && cells[0].raw.trim() === "" && line.trimStart().startsWith("|")) cells.shift();
+  if (cells.length > 1 && cells.at(-1)!.raw.trim() === "" && line.trimEnd().endsWith("|")) cells.pop();
   return cells;
 }
 
