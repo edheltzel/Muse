@@ -46,7 +46,8 @@ export class ComponentError extends Error {
 }
 
 const isJsx = (node: MdxNode) => node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement";
-const isComponentName = (name: string) => /^[A-Z]/.test(name) || name.includes(".");
+const IDENTIFIER = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u;
+const isComponentName = (name: string) => name.includes(".") || (IDENTIFIER.test(name) && !/^[a-z]/.test(name));
 const isBlank = (node: MdxNode) => node.type === "text" && !node.value?.trim();
 
 export function locate(options: ValidateOptions, node: MdxNode): string {
