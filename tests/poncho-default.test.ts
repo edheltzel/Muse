@@ -170,3 +170,20 @@ describe("routing follows the actual MDX parts, not mentions of them", () => {
     expect(html.includes("ve-ip-")).toBe(false);
   });
 });
+
+describe("Muse chrome ignores DESIGN.md overrides from the cwd and home", () => {
+  test("a project or home DESIGN.md cannot put non-Poncho colours into an interactive page", async () => {
+    const project = join(dir, `design-project-${Math.random().toString(36).slice(2)}`);
+    const home = join(dir, `design-home-${Math.random().toString(36).slice(2)}`);
+    await Bun.write(join(project, "DESIGN.md"), `---\nname: old\ncolors:\n  primary: "#8a69f7"\n---\n`);
+    await Bun.write(join(home, ".agents/DESIGN.md"), `---\nname: old global\ncolors:\n  primary: "#0ad6ff"\n---\n`);
+    const folder = join(dir, `design-plan-${Math.random().toString(36).slice(2)}`);
+    await Bun.write(join(folder, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n`);
+    const { indexPath } = await renderPlanFolder(folder, { cwd: project, home });
+    const html = await readFile(indexPath, "utf8");
+    expect(html.includes("#8a69f7")).toBe(false);
+    expect(html.includes("#0ad6ff")).toBe(false);
+    expect(html.includes("--primary: #e94e1b")).toBe(true);
+    expectPoncho(html, "interactive chrome");
+  });
+});
