@@ -187,7 +187,12 @@ function childLabel(child: ReactNode, names: Map<unknown, string>): string {
 function checkChildren(name: string, rule: RegistryEntry["spec"]["children"], children: ReactNode, names: Map<unknown, string>): { children: ReactNode; error?: string } {
   const allowed = allowedChildren(rule);
   if (allowed === "any") return { children };
-  const snapshot = Children.toArray(children);
+  let snapshot: ReturnType<typeof Children.toArray>;
+  try {
+    snapshot = Children.toArray(children);
+  } catch (error) {
+    return { children, error: `<${name}> cannot read its children: ${error instanceof Error ? error.message : String(error)}` };
+  }
   const items = snapshot.filter((child) => !(typeof child === "string" && child.trim() === ""));
   if (allowed === "none") return { children: snapshot, error: items.length > 0 ? `<${name}> takes no children; found ${childLabel(items[0], names)}` : undefined };
   const wrong = items.find((child) => !(isValidElement(child) && allowed.includes(names.get(child.type) ?? "")));
