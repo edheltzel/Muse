@@ -236,3 +236,26 @@ describe("Muse's private props cannot come from a spread", () => {
     expect(message).not.toContain("elsewhere.mdx");
   });
 });
+
+describe("quote markers come from the enclosing blockquotes", () => {
+  test("a lazy line with fewer markers in a nested quote", async () => {
+    const html = article(await render('> > <Table caption="T">\n> > A | B\n> [warn] Late | X\n> > </Table>\n'));
+    expect(html).toContain('<td><span class="doc-chip" data-tone="warn">');
+    expect(html).not.toContain("&gt; [warn]");
+  });
+
+  test("a fully lazy line in a quote", async () => {
+    const html = article(await render('> <Table caption="T">\n> A | B\n[ok] Done | Y\n> </Table>\n'));
+    expect(html).toContain('data-tone="ok"');
+  });
+
+  test("a JSX wrapper on the same line is not a quote", async () => {
+    const html = article(await render('<div><Table caption="T">\nA | B\n> 5 | X\n</Table></div>\n'));
+    expect(html).toContain("<td>&gt; 5</td>");
+  });
+
+  test("a lazy quoted error keeps its physical column", async () => {
+    const message = await renderError('> > <Table caption="T">\n> > A | B\n> x | [okay] y\n> > </Table>\n');
+    expect(message).toContain(`${path}:3:7`);
+  });
+});
