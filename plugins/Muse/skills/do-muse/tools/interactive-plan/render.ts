@@ -1,5 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+const PONCHO_TOKENS_CSS = join(import.meta.dir, "../../../../design/patterns/tokens.css");
 import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
@@ -32,100 +34,32 @@ const defaultShell = `<!DOCTYPE html>
 </html>`;
 
 const style = `
+{{PONCHO_TOKENS}}
 :root {
-  color-scheme: light;
-  --bg: #f0f3f4;
-  --bg-radial: color-mix(in srgb, #8a69f7 18%, transparent);
-  --surface: #d5d9db;
-  --surface-elevated: #e2e6e8;
-  --surface-recessed: #c9cbcd;
-  --border: #e2e6e8;
-  --border-strong: #c9cbcd;
-  --text: #1e2029;
-  --text-dim: #5b73dc;
-  --accent: #fb5bb6;
-  --accent-soft: #e2e6e8;
+  --bg: var(--page);
+  --surface-elevated: var(--panel);
+  --surface-recessed: var(--soft);
+  --border: var(--line);
+  --border-strong: var(--edge);
+  --text: var(--ink);
+  --text-dim: var(--muted);
+  --accent-soft: var(--soft);
   --primary: {{PRIMARY}};
-  --cyan: #0ad6ff;
-  --ok: #38ff9f;
-  --warn: #ffaf4d;
-  --danger: #fb5b66;
+  --cyan: var(--info);
+  --danger: var(--stop);
   --accent-sage: var(--ok);
-  --accent-teal: var(--cyan);
+  --accent-teal: var(--info);
   --accent-gold: var(--warn);
-  --shadow-soft: 0 8px 24px color-mix(in srgb, #1e2029 8%, transparent);
-  --font-headline: "Space Grotesk", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-body: "Barlow Condensed", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-headline: var(--font-sans);
+  --font-body: var(--font-sans);
 }
-:root[data-theme="light-alt"] {
-  color-scheme: light;
-  --bg: #FFFFFF;
-  --bg-radial: color-mix(in srgb, #FDE8E2 55%, transparent);
-  --surface: #FFFFFF;
-  --surface-elevated: #FDE8E2;
-  --surface-recessed: #FDE8E2;
-  --border: #DBDEE5;
-  --border-strong: #DBDEE5;
-  --text: #111827;
-  --text-dim: #111827;
-  --accent: #FDE8E2;
-  --accent-soft: #FDE8E2;
-  --primary: #FDE8E2;
-  --cyan: #111827;
-  --ok: #111827;
-  --warn: #111827;
-  --danger: #fb5b66;
-  --shadow-soft: 0 8px 24px color-mix(in srgb, #111827 6%, transparent);
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #212337;
-  --bg-radial: color-mix(in srgb, #37f499 16%, transparent);
-  --surface: #454759;
-  --surface-elevated: #323449;
-  --surface-recessed: #323449;
-  --border: #323449;
-  --border-strong: #5b5c66;
-  --text: #ebfafa;
-  --text-dim: #7081d0;
-  --accent: #f265b5;
-  --accent-soft: #323449;
-  --primary: #a48cf2;
-  --cyan: #04d1f9;
-  --ok: #37f499;
-  --warn: #f1fc79;
-  --danger: #f16c75;
-  --shadow-soft: 0 10px 28px color-mix(in srgb, #000 22%, transparent);
-}
-:root[data-theme="darker"] {
-  color-scheme: dark;
-  --bg: #171928;
-  --bg-radial: color-mix(in srgb, #2dcc82 14%, transparent);
-  --surface: #353746;
-  --surface-elevated: #252738;
-  --surface-recessed: #252738;
-  --border: #252738;
-  --border-strong: #474852;
-  --text: #d8e6e6;
-  --text-dim: #506299;
-  --accent: #d154a1;
-  --accent-soft: #252738;
-  --primary: #8b75d9;
-  --cyan: #0396b3;
-  --ok: #2dcc82;
-  --warn: #d4a666;
-  --danger: #cc5860;
-  --shadow-soft: 0 10px 28px color-mix(in srgb, #000 28%, transparent);
-}
+:root[data-theme="dark"] { --primary: var(--accent); }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 18% -10%, var(--bg-radial), transparent 34rem),
-    linear-gradient(135deg, var(--bg), var(--surface-recessed));
+  background: var(--page);
   color: var(--text);
   font-family: var(--font-body);
   line-height: 1.6;
@@ -140,10 +74,8 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   width: min(15rem, calc(100vw - 2rem));
   padding: 1rem;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--r);
   background: color-mix(in oklch, var(--surface) 88%, transparent);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
   gap: .45rem;
@@ -161,7 +93,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   color: var(--text-dim);
   text-decoration: none;
   padding: .35rem .45rem;
-  border-radius: 10px;
+  border-radius: var(--r);
 }
 .ve-ip-nav a:hover { color: var(--text); background: var(--surface-elevated); }
 .ve-ip-chrome {
@@ -174,9 +106,8 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   gap: .55rem;
   padding: .45rem .55rem .45rem .75rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--r);
   background: color-mix(in oklch, var(--surface) 90%, transparent);
-  box-shadow: var(--shadow-soft);
   color: var(--text-dim);
   font-size: .86rem;
 }
@@ -184,7 +115,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   border: 1px solid var(--border-strong);
   color: var(--text);
   background: var(--surface-elevated);
-  border-radius: 999px;
+  border-radius: var(--r);
   cursor: pointer;
 }
 .ve-ip-theme-toggle { padding: .35rem .75rem; }
@@ -197,9 +128,8 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   padding: .85rem 1rem;
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent-teal);
-  border-radius: 14px;
+  border-radius: var(--r);
   background: var(--surface);
-  box-shadow: var(--shadow-soft);
 }
 .ve-ip-review-sync strong { color: var(--text); }
 .ve-ip-review-sync span { flex: 1 1 22rem; color: var(--text-dim); }
@@ -240,7 +170,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
 .ve-ip-explorer {
   margin-bottom: 1.2rem;
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
+  border-radius: var(--r);
   padding: 1.2rem;
   background: var(--surface);
 }
@@ -273,7 +203,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   width: 100%;
   min-height: 2.8rem;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: .65rem .8rem;
   color: var(--text);
   background: var(--surface-elevated);
@@ -293,7 +223,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
 .ve-ip-filter-row button,
 .ve-ip-source button {
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--r);
   padding: .38rem .7rem;
   color: var(--text-dim);
   background: transparent;
@@ -312,7 +242,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
 .ve-ip-block {
   margin: 0 0 1.2rem;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--r);
   background: var(--surface);
   overflow: hidden;
 }
@@ -326,8 +256,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
 .ve-ip-label { display: block; padding: 1rem 1.15rem 0; }
 .ve-ip-body { padding: 1rem 1.15rem 1.15rem; }
 .ve-ip-hero {
-  background: linear-gradient(145deg, var(--surface-elevated), var(--surface));
-  box-shadow: var(--shadow-soft);
+  background: var(--surface);
 }
 .ve-ip-hero .ve-ip-body { padding: 1.25rem; }
 .ve-ip-summary {
@@ -346,7 +275,7 @@ h1, h2, .ve-ip-page-header h1, .ve-ip-explorer h2 { font-family: var(--font-head
   display: inline-flex;
   align-items: center;
   width: max-content;
-  border-radius: 999px;
+  border-radius: var(--r);
   padding: .22rem .55rem;
   background: var(--accent-soft);
   color: var(--text);
@@ -381,7 +310,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-kpi {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r);
   padding: .9rem;
   background: var(--surface-elevated);
 }
@@ -406,7 +335,7 @@ tr:last-child td { border-bottom: 0; }
   place-items: center;
   width: 2.2rem;
   height: 2.2rem;
-  border-radius: 999px;
+  border-radius: var(--r);
   background: var(--accent-soft);
   font-family: var(--font-mono);
 }
@@ -418,13 +347,13 @@ tr:last-child td { border-bottom: 0; }
   list-style: none;
 }
 .ve-ip-file-tree code, code {
-  border-radius: 8px;
+  border-radius: var(--r);
   background: var(--surface-recessed);
   padding: .14rem .32rem;
 }
 .code-file {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r);
   overflow: hidden;
   background: var(--surface-recessed);
 }
@@ -447,7 +376,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-tabs [role="tab"] {
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--r);
   padding: .42rem .7rem;
   color: var(--text-dim);
   background: var(--surface-elevated);
@@ -467,7 +396,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .mermaid-wrap {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r);
   overflow: hidden;
   background: var(--surface-recessed);
 }
@@ -521,7 +450,7 @@ tr:last-child td { border-bottom: 0; }
 .ve-ip-readiness-policy {
   flex: none;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--r);
   padding: .16rem .48rem;
   color: var(--text-dim);
   font-family: var(--font-mono);
@@ -535,7 +464,7 @@ tr:last-child td { border-bottom: 0; }
   width: 100%;
   min-height: 2.75rem;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: .65rem .8rem;
   color: var(--text);
   background: var(--surface-elevated);
@@ -592,7 +521,7 @@ tr:last-child td { border-bottom: 0; }
   margin-top: 1rem;
   padding: 1rem;
   border: 1px solid var(--accent-sage);
-  border-radius: 14px;
+  border-radius: var(--r);
   background: color-mix(in oklch, var(--accent-sage) 9%, var(--surface));
 }
 .ve-ip-approval-receipt h3 { margin-top: 0; }
@@ -622,7 +551,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-before-after > div, .ve-ip-callout {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r);
   padding: 1rem;
   background: var(--surface-elevated);
 }
@@ -631,7 +560,7 @@ tr:last-child td { border-bottom: 0; }
 .ve-ip-callout--decision { background: color-mix(in oklch, var(--accent-teal) 12%, var(--surface)); }
 .ve-ip-wireframe {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r);
   min-height: 18rem;
   overflow: hidden;
   contain: paint;
@@ -640,7 +569,7 @@ tr:last-child td { border-bottom: 0; }
 .wf-muted { color: var(--text-dim); }
 .primary {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r);
   padding: .7rem 1rem;
   background: var(--text);
   color: var(--surface);
@@ -675,7 +604,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-source pre {
   margin: 0;
-  border-radius: 0;
+  border-radius: var(--r);
   max-height: 24rem;
 }
 .ve-ip-source button[data-copy-state="copied"] {
@@ -697,7 +626,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-third-party-notices h3 { margin-bottom: .4rem; }
 .ve-ip-third-party-notices article > p { margin: .35rem 0; }
-.ve-ip-third-party-notices pre { max-height: 24rem; border-radius: 14px; background: var(--surface-recessed); }
+.ve-ip-third-party-notices pre { max-height: 24rem; border-radius: var(--r); background: var(--surface-recessed); }
 .ve-ip-block[hidden] { display: none; }
 @media (max-width: 860px) {
   .ve-ip-nav {
@@ -776,7 +705,8 @@ export async function renderPlanHtml(
 ): Promise<string> {
   const template = shell ?? (await readShellTemplate());
   const colors = await loadDesignColors(design);
-  const themedStyle = style.replaceAll("{{PRIMARY}}", colors.primary);
+  const tokens = (await readFile(PONCHO_TOKENS_CSS, "utf8")).replace(/\r\n?/g, "\n");
+  const themedStyle = style.replace("{{PONCHO_TOKENS}}", tokens).replaceAll("{{PRIMARY}}", colors.primary);
   const componentExplorer = plan.manifest.kind === "styleguide";
   const content = [
     renderBlocks(plan.plan.blocks, { staticMode, componentExplorer }),

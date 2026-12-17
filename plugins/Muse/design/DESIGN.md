@@ -10,7 +10,7 @@ The component check covers JSX, not JavaScript. Every JSX name in an `.mdx` file
 
 `.md` is data. It is compiled as plain Markdown, with no imports, no exports and no expressions, so `{...}` stays text and raw HTML is dropped. The suffix decides, in any letter case; every other suffix is refused before anything is written.
 
-This file is used by the Poncho renderer (`render-page.ts`). Until the cut-over, the old renderer keeps reading `plugins/Muse/DESIGN.md`.
+Every Muse page uses this design. The Poncho renderer (`render-page.ts`) renders the Poncho parts directly; the plan renderer (`render.ts`, which still owns review controls, Mermaid and the older plan parts) draws with the same tokens and fonts. `plugins/Muse/DESIGN.md` is the short shipped fallback that points here.
 
 ## 1. Principles
 

@@ -95,36 +95,20 @@ const baseClientScript = `
   const mermaidTheme = (theme) => {
     const palettes = {
       light: {
-        primary: "#f0f3f4",
-        text: "#1e2029",
-        border: "#8a69f7",
-        line: "#0ad6ff",
-        secondary: "#fb5bb6",
-        tertiary: "#e2e6e8",
-      },
-      "light-alt": {
-        primary: "#FDE8E2",
-        text: "#111827",
-        border: "#111827",
-        line: "#111827",
-        secondary: "#FDE8E2",
-        tertiary: "#FFFFFF",
+        primary: "#faf9f4",
+        text: "#121210",
+        border: "#121210",
+        line: "#6d6a60",
+        secondary: "#fffefa",
+        tertiary: "#f3f1ea",
       },
       dark: {
-        primary: "#212337",
-        text: "#ebfafa",
-        border: "#37f499",
-        line: "#04d1f9",
-        secondary: "#a48cf2",
-        tertiary: "#323449",
-      },
-      darker: {
-        primary: "#171928",
-        text: "#d8e6e6",
-        border: "#2dcc82",
-        line: "#0396b3",
-        secondary: "#8b75d9",
-        tertiary: "#252738",
+        primary: "#141413",
+        text: "#eceadf",
+        border: "#eceadf",
+        line: "#8f8c82",
+        secondary: "#0d0d0c",
+        tertiary: "#0d0d0c",
       },
     };
     const palette = palettes[theme] || palettes.light;
@@ -133,7 +117,7 @@ const baseClientScript = `
       securityLevel: "strict",
       startOnLoad: false,
       themeVariables: {
-        fontFamily: "Barlow Condensed, ui-sans-serif, system-ui, sans-serif",
+        fontFamily: "Inter Tight, Helvetica Neue, Arial, system-ui, sans-serif",
         primaryColor: palette.primary,
         primaryTextColor: palette.text,
         primaryBorderColor: palette.border,
