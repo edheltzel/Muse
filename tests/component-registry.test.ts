@@ -174,6 +174,20 @@ describe("children props cannot bypass the children rule", () => {
   });
 });
 
+describe("registry names cannot be shadowed", () => {
+  test("an import named like a registry part", async () => {
+    const message = await renderError('# Plan\n\nimport { Code } from "../../../../design/patterns/react/document.tsx"\n\n<Code code="x" bogus="y" />\n');
+    expect(message).toContain("docs/plan.mdx:3:");
+    expect(message).toContain("Code");
+  });
+
+  test("an export named like a registry part", async () => {
+    const message = await renderError("export const Code = () => <b>other</b>\n\n<Code code={45} />\n");
+    expect(message).toContain("docs/plan.mdx:1:");
+    expect(message).toContain("Code");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
