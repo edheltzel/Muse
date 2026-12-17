@@ -81,7 +81,7 @@ export function bindComponents(registry: Record<string, RegistryEntry>) {
       const Bound = (props: Record<string, unknown> & { children?: ReactNode }) => {
         const { [LOCATION_PROP]: at, children, ...rest } = props;
         const parsed = spec.props.safeParse(rest);
-        if (!parsed.success) throw new ComponentError(`${String(at ?? name)} <${name}>: ${formatIssues(parsed.error.issues)}`);
+        if (!parsed.success) throw new ComponentError(`${typeof at === "string" ? at : name} <${name}>: ${formatIssues(parsed.error.issues)}`);
         return createElement(render as never, { ...(parsed.data as object), children } as never);
       };
       Bound.displayName = `Muse(${name})`;
