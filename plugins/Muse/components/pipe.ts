@@ -24,7 +24,7 @@ function splitCells(line: string): { raw: string; offset: number }[] {
 }
 
 function unescape(raw: string): string {
-  return raw.replace(/\\([\\|[\]])/g, "$1");
+  return raw.replace(/\\([\\|[\]>])/g, "$1");
 }
 
 function readCell(raw: string, line: number, column: number): PipeCell {
