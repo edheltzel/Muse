@@ -140,7 +140,7 @@ function contentChildren(node: MdxNode): MdxNode[] {
 function withoutQuoteMarkers(raw: string, depth: number): string {
   if (depth === 0) return raw;
   return raw
-    .split("\n")
+    .split(/\r\n?|\n/)
     .map((line, index) => {
       if (index === 0) return line;
       let end = 0;

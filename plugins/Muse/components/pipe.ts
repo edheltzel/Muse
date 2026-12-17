@@ -43,7 +43,7 @@ function readCell(raw: string, line: number, column: number): PipeCell {
 
 export function parsePipeRows(source: string, firstLine: number, firstColumn: number): PipeRow[] {
   const rows: PipeRow[] = [];
-  source.split(/\r?\n/).forEach((text, index) => {
+  source.split(/\r\n?|\n/).forEach((text, index) => {
     const line = firstLine + index;
     const base = index === 0 ? firstColumn : 1;
     if (text.trim() === "") return;
