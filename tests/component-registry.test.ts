@@ -278,6 +278,16 @@ describe("aliases that bind only another name are allowed", () => {
   }
 });
 
+describe("names that collide with Object members are unknown components", () => {
+  for (const name of ["__proto__", "__defineGetter__", "__lookupGetter__"]) {
+    test(`<${name} /> fails with its location`, async () => {
+      const message = await renderError(`Intro\n\n<${name} />\n`);
+      expect(message).toContain("docs/plan.mdx:3:1");
+      expect(message).toContain(`Unknown component <${name}>`);
+    });
+  }
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
