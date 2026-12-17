@@ -259,3 +259,10 @@ describe("quote markers come from the enclosing blockquotes", () => {
     expect(message).toContain(`${path}:3:7`);
   });
 });
+
+describe("an escaped > in a quoted Table", () => {
+  test("stays a literal > in the cell", async () => {
+    const html = article(await render('> <Table caption="T">\n> A | B\n> \\> 5 | Z\n> </Table>\n'));
+    expect(html).toContain("<td>&gt; 5</td>");
+  });
+});
