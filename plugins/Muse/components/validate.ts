@@ -212,12 +212,14 @@ export function remarkValidateComponents(options: ValidateOptions) {
           throw new ComponentError(`${locate(options, wrong)} <${node.name}> at ${at} only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${describe(wrong)}.`);
         }
       }
-      const token = crypto.randomUUID();
+      const token = `${nonce}:${options.payloads.size}`;
+      if (options.payloads.has(token)) throw new ComponentError(`${at} <${node.name}>: internal render token reused.`);
       options.payloads.set(token, payload);
       node.attributes = [...(node.attributes ?? []), { type: "mdxJsxAttribute", name: MUSE_PROP, value: token }];
     }
     for (const child of node.children ?? []) visit(child, quoteDepth + (node.type === "blockquote" ? 1 : 0));
   };
+  const nonce = crypto.randomUUID();
   return (tree: MdxNode, file: { value: unknown }) => {
     source = String(file.value).replace(/^\uFEFF/, "");
     visit(tree, 0);
