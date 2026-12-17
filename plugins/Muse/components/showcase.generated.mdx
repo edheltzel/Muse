@@ -1,0 +1,170 @@
+---
+title: Muse components
+---
+
+# Muse components
+
+12 parts, each rendered from its own `example.mdx`.
+
+## Callout
+
+A note set apart from the text, with its tone word printed.
+
+<Callout tone="warn" title="Ship after QA">
+Retries don't start until the billing QA pass is signed.
+</Callout>
+
+## Code
+
+A code listing with its file name and language, and highlighted lines.
+
+<Code
+  file="src/retry.ts"
+  lang="ts"
+  highlight={[3]}
+  code={`export async function retry(charge: Charge) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const key = charge.id + ":" + attempt;
+    if (await pay(charge, key)) return true;
+  }
+  return false;
+}`}
+/>
+
+## Diff
+
+A unified diff with added and removed lines marked by sign and by ins and del.
+
+<Diff
+  file="src/retry.ts"
+  patch={`--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,4 +1,4 @@
+ export async function retry(charge: Charge) {
+-  for (let attempt = 1; attempt <= 3; attempt++) {
++  for (let attempt = 1; attempt <= 4; attempt++) {
+     if (await pay(charge)) return true;
+   }`}
+/>
+
+## Figure
+
+A picture or diagram with a numbered caption below it.
+
+<Figure caption="Retry flow from the queue to the customer.">
+![Queue, then charge, then notify](data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20360%2064%22%3E%3Crect%20x%3D%224%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22128%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22252%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3C%2Fsvg%3E)
+</Figure>
+
+## FileTree
+
+A folder tree with notes; folders are marked in text by a trailing slash.
+
+<FileTree
+  label="Adopted copy of Poncho"
+  entries={[
+    {
+      name: "design",
+      children: [
+        {
+          name: "patterns",
+          children: [
+            { name: "tokens.css", note: "the only file a project re-skins" },
+            { name: "document.css", note: "document components" },
+          ],
+        },
+      ],
+    },
+    { name: "DESIGN.md", note: "section 9 is the skin" },
+  ]}
+/>
+
+## Stat
+
+One number inside Stats, with an optional tone, status word and trend.
+
+<Stats label="Rollout health">
+  <Stat label="Regions live" value={1} tone="ok" trend="up" delta="EU this week" />
+  <Stat label="At risk" value={1} tone="warn" trend="flat" />
+  <Stat label="Blocked" value={1} tone="stop" trend="down" delta="from 2" />
+</Stats>
+
+## Stats
+
+A row of headline numbers in ink-lined cells.
+
+<Stats label="Retry results">
+  <Stat label="Recovered" value="68%" delta="+12 pts on last month" />
+  <Stat label="Charges" value={1284} />
+  <Stat label="Median retry" value="2.1 d" delta="down from 3.4 d" />
+</Stats>
+
+## Step
+
+One step inside Steps: done, current or todo.
+
+<Steps label="Card update flow">
+  <Step title="Email" status="done">
+    Send the update link.
+  </Step>
+  <Step title="Wait" status="current">
+    Give the customer seven days.
+  </Step>
+</Steps>
+
+## Steps
+
+An ordered list of work with each step's status printed.
+
+<Steps label="Retry rollout">
+  <Step title="Queue" status="done">
+    Failed charges go to `retry_queue`.
+  </Step>
+  <Step title="Notify" status="current">
+    Email the customer after the second failure.
+  </Step>
+  <Step title="Escalate">
+    Hand the account to support after the last attempt.
+  </Step>
+</Steps>
+
+## Tab
+
+One labelled panel inside Tabs.
+
+<Tabs label="Rollout" id="rollout">
+  <Tab label="EU" id="rollout-eu">
+    Live since 2 December.
+  </Tab>
+  <Tab label="US" id="rollout-us">
+    QA pass booked for next week.
+  </Tab>
+</Tabs>
+
+## Table
+
+A captioned data table that scrolls sideways inside its own region.
+
+<Table
+  caption="Retry risks"
+  columns={["Risk", "Impact", "Mitigation", "Cases"]}
+  align={["left", "left", "left", "right"]}
+  rowHeaders
+  rows={[
+    ["Double charge", "High", "Idempotency key per attempt", 3],
+    ["Card expired", "Medium", "Ask for a new card", 41],
+    ["Bank holiday", "Low", "Seven day window and reminder", 0],
+  ]}
+/>
+
+## Tabs
+
+Alternative views of one thing; every panel shows without JavaScript.
+
+<Tabs label="Install" id="install">
+  <Tab label="Next.js" id="install-next">
+    Import the React components and render them on the server.
+  </Tab>
+  <Tab label="Astro" id="install-astro">
+    Import each component from `design/patterns/astro`.
+  </Tab>
+</Tabs>
