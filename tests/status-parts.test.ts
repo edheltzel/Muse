@@ -266,3 +266,20 @@ describe("an escaped > in a quoted Table", () => {
     expect(html).toContain("<td>&gt; 5</td>");
   });
 });
+
+describe("outer pipes are found by the scanner", () => {
+  test("an escaped backslash before the closing pipe", async () => {
+    const html = article(await render('<Table caption="T">\nA | B\n| a | C:\\\\|\n</Table>\n'));
+    expect(html).toContain("<td>C:\\</td>");
+  });
+
+  test("an escaped pipe at the end of a row stays literal", async () => {
+    const html = article(await render('<Table caption="T">\nA | B\na | x \\|\n</Table>\n'));
+    expect(html).toContain("<td>x |</td>");
+  });
+
+  test("a StatusBoard row ending in an escaped backslash", async () => {
+    const html = article(await render('<StatusBoard label="B">\n| Path | 1 | | C:\\\\|\n</StatusBoard>\n'));
+    expect(html).toContain('<dd class="doc-stat__delta">C:\\</dd>');
+  });
+});
