@@ -111,3 +111,58 @@ for (const extension of ["md", "mdx"]) {
     }
   });
 }
+
+describe("routing follows the actual MDX parts, not mentions of them", () => {
+  const FM = "---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n";
+  const SUMMARY = `<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n\n`;
+
+  async function writePlan(source: string): Promise<string> {
+    const folder = join(dir, `routed-${Math.random().toString(36).slice(2)}`);
+    await Bun.write(join(folder, "plan.mdx"), source);
+    return folder;
+  }
+
+  test("an interactive part mentioned in a code fence stays a native document", async () => {
+    const folder = await writePlan(`${FM}# Routed\n\n\`\`\`mdx\n<ApprovalGate />\n\`\`\`\n\nHello\n`);
+    const { indexPath } = await renderPlanFolder(folder);
+    const html = await readFile(indexPath, "utf8");
+    expect(html.includes("Content-Security-Policy")).toBe(true);
+    expect(html.includes("ApprovalGate")).toBe(true);
+    expect(html.includes("ve-ip-")).toBe(false);
+  });
+
+  test("an interactive part mentioned in inline code stays a native document", async () => {
+    const folder = await writePlan(`${FM}# Routed\n\nUse \`<ApprovalGate />\` like this.\n\n<Callout id="c" tone="tip">Hi</Callout>\n`);
+    const { indexPath } = await renderPlanFolder(folder);
+    const html = await readFile(indexPath, "utf8");
+    expect(html.includes("Content-Security-Policy")).toBe(true);
+    expect(html.includes("ve-ip-")).toBe(false);
+  });
+
+  test("a legacy Callout tone renders on the interactive renderer", async () => {
+    const folder = await writePlan(FM + `<Callout id="c" title="Principle" tone="decision">Body</Callout>\n`);
+    const { indexPath } = await renderPlanFolder(folder);
+    const html = await readFile(indexPath, "utf8");
+    expect(html.includes("ve-ip-callout--decision")).toBe(true);
+    expect(html.includes("Content-Security-Policy")).toBe(false);
+  });
+
+  test("interactive parts mixed with a StatusBoard name both sides instead of an unknown-component error", async () => {
+    const folder = await writePlan(FM + SUMMARY + `<StatusBoard label="Health">\nReady | 80% | [ok] On track | Note here\n</StatusBoard>\n`);
+    await expect(renderPlanFolder(folder)).rejects.toThrow(/mixes interactive-only parts \(PlanSummary\) with Poncho document parts \(StatusBoard\)/);
+  });
+
+  test("interactive parts mixed with a chip pipe Table refuse instead of printing the chip literally", async () => {
+    const folder = await writePlan(FM + SUMMARY + `<Table id="t" caption="State">\nName | State\nAlpha | [ok] On track\n</Table>\n`);
+    await expect(renderPlanFolder(folder)).rejects.toThrow(/mixes interactive-only parts \(PlanSummary\) with Poncho document parts \(Table\)/);
+  });
+
+  test("a StatusBoard on its own renders as a native document", async () => {
+    const folder = await writePlan(FM + `<StatusBoard label="Health">\nReady | 80% | [ok] On track | Note here\n</StatusBoard>\n`);
+    const { indexPath } = await renderPlanFolder(folder);
+    const html = await readFile(indexPath, "utf8");
+    expect(html.includes("Content-Security-Policy")).toBe(true);
+    expect(html.includes("On track")).toBe(true);
+    expect(html.includes("ve-ip-")).toBe(false);
+  });
+});
