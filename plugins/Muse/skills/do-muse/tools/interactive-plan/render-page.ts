@@ -1,12 +1,13 @@
 import { compile, run } from "@mdx-js/mdx";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, extname, join, relative } from "node:path";
 import { createElement, type ComponentType } from "react";
 import * as runtime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { registry } from "../../../../components/registry.generated";
+import { bindComponents, remarkValidateComponents } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
-import * as poncho from "../../../../design/patterns/react/document";
 import { escapeHtml } from "./components";
 import { parseFrontmatter } from "./mdx-loader";
 
@@ -16,8 +17,11 @@ export interface PageInput {
   source: string;
   format: PageFormat;
   title?: string;
+  path?: string;
   staticMode?: boolean;
 }
+
+const components = bindComponents(registry);
 
 export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
 const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
@@ -37,10 +41,15 @@ function pageTitle(body: string, frontmatter: Record<string, string>, fallback?:
   return frontmatter.title || body.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1] || fallback || "Untitled";
 }
 
-async function renderContent(body: string, format: PageFormat): Promise<string> {
-  const code = String(await compile(body, { format, outputFormat: "function-body" }));
-  const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof poncho }> };
-  return renderToStaticMarkup(createElement(Content, { components: poncho }));
+function lineOffset(source: string, body: string): number {
+  return source.endsWith(body) ? (source.slice(0, source.length - body.length).match(/\n/g)?.length ?? 0) : 0;
+}
+
+async function renderContent(body: string, format: PageFormat, path: string, offset: number): Promise<string> {
+  const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, path, lineOffset: offset }] as const] : [];
+  const code = String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
+  const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof components }> };
+  return renderToStaticMarkup(createElement(Content, { components }));
 }
 
 export interface RenderedPages {
@@ -51,7 +60,7 @@ export interface RenderedPages {
 export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
   const { frontmatter, body } = parseFrontmatter(input.source);
   const title = pageTitle(body, frontmatter, input.title);
-  const content = await renderContent(body, input.format);
+  const content = await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(input.source, body));
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
@@ -120,7 +129,7 @@ export async function renderPageFile(inputPath: string, outDir?: string): Promis
   const format = pageFormat(source.file);
   const text = await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
-  const pages = await renderPages({ source: text, format, title: fallback });
+  const pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file });
   await mkdir(join(dist, "design"), { recursive: true });
   await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
     await mkdir(join(dist, "design", file, ".."), { recursive: true });
