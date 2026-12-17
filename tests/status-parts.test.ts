@@ -215,3 +215,24 @@ describe("blank required cells name their own cell", () => {
     expect(html).toContain("<td>x</td><td></td><td>z</td>");
   });
 });
+
+describe("Muse's private props cannot come from a spread", () => {
+  test("a spread __musePipe on StatusChip is refused at the tag", async () => {
+    const message = await renderError('Intro\n\n<StatusChip {...{ __musePipe: JSON.stringify({ label: "x", tone: "ok" }) }} />\n');
+    expect(message).toContain(`${path}:3:1`);
+    expect(message).toContain("<StatusChip>");
+    expect(message).toContain("reserved");
+  });
+
+  test("a spread __musePipe on Callout is refused at the tag", async () => {
+    const message = await renderError('<Callout {...{ __musePipe: "oops" }}>Hi</Callout>\n');
+    expect(message).toContain(`${path}:1:1`);
+    expect(message).toContain("reserved");
+  });
+
+  test("a spread __museAt cannot move an error", async () => {
+    const message = await renderError('Intro\n\n<Code {...{ __museAt: "elsewhere.mdx:9:9" }} code={45} />\n');
+    expect(message).toContain(`${path}:3:1`);
+    expect(message).not.toContain("elsewhere.mdx");
+  });
+});
