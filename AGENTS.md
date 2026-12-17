@@ -8,7 +8,7 @@ This file is the repository-local reference for coding agents working on Muse.
 - Toolchain entry point: Vite+ via `vp` and local `vite-plus`.
 - Build config: `vite.config.ts` using `defineConfig` from `vite-plus`.
 - Tests: Bun test runner through `vp run test`.
-- Interactive review pages: vanilla TypeScript, HTML, and CSS. No React. No Agent Native.
+- Interactive review pages: vanilla TypeScript, HTML, and CSS. React runs only during MDX server rendering. No Agent Native.
 
 ## Required commands
 
@@ -81,6 +81,8 @@ agent-handoff.*            generated after approval
 
 `review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte and throws if a placeholder is missing or duplicated. Marks are found by RFM's own review index plus standalone highlights, then settled against the parse tree: the marks are removed from the text, the result is parsed (`remark-mdx` for `.mdx`, plain `remark-parse` for `.md`), the protected ranges (code, HTML, JSX tags, `{...}` expressions, ESM, frontmatter) are mapped back to the original offsets, and the scan repeats until the set of marks stops changing. A document that is not valid MDX once its marks are removed makes `liftReviewLayer` throw for `.mdx` input; `.md` input never throws for that reason. Frontmatter counts only at the file start (after an optional BOM), when its first line is not blank and it parses as a YAML mapping. A standalone `{==..==}` highlight is lifted on its own; a highlight pairs only with an immediately following comment. A mark right after an odd run of backslashes takes the backslash into its span. Marks inside image alt text, image/definition references or link destinations and titles are removed from the string field (it keeps the original text) and a review anchor component follows the node (a definition gets it as a separate block that keeps its list or quote prefix); restore needs the original lifted source (a snapshot is kept, so editing `lifted.source` makes restore throw). Marks inside tilde-fenced code in a blockquote are lifted exactly where RFM's index lifts them: the code text stays clean and a block anchor follows the code block (RFM's index itself does not index backtick fences in blockquotes, so Muse leaves those marks literal). Two differences from RFM are intentional and kept as `rfmMissesLive` regression tests: a mark after a code block inside a list item, and a mark between separate code expressions (`{"`"} Text MARK {"`"}`) are lifted although RFM's index misses them. After lifting, `verify` re-parses the mark-free baseline and the lifted source in the same mode and compares block types, headings, lists, quotes, code, link/image fields, resolved references, ESM and frontmatter, with review components removed; on any difference `liftReviewLayer` throws "review mark <id> at line <n> can't be placed safely here" instead of returning a changed document. Restore requires the private snapshot made by `liftReviewLayer`, so clones and edited sources are rejected. Replies Roughdraft 0.1.10 must show are written inline (`{>>text<<}{id="c3" re="c1" by="AI" at="..."}` right after the parent mark, no endmatter entry because a second `c3` would be a duplicate id) by `review-write.ts` `appendMuseReply`; reply bodies kept only in the endmatter are valid RFM but Roughdraft does not display them. Review marks are never passed to the MDX compiler directly. `tests/roughdraft-compat.browser.ts` opens a Muse-written golden file in the pinned `roughdraft` package (headless) and runs in `vp run check`.
 
+`renderPlanFolder` selects the same default for render and serve, without a flag. Plain Markdown and registered MDX documents use `render-page.ts`. Only render trusted MDX: it executes at build time. Folders with compatibility blocks, a canvas or a review manifest keep the plan loader, review bridge and `design/review.css`. Both surfaces use Poncho. Keep `plugins/Muse/design/DESIGN.md` and the shipped fallback in sync; do not edit the copied patterns.
+
 Core source files:
 
 - `shared.ts` defines the supported MDX component names.
@@ -114,8 +116,8 @@ Muse output consumes the resolved `DESIGN.md`: project cwd, then `~/.agents/DESI
 
 Avoid:
 
-- React or Agent Native dependencies.
-- Violet/indigo gradient text and Tailwind indigo that is not Eldritch purple.
+- React in the browser or Agent Native.
+- Gradient text and decorative color washes.
 - Emoji section headers.
 - Neon cyan/magenta dashboards.
 - Generic identical card grids.
@@ -126,12 +128,12 @@ Avoid:
 
 Prefer:
 
-- Eldritch palettes (Dusk, Cthulhu, Abyss) plus light-alt,
-- Space Grotesk headlines and Barlow Condensed body,
+- Poncho light and dark from `plugins/Muse/design/patterns/tokens.css`,
+- Inter Tight for words and JetBrains Mono for data,
 - strong hierarchy and compact reference sections,
 - semantic HTML tables for comparison/data content,
 - vanilla browser APIs before dependencies,
-- light and dark themes that both feel intentional (dark OS maps to Cthulhu).
+- system light and dark themes with a manual toggle.
 
 ## Mermaid notes
 

@@ -10,7 +10,7 @@
 # muse
 
 > [!NOTE]
-> Big thanks to [nicobailon/visual-explainer](https://github.com/nicobailon/visual-explainer) for the original idea and work. muse is a heavily modified fork of it, and is being rebuilt on real MDX and the Poncho design system (see `docs/plans/2026-12-14-muse-revival-scope.md`).
+> Big thanks to [nicobailon/visual-explainer](https://github.com/nicobailon/visual-explainer) for the original idea and work. muse is a heavily modified fork of it, and uses the Poncho design system (see `docs/plans/2026-12-14-muse-revival-scope.md`).
 >
 > The review format in `plugins/Muse/vendor/rfm` is [Roughdraft Flavored Markdown](https://github.com/Lex-Inc/roughdraft) 0.2, copyright (c) 2026 Nathan Baschez, used under the MIT licence (`plugins/Muse/vendor/rfm/LICENSE`).
 
@@ -30,6 +30,10 @@ muse is an agent skill for diagrams, visual plans, diff reviews, project recaps,
 - **Component-library demos** that show every supported MDX block in one place.
 
 ## See it locally
+
+Render or serve a folder containing `plan.md` or `plan.mdx`. Poncho is the default: warm paper, ink rules, Inter Tight and JetBrains Mono. No renderer flag is needed. [Design guide](plugins/Muse/design/DESIGN.md).
+
+**Only render or serve trusted MDX.** It runs code with your permissions. Use `.md` for plain Markdown. Interactive plans and recaps retain their review controls, saved state, diagrams and approvals.
 
 This repository includes a complete component-library fixture that acts like a style guide for the interactive plan system.
 
@@ -302,7 +306,7 @@ Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The 
 - use Vite+ commands (`vp install`, `vp run`, `vp build`),
 - keep Bun as the underlying package manager,
 - preserve vanilla HTML/CSS/TypeScript boundaries,
-- do not add React or Agent Native,
+- keep React on the server and out of the browser,
 - render visual behavior in browser before claiming it works,
 - update the component-library fixture when adding or changing components.
 

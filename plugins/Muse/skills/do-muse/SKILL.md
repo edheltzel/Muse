@@ -54,11 +54,11 @@ For prose accents, see "Prose Page Elements" in `./references/css-patterns.md`. 
 
 Never auto-create `~/.agents/DESIGN.md`. Never copy or auto-install DESIGN.md into the user's project or home. Muse owns the lookup; the user owns whether to keep a project or global file.
 
-The shipped default is Eldritch (Dusk / Cthulhu / Abyss) plus light-alt, with Space Grotesk headlines and Barlow Condensed body. Tanker is out. Templates are layout skeletons that consume those tokens; they are not a second design system.
+The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text.
 
 **Review surface.** If `plannotator` is on PATH, use it for interactive plan and recap review. Otherwise use Muse review (`runtime.mjs serve`). Never auto-install Plannotator. Do not write `~/.plannotator/config.json`. steer-chat is out of v1 — do not add it.
 
-**Theme.** Follow the user's explicit choice, else OS `prefers-color-scheme`. Always include a light/dark toggle. Dark OS maps to Cthulhu (`dark`), not Abyss (`darker`). Modes: `light` (Dusk), `light-alt` (sheet), `dark` (Cthulhu), `darker` (Abyss). light-alt is an extra light, never the OS default.
+**Theme.** Use Poncho light or dark. Follow the user’s choice, otherwise the OS, and provide a toggle.
 
 **Explicitly forbidden:**
 
@@ -130,7 +130,7 @@ Hero 16:9, inline 1:1. See `./references/css-patterns.md` for image container st
 
 Apply these principles to every diagram:
 
-**Typography is the diagram.** Use Space Grotesk for headlines (`headline` 600, `headline-md` 500) and Barlow Condensed for body, labels, nav, and UI chrome. Same pairing in every mode. Tokens live in the resolved DESIGN.md — do not rotate pairings from `./references/libraries.md`.
+**Typography.** Inter Tight for words and JetBrains Mono for code, labels and numbers.
 
 **Forbidden as `--font-body`:** Inter, Roboto, Arial, Helvetica, system-ui alone, Tanker, Bricolage Grotesque, Fragment Mono.
 
@@ -138,16 +138,16 @@ Load self-hosted OFL woff2 when the interactive runtime embeds fonts. For genera
 
 ```css
 :root {
-  --font-headline: "Space Grotesk", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-body: "Barlow Condensed", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-headline: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-body: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 }
 ```
 
 **Color tells a story.** Map CSS custom properties from the resolved DESIGN.md hex tokens. Define at minimum: `--bg`, `--surface`, `--border`, `--text`, `--text-dim`, `--primary`, `--accent`, `--ok`, `--warn`, `--danger`. Support the documented modes. YAML hex is normative. Mermaid `themeVariables` must use the `mermaid-*` hex twins — Mermaid rejects `oklch()`.
 
-**Forbidden accent colors:** `#8b5cf6` `#7c3aed` `#a78bfa` (Tailwind indigo/violet that is not Eldritch purple), `#d946ef` (fuchsia), the cyan-magenta-pink Tailwind combination. Dusk green `#38ff9f` and yellow `#fff952` are decorative only — not body text. Terracotta/sage lottery palettes are out.
+**Accents.** Reserve orange for markers and actions. Use status colors only with a printed label.
 
-**Use the DESIGN.md palettes:** light/Dusk, light-alt, dark/Cthulhu, darker/Abyss. light-alt peach is a wash and card tint, not body text.
+**Palette.** Follow the resolved DESIGN.md in both light and dark.
 
 Put your primary aesthetic in `:root` and the alternate in the media query:
 
@@ -446,11 +446,11 @@ These patterns are explicitly forbidden. They signal "AI-generated template" and
 - Roboto, Arial, Helvetica — generic system fallbacks promoted to primary
 - system-ui, sans-serif alone — no character, no intent
 
-**Required:** Space Grotesk headlines and Barlow Condensed body from the resolved DESIGN.md. Do not rotate pairings.
+**Required:** Use Inter Tight and JetBrains Mono.
 
 ### Color Palette
 
-**Forbidden accent colors:**
+**Accents.** Reserve orange for markers and actions. Use status colors only with a printed label.
 
 - Indigo-500/violet-500 (`#8b5cf6`, `#7c3aed`, `#a78bfa`) — Tailwind's default purple range
 - The cyan + magenta + pink neon gradient combination (`#06b6d4` → `#d946ef` → `#f472b6`)
@@ -462,7 +462,7 @@ These patterns are explicitly forbidden. They signal "AI-generated template" and
 - Animated glowing box-shadows on cards (`box-shadow: 0 0 20px var(--glow); animation: glow 2s...`)
 - Multiple overlapping radial glows in accent colors creating a "neon haze"
 
-**Required:** Consume the resolved DESIGN.md palettes (Dusk, light-alt, Cthulhu, Abyss). Accents should be Eldritch hex, not Tailwind defaults.
+**Required:** Use Poncho tokens, not Tailwind defaults.
 
 ### Section Headers
 

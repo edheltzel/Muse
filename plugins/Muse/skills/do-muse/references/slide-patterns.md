@@ -1123,7 +1123,7 @@ Slides should reach for visuals before defaulting to text alone. If a slide coul
 **impeccable integration:** If impeccable is available, **generate 2–4 images** for any deck over 10 slides. Target these slides in priority order:
 
 1. **Title slide** (always): background image that sets the deck's visual tone. Match the topic and the active DESIGN.md palette. Hero 16:9.
-2. **Full-bleed slide** (always if deck has one): immersive background for the deck's visual anchor moment, in the same Eldritch or light-alt world.
+2. **Full-bleed slide** (always if deck has one): immersive background for the deck's visual anchor moment, in the same Poncho palette.
 3. **Content slides with conceptual topics** (1–2 if the deck has room): illustration in the `.slide__aside` area for slides about abstract concepts. Inline 1:1.
 
 **Generate images before writing HTML** so they're ready to embed. If image gen is missing, skip without erroring.
@@ -1218,4 +1218,4 @@ Height-based scaling is more critical for slides than width. Each breakpoint pro
 
 ## Design tokens
 
-There are no baked slide presets. Read the resolved `DESIGN.md` (project cwd, then `~/.agents/DESIGN.md`, then `plugins/Muse/DESIGN.md`) and apply those colors and typefaces on every slide. Space Grotesk headlines, Barlow Condensed body. Eldritch Dusk / Cthulhu / Abyss plus light-alt. Tanker is out.
+There are no baked slide presets. Read the resolved `DESIGN.md` (project cwd, then `~/.agents/DESIGN.md`, then `plugins/Muse/DESIGN.md`) and apply those colors and typefaces on every slide. Use Poncho light and dark, Inter Tight for words and JetBrains Mono for data.

@@ -1,6 +1,6 @@
 # MDX Components
 
-Use these components to make plans visually informative and interactive.
+Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). The review components and older recipes below use the interactive plan renderer with the same Poncho tokens. Keep review blocks and document recipes in separate plans until the registries are unified.
 
 ## Review components
 
