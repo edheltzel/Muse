@@ -107,6 +107,37 @@ describe("render-page: Poncho renderer behind a flag", () => {
   });
 });
 
+describe("render-page: Markdown never runs code", () => {
+  const probe = "# Probe\n\nplatform {process.platform}\n";
+
+  for (const name of ["plan.md", "plan.MD", "notes.Md"]) {
+    test(`${name} renders braces as text`, async () => {
+      const file = join(dir, `md-${name}`, name);
+      await Bun.write(file, probe);
+      const { indexPath } = await renderPageFile(file);
+      const html = await readFile(indexPath, "utf8");
+      expect(html).toContain("platform {process.platform}");
+      expect(html).not.toContain(`platform ${process.platform}`);
+    });
+  }
+
+  for (const name of ["notes.txt", "plan.markdown", "plan"]) {
+    test(`${name} is rejected before anything is written`, async () => {
+      const folder = join(dir, `reject-${name}`);
+      const file = join(folder, name);
+      await Bun.write(file, probe);
+      const error = await renderPageFile(file).catch((caught: unknown) => caught);
+      expect(String(error)).toContain("only .md and .mdx");
+      expect(existsSync(join(folder, "dist"))).toBe(false);
+    });
+  }
+
+  test(".mdx still runs its expressions", async () => {
+    const html = await renderPage({ source: "Sum {1 + 1}\n", format: "mdx" });
+    expect(html).toContain("<p>Sum 2</p>");
+  });
+});
+
 const chromeAvailable = existsSync(await puppeteer.executablePath());
 
 describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome", () => {
