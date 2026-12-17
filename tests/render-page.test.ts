@@ -156,6 +156,18 @@ describe("runtime serve with --renderer=poncho", () => {
   }, 15_000);
 });
 
+describe("render-page runs each document once", () => {
+  test("index.html and static-export.html come from one run", async () => {
+    const planDir = join(dir, "once");
+    await Bun.write(join(planDir, "plan.mdx"), "# Once\n\nRun {(globalThis.__museRuns = (globalThis.__museRuns ?? 0) + 1)}\n");
+    delete (globalThis as { __museRuns?: number }).__museRuns;
+    const { indexPath, staticExportPath } = await renderPageFile(planDir);
+    const article = async (path: string) => (await readFile(path, "utf8")).match(/<article class="doc">([\s\S]*?)<\/article>/)?.[1];
+    expect((globalThis as { __museRuns?: number }).__museRuns).toBe(1);
+    expect(await article(staticExportPath)).toBe(await article(indexPath));
+  });
+});
+
 const chromeAvailable = existsSync(await puppeteer.executablePath());
 
 describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome", () => {
