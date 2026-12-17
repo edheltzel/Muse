@@ -1,0 +1,11 @@
+<Steps label="Retry rollout">
+  <Step title="Queue" status="done">
+    Failed charges go to `retry_queue`.
+  </Step>
+  <Step title="Notify" status="current">
+    Email the customer after the second failure.
+  </Step>
+  <Step title="Escalate">
+    Hand the account to support after the last attempt.
+  </Step>
+</Steps>

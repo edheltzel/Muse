@@ -1,0 +1,12 @@
+<Code
+  file="src/retry.ts"
+  lang="ts"
+  highlight={[3]}
+  code={`export async function retry(charge: Charge) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const key = charge.id + ":" + attempt;
+    if (await pay(charge, key)) return true;
+  }
+  return false;
+}`}
+/>

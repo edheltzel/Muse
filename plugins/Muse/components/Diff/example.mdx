@@ -1,0 +1,11 @@
+<Diff
+  file="src/retry.ts"
+  patch={`--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,4 +1,4 @@
+ export async function retry(charge: Charge) {
+-  for (let attempt = 1; attempt <= 3; attempt++) {
++  for (let attempt = 1; attempt <= 4; attempt++) {
+     if (await pay(charge)) return true;
+   }`}
+/>

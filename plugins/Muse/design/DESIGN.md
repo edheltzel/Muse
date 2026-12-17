@@ -6,6 +6,8 @@ Muse pages use [Poncho](https://github.com/edheltzel/Poncho) as their design sys
 
 `.mdx` is code. The Poncho renderer compiles it and runs it in Bun at build time, with the full permissions of the person who runs Muse: an `import` or a `{...}` expression can read files, spawn processes or reach the network. The component map is not a sandbox, and the page CSP only protects the browser, not the build. Render only `.mdx` you would run as a script.
 
+The component check covers JSX, not JavaScript. Every JSX name in an `.mdx` file, in the document or inside `{...}`, must be a registered Muse part or an HTML tag, and no import or export may bind a part's name. A function call written in an expression, such as `React.createElement(...)` or the compiler's own `_jsx(...)`, is not checked. The check keeps honest documents correct; it does not make untrusted `.mdx` safe.
+
 `.md` is data. It is compiled as plain Markdown, with no imports, no exports and no expressions, so `{...}` stays text and raw HTML is dropped. The suffix decides, in any letter case; every other suffix is refused before anything is written.
 
 This file is used by the Poncho renderer (`render-page.ts`). Until the cut-over, the old renderer keeps reading `plugins/Muse/DESIGN.md`.

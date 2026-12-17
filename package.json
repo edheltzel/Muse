@@ -55,6 +55,8 @@
     "component-explorer:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts tests/fixtures/interactive-plans/component-library-showcase 7375",
     "component-explorer:test-browser": "bun tests/component-explorer.browser.ts",
     "roughdraft-compat:test-browser": "bun tests/roughdraft-compat.browser.ts",
+    "registry:gen": "bun scripts/gen-registry.ts",
+    "registry:check": "bun scripts/gen-registry.ts --check",
     "visual-plan:runtime:build": "bun build plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts --target bun --format esm --minify --outfile plugins/Muse/skills/do-muse/tools/interactive-plan/runtime.mjs",
     "visual-plan:build": "vp build --config vite.config.ts && vp run visual-plan:runtime:build"
   },
