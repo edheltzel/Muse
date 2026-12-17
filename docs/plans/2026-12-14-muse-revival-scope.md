@@ -293,7 +293,7 @@ Phases 1 and 2 can overlap once the first Poncho classes exist. Phase 6 can star
 | Q10 Old security holes | Patch the holes on current master now (branch `fix/review-server-security`): loopback-only bind, reject missing or foreign `Origin` on mutations, close script injection in `StateGallery` and HTML event attributes. |
 | Q11 DoSkills timing | Wait for the DoSkills layout cleanup before adding the thin `do-muse` skill. |
 
-Ed answered Q6-Q9 and Q11 on 2026-12-17. Q9 is approved but not yet implemented. `AGENTS.md` keeps "no React" until phase 2 starts; then it changes to "no React in the browser".
+Ed answered Q6-Q9 and Q11 on 2026-12-17. The approved Q8 and Q9 actions still need implementation. `AGENTS.md` keeps "no React" until phase 2 starts; then it changes to "no React in the browser".
 
 ## 15. todo.txt section (proposed, not added)
 
