@@ -159,6 +159,21 @@ describe("component JSX inside expressions is refused at its position", () => {
   });
 });
 
+describe("children props cannot bypass the children rule", () => {
+  test("spread children on a parent that takes only its own parts", async () => {
+    const message = await renderError('Intro\n\n<Steps label="X" {...{ children: "bad" }} />\n');
+    expect(message).toContain("docs/plan.mdx:3:1");
+    expect(message).toContain("<Steps>");
+  });
+
+  test("a direct children prop on a part that takes none", async () => {
+    const message = await renderError('<Code code="x" children="bad" />\n');
+    expect(message).toContain("docs/plan.mdx:1:1");
+    expect(message).toContain("<Code>");
+    expect(message).toContain("children");
+  });
+});
+
 describe("every example renders", () => {
   for (const name of PONCHO_PARTS) {
     test(`${name}/example.mdx`, async () => {
