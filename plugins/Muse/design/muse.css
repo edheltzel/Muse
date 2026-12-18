@@ -5,3 +5,18 @@
 
 .muse-notices { margin-top: var(--stack); color: var(--muted); font-size: 14px; }
 .muse-notices pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.muse-diagram-tools:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.muse-diagram-tools button { min-height: 40px; padding: 4px 12px; color: var(--ink); border: 1px solid var(--edge); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+.muse-diagram-view { overflow: auto; max-height: 68vh; cursor: grab; }
+.muse-diagram-view img { display: block; width: 100%; max-width: none; margin: auto; }
+.muse-diagram-view[data-level="-1"] img { width: 75%; }
+.muse-diagram-view[data-level="1"] img { width: 125%; }
+.muse-diagram-view[data-level="2"] img { width: 150%; }
+.muse-diagram-view[data-level="3"] img { width: 200%; }
+.muse-diagram-view[data-level="4"] img { width: 300%; }
+.muse-diagram-view .diagram-dark, [data-theme="dark"] .muse-diagram-view .diagram-light { display: none; }
+[data-theme="dark"] .muse-diagram-view .diagram-dark { display: block; }
+.muse-diagram.is-expanded { position: fixed; inset: 0; z-index: 20; background: var(--panel); padding: 16px; overflow: auto; }
+.muse-diagram.is-expanded .muse-diagram-view { max-height: 85vh; }
+.doc-figure__body details pre { overflow: auto; }

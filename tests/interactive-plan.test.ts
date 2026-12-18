@@ -19,7 +19,7 @@ import {
 import { renderBlock } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts";
 import { interactivePlanInteractionScript, interactivePlanReviewScript, staticPlanClientScript } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/client.ts";
 import { decodeMarkdownText, encodeMarkdownText, formatAgentHandoffMarkdown, parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff.ts";
-import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
+import { loadPlanFolder, PlanParseError } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
 import { acquirePlanLock, tryUnixFlockForTesting } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/plan-lock.ts";
 import type { AgentHandoff, ReviewState } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/schema.ts";
 import { validateRenderedHtmlIds } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/schema.ts";
@@ -239,6 +239,7 @@ function expectActiveTab(document: HappyDocument, blockId: string, index: number
 function queryHtml(document: HappyDocument, selector: string): HappyHTMLElement | null {
   return document.querySelector(selector) as HappyHTMLElement | null;
 }
+const FENCE = "```";
 const emittedIdCollisionCases = [
   {
     component: "ArchitectureDiagram",
@@ -256,7 +257,7 @@ const emittedIdCollisionCases = [
     emittedIds: ["diagram-title", "diagram-tab-0", "diagram-tab-1", "diagram-panel-0", "diagram-panel-1"],
   },
 ].flatMap(({ component, body, emittedIds }) => {
-  const generated = `<${component} id="diagram">${body}</${component}>`;
+  const generated = `<${component} id="diagram">\n${body}\n</${component}>`;
   return emittedIds.flatMap((emittedId) => {
     const authored = `<Callout id="${emittedId}">Collision</Callout>`;
     return [
@@ -469,8 +470,7 @@ describe("interactive plan MDX loading", () => {
       } catch (error) {
         message = error instanceof Error ? error.message : String(error);
       }
-      expect(message).toContain("Malformed MDX component source");
-      expect(message).toContain("closing 'DiffTabs' does not match open 'Tabs'");
+      expect(message).toMatch(/^plan\.mdx line 6, column 1: Unexpected closing tag `<\/DiffTabs>`/);
     } finally {
       await rm(planDir, { recursive: true, force: true });
     }
@@ -508,7 +508,7 @@ describe("interactive plan MDX loading", () => {
   ])("preserves supported Muse tags as literal content inside $type", async ({ type, body }) => {
     const planDir = await mkdtemp(join(tmpdir(), "ve-ip-literal-body-"));
     try {
-      await writeFile(join(planDir, "plan.mdx"), `<${type} id="literal">\n${body}\n</${type}>\n`);
+      await writeFile(join(planDir, "plan.mdx"), `<${type} id="literal">\n${FENCE}\n${body}\n${FENCE}\n</${type}>\n`);
       const plan = await loadPlanFolder(planDir);
       expect(plan.plan.blocks).toHaveLength(1);
       expect(plan.plan.blocks[0].type).toBe(type);
@@ -518,9 +518,9 @@ describe("interactive plan MDX loading", () => {
     }
   });
 
-  test("backtracks past standalone literal raw closing examples", async () => {
+  test("keeps fenced standalone raw closing examples literal", async () => {
     const planDir = await mkdtemp(join(tmpdir(), "ve-ip-raw-closing-"));
-    const source = `<AnnotatedCode id="annotated">\nconst example = \`\n</AnnotatedCode>\n\`;\n</AnnotatedCode>\n<Tabs id="tabs">\nfile: tabs.tsx\nconst example = \`\n</Tabs>\n\`;\n</Tabs>\n<DiffTabs id="diffs">\nfile: diff.ts\nconst example = \`\n</DiffTabs>\n\`;\n</DiffTabs>\n<AnnotatedCode id="following">\nconst following = true;\n</AnnotatedCode>\n`;
+    const source = `<AnnotatedCode id="annotated">\n${FENCE}\nconst example = \`\n</AnnotatedCode>\n\`;\n${FENCE}\n</AnnotatedCode>\n<Tabs id="tabs">\n${FENCE}\nfile: tabs.tsx\nconst example = \`\n</Tabs>\n\`;\n${FENCE}\n</Tabs>\n<DiffTabs id="diffs">\n${FENCE}\nfile: diff.ts\nconst example = \`\n</DiffTabs>\n\`;\n${FENCE}\n</DiffTabs>\n<AnnotatedCode id="following">\nconst following = true;\n</AnnotatedCode>\n`;
     try {
       await writeFile(join(planDir, "plan.mdx"), source);
 
@@ -573,10 +573,13 @@ describe("interactive plan MDX loading", () => {
   test.each(["\n", "\r\n"])("preserves literal closers while mixed raw types retain source order with %j", async (newline) => {
     const planDir = await mkdtemp(join(tmpdir(), "ve-ip-mixed-raw-types-"));
     const lines = [
-      '<AnnotatedCode id="code">const inline = "</AnnotatedCode>";',
+      '<AnnotatedCode id="code">',
+      FENCE,
+      'const inline = "</AnnotatedCode>";',
       "const standalone = `",
       "</AnnotatedCode>",
       "`;",
+      FENCE,
       "</AnnotatedCode>",
       '<Tabs id="tabs">First</Tabs>',
       '<DiffTabs id="diffs">',
@@ -615,7 +618,9 @@ describe("interactive plan MDX loading", () => {
       '<Tabs.Panel id="opaque-tab">Dotted</Tabs.Panel>',
       '<UI:Callout id="opaque-callout">Namespaced</UI:Callout>',
       '<AnnotatedCode id="raw">',
+      FENCE,
       'const close = "</AnnotatedCode>";',
+      FENCE,
       '</AnnotatedCode>',
       '<DiffTabs id="diffs">',
       "file: before.ts",
@@ -631,10 +636,12 @@ describe("interactive plan MDX loading", () => {
       const plan = await loadPlanFolder(planDir);
 
       expect(plan.plan.blocks.map(({ id, type }) => ({ id, type }))).toEqual([
+        { id: "markdown-body-prose-1", type: "Callout" },
         { id: "raw", type: "AnnotatedCode" },
         { id: "diffs", type: "DiffTabs" },
       ]);
-      expect(plan.plan.blocks[0].body).toBe('const close = "</AnnotatedCode>";');
+      expect(plan.plan.blocks[0].body).toBe(lines.slice(0, 2).join(newline));
+      expect(plan.plan.blocks[1].body).toBe('const close = "</AnnotatedCode>";');
     } finally {
       await rm(planDir, { recursive: true, force: true });
     }
@@ -658,50 +665,38 @@ describe("interactive plan MDX loading", () => {
     {
       name: "nested supported block",
       source: `<Callout id="outer"><Tabs id="inner">Panel</Tabs></Callout>`,
-      error: "nested 'Tabs' inside 'Callout' is not supported",
     },
     {
       name: "unclosed supported block",
       source: `<Tabs id="broken">Panel`,
-      error: "unclosed 'Tabs'",
     },
     {
       name: "unexpected supported closing tag",
       source: `Plain prose</Tabs>`,
-      error: "unexpected closing 'Tabs'",
     },
     {
       name: "closing tag suffix",
       source: `<Tabs id="broken">Panel</Tabs extra>`,
-      error: "malformed closing 'Tabs'",
     },
     {
       name: "component-like fallback",
       source: `<Tabs id="broken"`,
-      error: "incomplete tag '<Tabs'",
     },
     {
       name: "supported component bang continuation",
       source: `<Tabs! id="broken">Panel</Tabs!>`,
-      error: "illegal continuation '!' after supported component name 'Tabs'",
     },
     {
       name: "supported component equals continuation",
       source: `<Callout="broken">Panel</Callout>`,
-      error: "illegal continuation '=' after supported component name 'Callout'",
     },
-  ])("rejects $name instead of silently recovering", async ({ source, error }) => {
+  ])("rejects $name instead of silently recovering", async ({ source }) => {
     const planDir = await mkdtemp(join(tmpdir(), "ve-ip-malformed-component-"));
     try {
       await writeFile(join(planDir, "plan.mdx"), source);
-      let message = "";
-      try {
-        await loadPlanFolder(planDir);
-      } catch (caught) {
-        message = caught instanceof Error ? caught.message : String(caught);
-      }
-      expect(message).toContain("Malformed MDX component source");
-      expect(message).toContain(error);
+      const caught = await loadPlanFolder(planDir).then(() => undefined, (error: unknown) => error);
+      expect(caught).toBeInstanceOf(PlanParseError);
+      expect((caught as PlanParseError).message).toMatch(/^plan\.mdx line \d+, column \d+: /);
     } finally {
       await rm(planDir, { recursive: true, force: true });
     }
@@ -734,7 +729,7 @@ describe("interactive plan MDX loading", () => {
   test("inventories StateGallery ids with authored, generated, renderer, and canvas ids", async () => {
     const planDir = await mkdtemp(join(tmpdir(), "ve-ip-state-gallery-ids-"));
     try {
-      await writeFile(join(planDir, "plan.mdx"), `<Tabs id="tabs">First\n---\nSecond</Tabs>
+      await writeFile(join(planDir, "plan.mdx"), `<Tabs id="tabs">\nFirst\n---\nSecond\n</Tabs>
 <Callout id="shared">Authored block</Callout>
 <StateGallery id="states">
 <div title="A > B" id="tabs-panel-0"></div>
@@ -768,8 +763,10 @@ describe("interactive plan MDX loading", () => {
     try {
       await writeFile(join(planDir, "plan.mdx"), `<Callout id="shared">Authored block</Callout>
 <StateGallery id="states">
+${FENCE}html
 <!-- <div id="shared"></div> -->
 <div title="example id=shared > comparison"></div>
+${FENCE}
 </StateGallery>
 `);
 
@@ -823,7 +820,7 @@ describe("interactive plan MDX loading", () => {
   ])("rejects unterminated %s state before raw fragments can swallow following blocks", async (context, opening) => {
     const planDir = await mkdtemp(join(tmpdir(), `ve-ip-unclosed-${context}-`));
     try {
-      await writeFile(join(planDir, "plan.mdx"), `<StateGallery id="states">\n${opening}<div id="hidden"></div>\n</StateGallery>\n<Tabs id="tabs">\nFirst\n---\nSecond\n</Tabs>\n`);
+      await writeFile(join(planDir, "plan.mdx"), `<StateGallery id="states">\n${FENCE}html\n${opening}<div id="hidden"></div>\n${FENCE}\n</StateGallery>\n<Tabs id="tabs">\nFirst\n---\nSecond\n</Tabs>\n`);
       let message = "";
       try {
         await loadPlanFolder(planDir);

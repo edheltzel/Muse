@@ -6,7 +6,7 @@
     "mito/poncho-status-chips": "00c6fa8f53aef4b161503afd827c519351067ccb",
     "mito/poncho-charts": "553cb75628293853ba741f4ec4dca74a90bdd45e"
   },
-  "note": "Copied from unmerged Poncho branches. mito/poncho-charts contains mito/poncho-status-chips; its head adds only a README note over 8cdf762. Re-copy from Poncho master when both merge.",
+  "note": "Copied from unmerged Poncho branches. mito/poncho-charts contains mito/poncho-status-chips; its head adds only a README note over 8cdf762. Re-copy from Poncho master when both merge. document.css also includes the recorded uncommitted upstream contrast patch; all other files remain byte-identical to the recorded source.",
   "files": {
     "README.md": "9da0fcef140272bb2363e9521bc685dcc0f5971ba8db98bc981012ce01feaf26",
     "VERSION": "79e3f22ca37c7fdf4c29ae3648d6b008c3cb6547260a453409275470919dc674",
@@ -36,7 +36,7 @@
     "astro/Tabs.astro": "3f7d70b5454f3e18c1ae7e59f8fa33d6507e4a29611751794ada65b497f764c7",
     "astro/ThemeScript.astro": "694b37534d8022d9e6ad5f92217d364436a56d33666bdd7c3015d0f34f68f9a4",
     "astro/Timeline.astro": "fbf334f0d059972c7f6530bd0538507faa97cb26850f1c096ebbb1ba5bded7aa",
-    "document.css": "383890aaafc0b1bbf608dddebfab3640c3b9ff86ead480da5f1c42a12566e992",
+    "document.css": "379fe5500efac0cefd19bb09e7bc6e0f69496522faa2e91b1674290e446be1d2",
     "document.ts": "7aa6df3a8d96eaac60324e819f8039dabc119c5e35f419f82104ea70c883724b",
     "patterns.css": "d44ba79f8d6107dc224dd7c9ce0640ec86a9d054f30f25b2187535f9391f5667",
     "react/document.tsx": "cce3e63162a38e71e781c34e6ee69ae827c066915aeb9d432ff8321201c6c85e",
@@ -45,5 +45,17 @@
     "tabs.js": "f257a9ac4cdbd07db9372f49b84813d4351a81244e958a66a88b7993f20ed4c6",
     "tailwind.css": "6e2b0d63d836e68c6d4e645b3b9f081306a98ef73a66e728e5e5d00efc3f04b6",
     "tokens.css": "6cbd83ed9452e6d39dc72b8b69cad818508060793ee5ccbf95918e0a5a88d449"
-  }
+  },
+  "localPatches": [
+    {
+      "file": "document.css",
+      "upstreamRepo": "https://github.com/edheltzel/Poncho",
+      "upstreamBase": "f6d7e60",
+      "upstreamBranch": "fix/document-step-code-contrast",
+      "status": "uncommitted",
+      "change": "Set inline prose code to --ink on --soft instead of inherited muted ink.",
+      "originalSha256": "383890aaafc0b1bbf608dddebfab3640c3b9ff86ead480da5f1c42a12566e992",
+      "sha256": "379fe5500efac0cefd19bb09e7bc6e0f69496522faa2e91b1674290e446be1d2"
+    }
+  ]
 }

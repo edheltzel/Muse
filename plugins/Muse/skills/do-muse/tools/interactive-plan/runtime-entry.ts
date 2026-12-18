@@ -18,6 +18,11 @@ if (command === "render") {
   const outputs = renderer === "poncho" ? await (await import("./render-page")).renderPageFile(planDir) : await renderPlanFolder(planDir);
   console.log(`Rendered ${outputs.indexPath}`);
   console.log(`Static ${outputs.staticExportPath}`);
+  const parseError = "parseError" in outputs ? (outputs.parseError as Error | undefined) : undefined;
+  if (parseError) {
+    console.error(`Plan did not parse: ${parseError.message}`);
+    process.exitCode = 1;
+  }
 } else if (command === "serve") {
   const port = portArg === undefined ? undefined : Number(portArg);
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535)) usage();

@@ -1,7 +1,7 @@
-import { compile } from "@mdx-js/mdx";
+import { basename } from "node:path";
 
 import { registry } from "../../../../components/registry.generated";
-import { parseFrontmatter } from "./mdx-loader";
+import { frontmatterLineCount, inspectMdxBody, parseFrontmatter, preparePlan } from "./mdx-loader";
 import { MDX_COMPONENT_NAMES } from "./shared";
 
 /**
@@ -66,6 +66,13 @@ function textOf(node: TreeNode): string {
   return (node.children ?? []).map(textOf).join("");
 }
 
+function hasPipeRow(text: string): boolean {
+  return text.split("\n").some((line) => {
+    const cells = line.split("|").map((cell) => cell.trim()).filter(Boolean);
+    return cells.length >= 2;
+  });
+}
+
 function hasChildElement(node: TreeNode, name: string): boolean {
   return (node.children ?? []).some((child) => child.name === name || hasChildElement(child, name));
 }
@@ -80,15 +87,21 @@ function classify(node: TreeNode, lineOffset: number, route: Route): void {
     const nativeOnly = NATIVE_NAMES.has(name) && !LEGACY_NAMES.has(name);
     if (legacyOnly) route.interactive.push(usage);
     else if (nativeOnly) route.document.push(usage);
-    else if (name === "Callout") {
+    else if (name === "PlanSummary" || name === "RiskRegister" || name === "DecisionMatrix" || name === "Wireframe") {
+      const native = hasAttr(node, name === "PlanSummary" ? "label" : "caption");
+      if (native) route.document.push(usage);
+      else route.interactive.push(usage);
+    } else if (name === "Callout") {
       const tone = attrString(node, "tone");
       if (tone !== undefined && !NATIVE_CALLOUT_TONES.has(tone)) route.interactive.push(usage);
     } else if (name === "Table") {
+      const native = hasAttr(node, "caption") || hasAttr(node, "columns") || CHIP_CELL.test(textOf(node));
       if (hasAttr(node, "title")) route.interactive.push(usage);
-      if (hasAttr(node, "caption") || hasAttr(node, "columns") || CHIP_CELL.test(textOf(node))) route.document.push(usage);
+      if (native) route.document.push(usage);
+      else if (!hasAttr(node, "title") && hasPipeRow(textOf(node))) route.interactive.push(usage);
     } else if (name === "Tabs") {
       if (hasAttr(node, "title")) route.interactive.push(usage);
-      else if (!hasChildElement(node, "Tab") && textOf(node).trimStart().startsWith("file:")) route.interactive.push(usage);
+      else if (!hasChildElement(node, "Tab")) route.interactive.push(usage);
     } else if (name === "FileTree") {
       if (hasAttr(node, "title")) route.interactive.push(usage);
       else if (hasAttr(node, "entries")) route.document.push(usage);
@@ -97,62 +110,15 @@ function classify(node: TreeNode, lineOffset: number, route: Route): void {
   for (const child of node.children ?? []) classify(child, lineOffset, route);
 }
 
-function stripCode(source: string): string {
-  return source
-    .replace(/^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)\s*$/gm, "")
-    .replace(/`[^`\n]*`/g, "``");
-}
-
-function lineAt(source: string, index: number): number {
-  return source.slice(0, index).split("\n").length;
-}
-
-function regexRoute(source: string): Route {
-  const stripped = stripCode(source);
-  const route: Route = { interactive: [], document: [] };
-  const collect = (target: PartUsage[], pattern: RegExp) => {
-    for (const match of stripped.matchAll(pattern)) {
-      target.push({ name: match[1], line: lineAt(stripped, match.index ?? 0), column: 1 });
-    }
-  };
-  const legacyOnly = [...LEGACY_NAMES].filter((name) => !NATIVE_NAMES.has(name));
-  collect(route.interactive, new RegExp(`<(${legacyOnly.join("|")})[\\s/>]`, "g"));
-  if (/<(?:Table|Tabs|FileTree)\s[^>]*\btitle=/.test(stripped)) {
-    route.interactive.push({ name: "Table/Tabs/FileTree title", line: 1, column: 1 });
-  }
-  if (/<Tabs\b[^>]*>\s*file:/.test(stripped)) route.interactive.push({ name: "Tabs", line: 1, column: 1 });
-  if (/<Callout\b[^>]*\btone\s*=\s*(?:["']decision["']|\{\s*["']decision["']\s*\})/.test(stripped)) {
-    route.interactive.push({ name: "Callout", line: 1, column: 1 });
-  }
-  const nativeOnly = [...NATIVE_NAMES].filter((name) => !LEGACY_NAMES.has(name));
-  collect(route.document, new RegExp(`<(${nativeOnly.join("|")})[\\s/>]`, "g"));
-  if (/<Table\b[^>]*\bcaption=/.test(stripped) || CHIP_CELL.test(stripped)) {
-    route.document.push({ name: "Table", line: 1, column: 1 });
-  }
-  return route;
-}
-
 export async function planNeedsInteractiveRenderer(
   source: string,
   path: string,
   extraInteractivePart?: string,
 ): Promise<boolean> {
   const { body } = parseFrontmatter(source);
-  const lineOffset = source.endsWith(body)
-    ? (source.slice(0, source.length - body.length).match(/\n/g)?.length ?? 0)
-    : 0;
-  let route: Route;
-  try {
-    const captured: Route = { interactive: [], document: [] };
-    const capture = () => (tree: TreeNode) => {
-      classify(tree, lineOffset, captured);
-    };
-    await compile(body, { format: "mdx", remarkPlugins: [capture] as never });
-    route = captured;
-  } catch {
-    route = regexRoute(body);
-    for (const part of [...route.interactive, ...route.document]) part.line += lineOffset;
-  }
+  const lineOffset = frontmatterLineCount(source, body);
+  const route: Route = { interactive: [], document: [] };
+  await inspectMdxBody(preparePlan(source, basename(path)).source, basename(path), (tree) => classify(tree as TreeNode, lineOffset, route));
   if (extraInteractivePart) route.interactive.push({ name: extraInteractivePart, line: 1, column: 1 });
   if (route.interactive.length && route.document.length) throw mixedError(path, route);
   return route.interactive.length > 0;

@@ -1,3 +1,4 @@
+import { renderReview, reviewStyles } from "./review-render";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -5,8 +6,8 @@ import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotic
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
-import { loadPlanFolder, type LoadedPlanFolder } from "./mdx-loader";
-import { validateRenderedHtmlIds } from "./schema";
+import { confinedRelativePath, loadPlanFolder, PlanParseError, type LoadedPlanFolder } from "./mdx-loader";
+import { collectHtmlIds, validateRenderedHtmlIds } from "./schema";
 import { getRendererOwnedIdsByRole, MDX_COMPONENT_META, MDX_COMPONENT_NAMES } from "./shared";
 
 const defaultShell = `<!DOCTYPE html>
@@ -80,31 +81,36 @@ export async function renderPlanHtml(
   const colors = await loadDesignColors(design);
   const designDir = join(import.meta.dir, "../../../../design");
   const [tokens, review] = await Promise.all(["patterns/tokens.css", "review.css"].map((file) => readFile(join(designDir, file), "utf8")));
-  const themedStyle = `${tokens}\n${review}\n:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
+  const themedStyle = `${plan.plan.review || plan.canvas?.review ? reviewStyles : ""}${tokens}\n${review}\n:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const componentExplorer = plan.manifest.kind === "styleguide";
-  const content = [
-    renderBlocks(plan.plan.blocks, { staticMode, componentExplorer }),
-    plan.canvas ? `<section class="ve-ip-block ve-ip-card" id="canvas"><div class="ve-ip-label">Canvas</div><h2>Canvas</h2>${renderBlocks(plan.canvas.blocks, { staticMode, componentExplorer: false })}</section>` : "",
-    staticMode ? await renderFontNotices() : "",
-  ].join("\n");
   const fonts = await fontFaceCss(staticMode);
   const reviewSync = staticMode
     ? ""
     : `<section class="ve-ip-review-sync" data-review-sync aria-live="polite"><strong data-review-sync-title>Loading saved review…</strong><span data-review-sync-detail>Review controls unlock after server state and comments load.</span><button type="button" data-review-retry hidden>Retry</button></section>`;
-  const html = template
-    .replaceAll("{{TITLE}}", escapeHtml(plan.manifest.title))
-    .replaceAll("{{KIND}}", escapeHtml(plan.manifest.kind))
-    .replaceAll("{{SUBTITLE}}", componentExplorer ? "A human-facing reference for every renderer-owned MDX component." : staticMode ? "Static export. Interactive persistence requires the local review bridge." : "Local interactive review surface.")
-    .replaceAll("{{REVIEW_AUTHORITY}}", staticMode ? "static" : "loading")
-    .replaceAll("{{EXPLORER}}", componentExplorerFor(plan))
-    .replaceAll("{{REVIEW_SYNC}}", reviewSync)
-    .replaceAll("{{NAV}}", navFor(plan))
-    .replaceAll("{{CONTENT}}", content)
-    .replaceAll("{{FONTS}}", fonts)
-    .replaceAll("{{STYLE}}", themedStyle)
-    .replaceAll("{{MERMAID_URL}}", MERMAID_URL)
-    .replaceAll("{{MERMAID_SRI}}", MERMAID_SHA384)
-    .replaceAll("{{CLIENT}}", staticMode ? staticPlanClientScript : interactivePlanClientScript);
+  const shellSlots: Record<string, string> = {
+    TITLE: escapeHtml(plan.manifest.title),
+    KIND: escapeHtml(plan.manifest.kind),
+    SUBTITLE: componentExplorer ? "A human-facing reference for every renderer-owned MDX component." : staticMode ? "Static export. Interactive persistence requires the local review bridge." : "Local interactive review surface.",
+    REVIEW_AUTHORITY: staticMode ? "static" : "loading",
+    EXPLORER: componentExplorerFor(plan),
+    REVIEW_SYNC: reviewSync,
+    NAV: navFor(plan),
+    FONTS: fonts,
+    STYLE: themedStyle,
+    MERMAID_URL,
+    MERMAID_SRI: MERMAID_SHA384,
+    CLIENT: staticMode ? staticPlanClientScript : interactivePlanClientScript,
+  };
+  const fillShell = (content: string): string =>
+    template.replace(/\{\{([A-Z_]+)\}\}/g, (match, name: string) => (name === "CONTENT" ? content : shellSlots[name] ?? match));
+  const ids = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])].map((block) => block.id);
+  if (plan.plan.review || plan.canvas?.review) ids.push(...collectHtmlIds(fillShell("")));
+  const content = [
+    renderReview(renderBlocks(plan.plan.reviewBlocks ?? plan.plan.blocks, { staticMode, componentExplorer }), plan.plan.review, "muse-review", ids),
+    plan.canvas ? `<section class="ve-ip-block ve-ip-card" id="canvas"><div class="ve-ip-label">Canvas</div><h2>Canvas</h2>${renderReview(renderBlocks(plan.canvas.reviewBlocks ?? plan.canvas.blocks, { staticMode, componentExplorer: false }), plan.canvas.review, "canvas-review", ids)}</section>` : "",
+    staticMode ? await renderFontNotices() : "",
+  ].join("\n");
+  const html = fillShell(content);
   const blocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const componentExplorerBlocks = componentExplorer ? new Set(plan.plan.blocks) : undefined;
   const expectedIds = blocks.map(({ id }) => id);
@@ -122,13 +128,82 @@ export async function renderPlanHtml(
   return html;
 }
 
+function renderParseErrorPage(error: PlanParseError): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+<title>Plan could not be parsed</title>
+<style>
+:root { color-scheme: light dark; --page: #f3f1ea; --ink: #1d1c19; --muted: #5d5a52; --line: #d9d5c9; }
+@media (prefers-color-scheme: dark) { :root { --page: #161512; --ink: #ecebe6; --muted: #a8a59b; --line: #3a3832; } }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif; }
+main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; }
+p { color: var(--muted); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 6px; padding: 1rem; font: 14px/1.45 "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
+</style>
+</head>
+<body>
+<main data-plan-parse-error>
+<h1>This plan could not be parsed</h1>
+<p>${escapeHtml(error.file)}, line ${error.line}, column ${error.column}</p>
+<pre>${escapeHtml(error.reason)}</pre>
+<p>Fix the MDX at that line, then render again. No review controls are shown until the plan parses.</p>
+<ul>
+<li>JSON or code in prose or in a legacy <code>Tabs</code> panel: put it in a fenced code block (three backticks and a language such as <code>json</code>), or escape each brace as <code>\\{</code>.</li>
+<li>A bare <code>&lt;</code> such as <code>Latency &lt;100ms</code>: write <code>\\&lt;</code> or <code>&amp;lt;</code>.</li>
+<li>An HTML comment: use an MDX comment, <code>{/* note */}</code>.</li>
+<li>Code, JSON or HTML inside a part such as <code>AnnotatedCode</code>, <code>Tabs</code> or <code>Wireframe</code>: wrap that body in a fenced code block inside the part.</li>
+<li>A component shown as an example: put it in a fenced code block, never in a <code>&lt;div&gt;</code>, <code>&lt;pre&gt;</code> or an indented line.</li>
+</ul>
+</main>
+</body>
+</html>
+`;
+}
+
+async function manifestDist(rootDir: string): Promise<string | undefined> {
+  try {
+    const dist = (JSON.parse(await readFile(join(rootDir, "visual-explainer.json"), "utf8")) as { dist?: unknown }).dist;
+    return typeof dist === "string" && confinedRelativePath(rootDir, dist) ? dist : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeParseErrorPage(rootDir: string, error: PlanParseError) {
+  const page = renderParseErrorPage(error);
+  const dists = [...new Set(["dist", (await manifestDist(rootDir)) ?? "dist"])];
+  const outputs = await Promise.all(dists.map(async (dist) => {
+    const distDir = join(rootDir, dist);
+    await mkdir(distDir, { recursive: true });
+    const indexPath = join(distDir, "index.html");
+    const staticExportPath = join(distDir, "static-export.html");
+    await Promise.all([writeFile(indexPath, page), writeFile(staticExportPath, page)]);
+    return { indexPath, staticExportPath };
+  }));
+  return { ...outputs[outputs.length - 1], parseError: error };
+}
+
 export async function renderPlanFolder(
   rootDir: string,
   design?: DesignResolveOptions,
-): Promise<{ indexPath: string; staticExportPath: string }> {
+): Promise<{ indexPath: string; staticExportPath: string; parseError?: PlanParseError }> {
   const file = (await stat(rootDir)).isFile();
   const mdx = join(rootDir, "plan.mdx");
   if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir, undefined, design);
+  try {
+    return await renderInteractiveOrDocument(rootDir, mdx, design);
+  } catch (error) {
+    if (error instanceof PlanParseError) return writeParseErrorPage(rootDir, error);
+    throw error;
+  }
+}
+
+async function renderInteractiveOrDocument(rootDir: string, mdx: string, design?: DesignResolveOptions) {
   const source = await readFile(mdx, "utf8");
   const extraInteractivePart = await Bun.file(join(rootDir, "canvas.mdx")).exists()
     ? "canvas.mdx"

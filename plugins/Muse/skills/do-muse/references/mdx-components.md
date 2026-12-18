@@ -2,6 +2,49 @@
 
 Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). The review components and older recipes below use the interactive plan renderer with the same Poncho tokens. Keep review blocks and document recipes in separate plans until the registries are unified.
 
+## Document recipes and offline diagrams
+
+Use [PlanSummary](../../../components/PlanSummary/README.md) with a label and StatusBoard items. For [DecisionMatrix](../../../components/DecisionMatrix/README.md) and [RiskRegister](../../../components/RiskRegister/README.md), use a caption and pipe rows without headers. The older title-based forms below still use the review bridge.
+
+```mdx
+<DecisionMatrix caption="Delivery options" criteria={[{label:"Speed",weight:60},{label:"Cost",weight:40}]} chosen="Rail">
+Rail | 4 | 5
+Road | 5 | 2
+</DecisionMatrix>
+
+<RiskRegister caption="Delivery risks">
+Delay | [warn] Medium | [stop] High | Reserve a backup route
+Damage | [ok] Low | [warn] Medium | Inspect on arrival
+</RiskRegister>
+
+<PlanSummary label="Delivery plan" items={[{label:"Parcels",value:"120"},{label:"Arrival",value:"Friday"}]}>
+Ship by **rail** and reserve a fallback route.
+</PlanSummary>
+```
+
+[Mermaid](../../../components/Mermaid/README.md) builds SVG images offline. Unsupported syntax displays the original source instead. Zoom, drag to pan, and expand are optional enhancements.
+
+```mdx
+<Mermaid caption="From draft to approval" source={`flowchart LR
+  A[Draft] --> B[Review]
+  B --> C[Approve]`} />
+```
+
+[Wireframe](../../../components/Wireframe/README.md) takes a descriptive `caption` and an `html` string. It validates the fragment against the shared allowlist and renders an inert preview. Do not rely on inline styles.
+
+## Charts and dated events
+
+Use [Chart](../../../components/Chart/README.md) for a bar or line chart. Each series names a numeric key in every row. Supply a takeaway in `summary`. The chart includes a caption and an expandable data table. Use [Timeline](../../../components/Timeline/README.md) with [Event](../../../components/Event/README.md) for dated work, or Steps for an undated sequence.
+
+```mdx
+<Chart kind="bar" title="Retries by day" summary="Retries fell from 12 on Monday to 4 on Tuesday." x="day" series={[{key:"retries",label:"Retries"}]} data={[{day:"Monday",retries:12},{day:"Tuesday",retries:4}]} />
+
+<Timeline label="Retry rollout">
+<Event date="2026-12-14" title="Canary" status="done">Enabled retries for one region.</Event>
+<Event date="2026-12-16" title="Expansion" status="current">Watch the queue.</Event>
+</Timeline>
+```
+
 ## Review components
 
 - `ApprovalGate` — approve/needs-revision controls and handoff generation.
@@ -79,4 +122,39 @@ Component IDs require explicit string values and are document-wide HTML identifi
 
 Raw `Wireframe` and `StateGallery` fragments accept only an allowlist of inert HTML (`tools/interactive-plan/raw-html-policy.ts`): text, layout, table, and form-control elements with a fixed attribute set. Scripts, embedded documents (`iframe`, `object`, `embed`), document-level elements (`base`, `meta`, `link`, `style`, `form`), `svg`, `math`, event handlers, `data-*` attributes, `srcdoc`, and `formaction` are rejected. Links allow `http`, `https`, `mailto`, `tel`, and relative URLs; images allow `http`, `https`, relative URLs, and base64 `data:image/png|gif|jpeg|webp`. `style` attributes may not use `url()`, `@import`, `expression()`, CSS escapes, or comments. Fragments must also leave HTML comments and `textarea` closed; `plaintext` is rejected. Unterminated tokenizer states are rejected before they can swallow following components. Component tags must also be complete and have matching closing tags.
 
-Simple PascalCase tags matching the supported names above are Muse components. Dotted and namespaced JSX names such as `<Tabs.Panel>` and `<UI:Callout>` remain opaque authored content. An exact supported name followed by any other continuation, such as `<Tabs!>` or `<Callout=>`, is malformed and rejected. Literal-body components—including `AnnotatedCode`, `Tabs`, and `DiffTabs`—preserve supported-looking tags and template-literal examples as content rather than interpreting them as nested Muse blocks. A standalone matching close inside a literal body is provisional: the parser tries close candidates in source order and backtracks until the remainder is a valid component document. Authors may therefore show a literal `</Tabs>`, `</DiffTabs>`, or `</AnnotatedCode>` line unchanged when a later matching line closes the containing component; multiple following literal-body components remain independently parsed.
+Simple PascalCase tags matching the supported names above are Muse components. Dotted and namespaced JSX names such as `<Tabs.Panel>` and `<UI:Callout>` remain opaque authored content. An exact supported name followed by any other continuation, such as `<Tabs!>` or `<Callout=>`, is malformed and rejected.
+
+## Parsing is strict MDX
+
+Each `plan.mdx` and `canvas.mdx` is parsed once as MDX. There is no fallback: a file that is not valid MDX, or a component tag the MDX parse does not see as a real component, is not guessed at. Render then replaces both `dist/index.html` and `dist/static-export.html` with an error page naming the file, line, column and parse message, with no approval, question or checklist controls; `runtime.mjs render` exits 1; review state refuses to load. Earlier exports never stay on disk with live controls.
+
+Raw part bodies (`AnnotatedCode`, `DiffTabs`, `Tabs`, `Table`, `ApiSurface`, `DataModel`, `Wireframe`, `StateGallery` and the other list and diagram parts) must parse as MDX too. When a body holds code, JSON, `Record<string, string>`-style types, HTML that is not JSX, or a literal closing tag such as `</AnnotatedCode>`, wrap it in a fenced code block inside the part. The fence lines are dropped, so the part receives the plain body:
+
+````mdx
+<AnnotatedCode id="code" file="render.ts">
+```ts
+export function render(): { ok: true } { return { ok: true }; }
+```
+</AnnotatedCode>
+
+<Tabs id="config">
+Before
+```json
+{"version": 1}
+```
+---
+After
+new
+</Tabs>
+````
+
+Fenced HTML in `Wireframe` and `StateGallery` still passes the inert-HTML allowlist below. A `---` line inside a fenced `Tabs` or `DiffTabs` body still separates panels.
+
+Common errors and their one-line fix:
+
+- JSON or code with `{` in prose or a part body: put it in a fenced code block, or escape each brace as `\{`.
+- A bare `<`, such as `Latency <100ms`: write `\<100ms` or `&lt;100ms`.
+- An HTML comment `<!-- note -->`: use an MDX comment, `{/* note */}`.
+- An unclosed void element such as `<img src="x">` in a part: write `<img src="x" />` or fence the HTML.
+
+Known limits: MDX treats a component inside an HTML element such as `<div>` or `<pre>`, or on a line indented by four spaces, as a live component, not as an example. Show component examples only in fenced code blocks or inline code.

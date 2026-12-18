@@ -68,6 +68,7 @@ agent-handoff.json
 </FileTree>
 
 <AnnotatedCode id="code" title="Focused renderer contract" file="tools/interactive-plan/render.ts">
+```ts
 export async function renderPlanFolder(rootDir: string): Promise<{ indexPath: string; staticExportPath: string }> {
   const plan = await loadPlanFolder(rootDir);
   const distDir = join(rootDir, plan.manifest.dist);
@@ -75,6 +76,7 @@ export async function renderPlanFolder(rootDir: string): Promise<{ indexPath: st
   await writeFile(join(distDir, "index.html"), await renderPlanHtml(plan, false, shell));
   await writeFile(join(distDir, "static-export.html"), await renderPlanHtml(plan, true, shell));
 }
+```
 </AnnotatedCode>
 
 <DiffTabs id="diffs" title="Example review tabs">
@@ -114,11 +116,13 @@ Endpoint | Method | Purpose
 </ApiSurface>
 
 <DataModel id="data-model" title="Review state model">
+```text
 Field | Type | Notes
 status | draft / needs_revision / approved | Drives body data-review-status
 answers | Record<string, string> | QuestionForm persistence
 checklist | Record<string, boolean> | Checklist persistence
 unresolvedCommentIds | string[] | Approval-readiness signal
+```
 </DataModel>
 
 <BeforeAfter id="before-after" title="Before and after">

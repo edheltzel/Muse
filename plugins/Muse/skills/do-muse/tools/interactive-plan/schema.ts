@@ -59,6 +59,8 @@ export interface MdxBlock {
 }
 
 export interface ParsedPlanSource {
+  review?: import("./review-render").ReviewLayerView;
+  reviewBlocks?: MdxBlock[];
   frontmatter: Record<string, string>;
   blocks: MdxBlock[];
   raw: string;
@@ -367,6 +369,10 @@ function findUnterminatedRawContext(source: string): string | undefined {
     cursor = closingEnd + 1;
   }
   return undefined;
+}
+
+export function collectHtmlIds(html: string): string[] {
+  return htmlIdScopes(html, true).flatMap((scope) => scope.ids.map(({ value }) => value));
 }
 
 export function validateRenderedHtmlIds(html: string, expectedIds: readonly string[] = []): string[] {

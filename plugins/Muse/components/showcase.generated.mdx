@@ -4,7 +4,7 @@ title: Muse components
 
 # Muse components
 
-14 parts, each rendered from its own `example.mdx`.
+22 parts, each rendered from its own `example.mdx`.
 
 ## Callout
 
@@ -13,6 +13,12 @@ A note set apart from the text, with its tone word printed.
 <Callout tone="warn" title="Ship after QA">
 Retries don't start until the billing QA pass is signed.
 </Callout>
+
+## Chart
+
+A bar or line chart with an accessible description and a data table.
+
+<Chart kind="bar" title="Retries by day" summary="Retries fell from 12 on Monday to 4 on Tuesday." x="day" series={[{key:"retries",label:"Retries"}]} data={[{day:"Monday",retries:12},{day:"Tuesday",retries:4}]} />
 
 ## Code
 
@@ -31,6 +37,15 @@ A code listing with its file name and language, and highlighted lines.
 }`}
 />
 
+## DecisionMatrix
+
+A weighted comparison with an explicit choice.
+
+<DecisionMatrix caption="Delivery options" criteria={[{label:"Speed",weight:60},{label:"Cost",weight:40}]} chosen="Rail">
+Rail | 4 | 5
+Road | 5 | 2
+</DecisionMatrix>
+
 ## Diff
 
 A unified diff with added and removed lines marked by sign and by ins and del.
@@ -46,6 +61,14 @@ A unified diff with added and removed lines marked by sign and by ins and del.
      if (await pay(charge)) return true;
    }`}
 />
+
+## Event
+
+One dated item inside Timeline: done, current or todo.
+
+<Timeline label="Billing migration">
+<Event date="2026-12" title="Cutover" status="todo">Move the last accounts.</Event>
+</Timeline>
 
 ## Figure
 
@@ -77,6 +100,31 @@ A folder tree with notes; folders are marked in text by a trailing slash.
     { name: "DESIGN.md", note: "section 9 is the skin" },
   ]}
 />
+
+## Mermaid
+
+An offline diagram with source, zoom, pan and expand controls.
+
+<Mermaid caption="From draft to approval" source={`flowchart LR
+  A[Draft] --> B[Review]
+  B --> C[Approve]`} />
+
+## PlanSummary
+
+Headline figures with a short explanation.
+
+<PlanSummary label="Delivery plan" items={[{label:"Parcels",value:"120"},{label:"Arrival",value:"Friday"}]}>
+Ship by **rail** and reserve a fallback route.
+</PlanSummary>
+
+## RiskRegister
+
+Risks with likelihood, impact and mitigation.
+
+<RiskRegister caption="Delivery risks">
+Delay | [warn] Medium | [stop] High | Reserve a backup route
+Damage | [ok] Low | [warn] Medium | Inspect on arrival
+</RiskRegister>
 
 ## Stat
 
@@ -180,3 +228,18 @@ Alternative views of one thing; every panel shows without JavaScript.
     Import each component from `design/patterns/astro`.
   </Tab>
 </Tabs>
+
+## Timeline
+
+A dated sequence of events with printed status labels.
+
+<Timeline label="Retry rollout">
+<Event date="2026-12-14" title="Canary" status="done">Enabled retries for one region.</Event>
+<Event date="2026-12-16" title="Expansion" status="current">Watch the queue.</Event>
+</Timeline>
+
+## Wireframe
+
+A non-interactive HTML mockup with a descriptive caption.
+
+<Wireframe caption="Receipt preview: payment confirmed above the order details" html={`<section><strong>Payment confirmed</strong><p>Order 1024</p></section>`} />

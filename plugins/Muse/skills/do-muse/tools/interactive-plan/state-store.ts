@@ -351,7 +351,7 @@ async function capturePlanAuthority(planDir: string): Promise<PlanAuthority> {
     return {
       root,
       files,
-      plan: loadPlanFolderFromSources(planDir, {
+      plan: await loadPlanFolderFromSources(planDir, {
         plan: planSource.bytes!.toString("utf8"),
         canvas: canvasSource.bytes?.toString("utf8"),
         manifest: manifestSource.bytes?.toString("utf8"),

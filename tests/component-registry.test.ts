@@ -9,6 +9,14 @@ const root = join(import.meta.dir, "..");
 const componentsDir = join(root, "plugins/Muse/components");
 const MARKERS: Record<string, string> = {
   Callout: 'data-block="callout"',
+  DecisionMatrix: 'data-block="table"',
+  RiskRegister: 'data-block="table"',
+  PlanSummary: 'data-block="callout"',
+  Mermaid: 'class="muse-diagram"',
+  Wireframe: 'class="muse-wireframe"',
+  Chart: 'data-block="chart"',
+  Event: 'data-block="event"',
+  Timeline: 'data-block="timeline"',
   Code: 'data-block="code"',
   Diff: 'data-block="diff"',
   FileTree: 'data-block="tree"',
@@ -23,7 +31,21 @@ const MARKERS: Record<string, string> = {
   Table: 'data-block="table"',
   Tabs: 'data-block="tabs"',
 };
-const PONCHO_PARTS = ["Callout", "Code", "Diff", "Figure", "FileTree", "Stat", "Stats", "StatusBoard", "StatusChip", "Step", "Steps", "Tab", "Table", "Tabs"];
+const PONCHO_PARTS = Object.keys(MARKERS).sort();
+
+async function withRegistryCopy(run: (dir: string) => Promise<void>) {
+  const temp = await mkdtemp(join(root, "node_modules", ".muse-registry-"));
+  const dir = join(temp, "components");
+  try {
+    await cp(componentsDir, dir, { recursive: true });
+    for (const file of ["skills/do-muse/tools/interactive-plan/raw-html-policy.ts", "design/patterns/document.ts"]) {
+      await cp(join(componentsDir, "..", file), join(temp, file));
+    }
+    await run(dir);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
 
 async function renderError(source: string, path = "docs/plan.mdx"): Promise<string> {
   const error = await renderPage({ source, format: "mdx", path }).catch((caught: unknown) => caught);
@@ -45,9 +67,7 @@ describe("component registry", () => {
   });
 
   test("a new component folder makes the registry stale until it is regenerated", async () => {
-    const dir = await mkdtemp(join(root, "node_modules", ".muse-registry-"));
-    try {
-      await cp(componentsDir, dir, { recursive: true });
+    await withRegistryCopy(async (dir) => {
       await cp(join(dir, "Callout"), join(dir, "Notice"), { recursive: true });
       await writeFile(join(dir, "Notice/schema.ts"), (await Bun.file(join(dir, "Callout/schema.ts")).text()).replace('name: "Callout"', 'name: "Notice"'));
       await writeFile(join(dir, "Notice/example.mdx"), '<Notice tone="tip" title="New">A new part.</Notice>\n');
@@ -56,22 +76,16 @@ describe("component registry", () => {
       expect(stale).toContain("showcase.generated.mdx");
       await generateRegistry(dir);
       expect(await staleRegistryFiles(dir)).toEqual([]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   test("a schema whose name does not match its folder is refused", async () => {
-    const dir = await mkdtemp(join(root, "node_modules", ".muse-registry-"));
-    try {
-      await cp(componentsDir, dir, { recursive: true });
+    await withRegistryCopy(async (dir) => {
       await writeFile(join(dir, "Callout/schema.ts"), (await Bun.file(join(dir, "Callout/schema.ts")).text()).replace('name: "Callout"', 'name: "Callouts"'));
       const error = await generateRegistry(dir).catch((caught: unknown) => caught);
       expect(String(error)).toContain("Callout/schema.ts");
       expect(String(error)).toContain("Callouts");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    });
   });
 });
 
@@ -104,9 +118,9 @@ describe("prop validation names file, line and column", () => {
   });
 
   test("an unknown component lists the known ones", async () => {
-    const message = await renderError("# Plan\n\n<PlanSummary title=\"x\" />\n");
+    const message = await renderError("# Plan\n\n<UnknownSummary title=\"x\" />\n");
     expect(message).toContain("docs/plan.mdx:3:1");
-    expect(message).toContain("PlanSummary");
+    expect(message).toContain("UnknownSummary");
     expect(message).toContain("Callout");
   });
 
@@ -299,7 +313,7 @@ describe("every example renders", () => {
     });
   }
 
-  test("the generated showcase shows all twelve parts", async () => {
+  test("the generated showcase includes the core document blocks", async () => {
     const source = await Bun.file(join(componentsDir, "showcase.generated.mdx")).text();
     const html = await renderPage({ source, format: "mdx", path: "showcase.generated.mdx" });
     for (const kind of ["callout", "figure", "table", "code", "diff", "tabs", "tab", "steps", "step", "tree", "stats"]) {

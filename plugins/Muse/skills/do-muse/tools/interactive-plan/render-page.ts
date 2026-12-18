@@ -1,3 +1,5 @@
+import { diagramScript } from "./diagram-client";
+import { prepareReview, renderReview, reviewTitle, reviewStyles } from "./review-render";
 import { compile, run } from "@mdx-js/mdx";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join, relative } from "node:path";
@@ -62,15 +64,17 @@ export interface RenderedPages {
 }
 
 export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
-  const { frontmatter, body } = parseFrontmatter(input.source);
-  const title = pageTitle(body, frontmatter, input.title);
-  const content = await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(input.source, body));
+  const { source, view } = prepareReview(input.source, input.format);
+  const { frontmatter, body } = parseFrontmatter(source);
+  const title = reviewTitle(pageTitle(body, frontmatter, input.title), view);
+  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body)), view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
+  if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
   const colors = await loadDesignColors(input.design);
-  const accentOverride = `:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
+  const accentOverride = `${view ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const fonts = await fontFaceCss(true);
   const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
@@ -103,7 +107,7 @@ ${styles}
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
-<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
+<footer><details class="muse-notices"><summary>Font licenses</summary>${notices}</details></footer>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>

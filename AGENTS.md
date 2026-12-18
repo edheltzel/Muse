@@ -83,12 +83,16 @@ agent-handoff.*            generated after approval
 
 `renderPlanFolder` selects the same default for render and serve, without a flag. Plain Markdown and registered MDX documents use `render-page.ts`. Only render trusted MDX: it executes at build time. Folders with compatibility blocks, a canvas or a review manifest keep the plan loader, review bridge and `design/review.css`. Both surfaces use Poncho. Keep `plugins/Muse/design/DESIGN.md` and the shipped fallback in sync; do not edit the copied patterns.
 
+`review-render.ts` prepares private text anchors before routing, strict loading and document compilation. Keep original text in ParsedPlanSource.raw and blocks for handoffs. Only reviewBlocks may contain private anchors. Checklist and question marks belong on labels, never keys or policies. Resolve anchors only after rendering, independently for plan and canvas. Both exports must retain thread links without registering author-facing review components. Verify with vp run test tests/poncho-review.test.ts.
+
+The copied Poncho patterns include the local inline-code contrast patch recorded in `plugins/Muse/design/poncho-source.json`. Keep `--ink` on `--soft` until the upstream commit replaces that patch.
+
 Core source files:
 
 - `shared.ts` defines the supported MDX component names.
 - `schema.ts` defines manifest, state, comments, and handoff types.
 - `design.ts` resolves DESIGN.md (project, `~/.agents/DESIGN.md`, shipped default) and parses hex color tokens for the renderer.
-- `mdx-loader.ts` parses frontmatter and component blocks.
+- `mdx-loader.ts` parses frontmatter and component blocks. Parsing is strict: one MDX parse per file, no fallback. Any parse or component-scan failure is a positioned `PlanParseError`; `render.ts` then overwrites both exports with a control-free error page and review state refuses to load. Raw part bodies that are not MDX go in a fenced code block inside the part; the loader drops the fence lines. Components inside HTML elements or four-space-indented lines are live (MDX semantics), so examples belong in fences. Rules and fixes: `references/mdx-components.md` "Parsing is strict MDX".
 - `components.ts` renders MDX blocks to HTML.
 - `client.ts` owns browser interactions: theme toggle, Mermaid rendering, zoom/pan, tabs, persistence handlers.
 - `render.ts` creates `dist/index.html` and `dist/static-export.html`.
@@ -97,6 +101,12 @@ Core source files:
 - `runtime.mjs` is the committed Bun bundle used from cached plugin copies; `vp run visual-plan:build` must keep it synchronized and self-contained.
 - `state-store.ts` persists local reviewer state.
 - `handoff.ts` generates agent handoff files.
+
+## Document registry
+
+The document route identifies PlanSummary by label and DecisionMatrix/RiskRegister/Wireframe by caption; legacy forms continue through the review bridge. Mermaid uses beautiful-mermaid at build time, emits isolated SVG images in both palettes and exposes the original source even on parse failure. beautiful-mermaid 1.1.3 rejects `;` statement separators and reads `A-->B` as a node named `A--`, so `Mermaid/render.tsx` splits top-level `;` and spaces arrows in flowcharts first. Expanded diagrams trap focus and Escape returns it to Expand; the client binds only `[data-muse-diagram-root]`. Keep the script hash in the document CSP and test both exports with scripts disabled.
+
+`plugins/Muse/components/` owns the Poncho MDX wrappers. Run `vp run registry:gen` after schema or example edits and `vp run registry:check` before shipping. Chart renders its own figure and data table. Timeline accepts only Event children with valid ISO calendar dates or months. Verify with `vp run test tests/component-registry.test.ts tests/chart-timeline.test.ts`.
 
 ## Component-library fixture
 
