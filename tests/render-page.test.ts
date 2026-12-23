@@ -281,3 +281,13 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
     }
   });
 });
+
+test("R1-01 MDX imports resolve next to the document", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "muse-r1-01-"));
+  await writeFile(join(dir, "values.js"), "export const total = 42;\n");
+  const file = join(dir, "plan.mdx");
+  await writeFile(file, 'import { total } from "./values.js"\n\n# Total {total}\n');
+  const result = await renderPageFile(file);
+  expect((result as { parseError?: Error }).parseError).toBeUndefined();
+  expect(await readFile(result.indexPath, "utf8")).toContain("Total 42");
+});

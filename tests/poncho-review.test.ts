@@ -99,3 +99,19 @@ test("offline diagrams and reviewed document recipes share both exports", async 
     expect(html.includes("\uE000mr")).toBe(false);
   }
 });
+
+test("R1-02 protected literals stay out of review threads and cannot be resolved", async () => {
+  const { saveFeedback, version } = await import("../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review");
+  const source = 'Live {>>yes<<}{id="c1" by="Ed" at="2026-12-23T12:00:00Z"}\n\n<Code code={\'{>>literal code prop<<}{id="c2" by="Ed" at="2026-12-23T12:00:00Z"}\'} />\n';
+  const pages = await renderPages({ source, format: "mdx" });
+  for (const html of [pages.index, pages.staticExport]) {
+    expect(html.includes('data-review-summary="c1"')).toBe(true);
+    expect(html.includes('data-review-summary="c2"')).toBe(false);
+  }
+  const file = join(await mkdtemp(join(tmpdir(), "poncho-r1-02-")), "plan.mdx");
+  await writeFile(file, source);
+  for (const action of ["resolve", "reply"] as const) {
+    await expect(saveFeedback(file, { action, targetId: "c2", message: "ok", version: version(source) })).rejects.toThrow("not a review comment");
+  }
+  expect(await readFile(file, "utf8")).toBe(source);
+});
