@@ -261,24 +261,25 @@ describe("coding-agent packaging", () => {
   });
 
   test("ships DESIGN.md as the Muse default and resolves project then home then shipped", async () => {
-    const { resolveDesignMdPath, SHIPPED_DESIGN_MD } = await import(
+    const { loadDesignColors, parseDesignColors, resolveDesignMdPath, SHIPPED_DESIGN_MD } = await import(
       "../plugins/Muse/skills/do-muse/tools/interactive-plan/design.ts"
     );
     const design = await readFile(join(repoRoot, "plugins/Muse/DESIGN.md"), "utf8");
     const skill = await readFile(join(repoRoot, "plugins/Muse/skills/do-muse/SKILL.md"), "utf8");
 
-    expect(design).toContain("name: Muse default");
-    expect(design).toContain("Space Grotesk");
-    expect(design).toContain("Barlow Condensed");
-    expect(design).toContain("Tanker is out");
+    expect(design).toContain("name: Muse default (Poncho)");
+    expect(design).toContain("Inter Tight");
+    expect(design).toContain("JetBrains Mono");
+    expect(design).toContain("design/DESIGN.md");
     expect(skill).toContain("plugins/Muse/DESIGN.md");
     expect(skill).toContain("~/.agents/DESIGN.md");
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");
     expect(skill).toContain("If `plannotator` is on PATH");
     expect(skill).toContain("steer-chat is out of v1");
-    expect(await resolveDesignMdPath({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).toBe(
-      SHIPPED_DESIGN_MD,
-    );
+    expect(SHIPPED_DESIGN_MD).toBe(join(repoRoot, "plugins/Muse/DESIGN.md"));
+    expect((await loadDesignColors({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).primary).toBe("#e94e1b");
+    expect(parseDesignColors(design).primary).toBe("#e94e1b");
+    expect(await resolveDesignMdPath({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).toBe(SHIPPED_DESIGN_MD);
 
     const fixtureRoot = await mkdtemp(join(tmpdir(), "muse-design-"));
     try {

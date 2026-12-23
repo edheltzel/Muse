@@ -398,7 +398,7 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("interactive plan tabs in m
   test.each(["Wireframe", "StateGallery"] as const)("%s with an unmatched closing tag cannot cover the Approve button", async (type) => {
     const planDir = await mkdtemp(join(tmpdir(), "muse-overlay-"));
     try {
-      await writeFile(join(planDir, "plan.mdx"), `<${type} id="raw"></div><div style="position:fixed;inset:0;z-index:2147483647;background:red">overlay</div></${type}>\n<ApprovalGate id="approval">Approve this plan.</ApprovalGate>\n`);
+      await writeFile(join(planDir, "plan.mdx"), `<${type} id="raw">\n${"```"}html\n</div><div style="position:fixed;inset:0;z-index:2147483647;background:red">overlay</div>\n${"```"}\n</${type}>\n<ApprovalGate id="approval">Approve this plan.</ApprovalGate>\n`);
       const html = await renderPlanHtml(await loadPlanFolder(planDir));
       await withPage(async (page) => {
         await page.setViewport({ width: 1000, height: 2400 });

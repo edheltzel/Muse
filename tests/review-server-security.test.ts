@@ -179,7 +179,7 @@ describe("review server port selection", () => {
 
 describe("raw-body components accept only an allowlist of inert HTML", () => {
   const types = ["Wireframe", "StateGallery"];
-  const wrap = (type: string, body: string) => `<${type} id="raw">${body}</${type}>\n`;
+  const wrap = (type: string, body: string) => `<${type} id="raw">\n${"```"}html\n${body}\n${"```"}\n</${type}>\n`;
 
   const rejected: Array<[string, string, string]> = [
     ["a script element", "<script>alert(1)</script>", "script"],

@@ -1,14 +1,22 @@
+import { feedbackPanel, feedbackScript, feedbackStyles } from "./document-client";
+import { diagramScript } from "./diagram-client";
+import { prepareReview, renderReview, reviewTitle, reviewStyles } from "./review-render";
 import { compile, run } from "@mdx-js/mdx";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createElement, type ComponentType } from "react";
-import * as runtime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as runtime from "react/jsx-runtime";
 
+import { registry } from "../../../../components/registry.generated";
+import { bindComponents, remarkValidateComponents, type MusePayload } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
-import * as poncho from "../../../../design/patterns/react/document";
+import { fontFaceCss, readFontNotices } from "./assets";
 import { escapeHtml } from "./components";
-import { parseFrontmatter } from "./mdx-loader";
+import { loadDesignColors, type DesignResolveOptions } from "./design";
+import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
+import { writeParseErrorPage } from "./render";
 
 export type PageFormat = "md" | "mdx";
 
@@ -16,8 +24,12 @@ export interface PageInput {
   source: string;
   format: PageFormat;
   title?: string;
+  path?: string;
   staticMode?: boolean;
+  reviewVersion?: string;
+  design?: DesignResolveOptions;
 }
+
 
 export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
 const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
@@ -37,10 +49,23 @@ function pageTitle(body: string, frontmatter: Record<string, string>, fallback?:
   return frontmatter.title || body.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1] || fallback || "Untitled";
 }
 
-async function renderContent(body: string, format: PageFormat): Promise<string> {
-  const code = String(await compile(body, { format, outputFormat: "function-body" }));
-  const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof poncho }> };
-  return renderToStaticMarkup(createElement(Content, { components: poncho }));
+function lineOffset(source: string, body: string): number {
+  return source.endsWith(body) ? (source.slice(0, source.length - body.length).match(/\n/g)?.length ?? 0) : 0;
+}
+
+async function renderContent(
+  body: string,
+  format: PageFormat,
+  path: string,
+  offset: number,
+  prepared?: PreparedPageRender,
+): Promise<string> {
+  const payloads = prepared?.payloads ?? new Map<string, MusePayload>();
+  const components = bindComponents(registry, payloads);
+  const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, payloads, path, lineOffset: offset }] as const] : [];
+  const code = prepared?.code ?? String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
+  const { default: Content } = (await run(code, { ...runtime, baseUrl: pathToFileURL(resolve(path)).href })) as { default: ComponentType<{ components: typeof components }> };
+  return renderToStaticMarkup(createElement(Content, { components }));
 }
 
 export interface RenderedPages {
@@ -48,25 +73,33 @@ export interface RenderedPages {
   staticExport: string;
 }
 
-export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
-  const { frontmatter, body } = parseFrontmatter(input.source);
-  const title = pageTitle(body, frontmatter, input.title);
-  const content = await renderContent(body, input.format);
+export async function renderPages(input: Omit<PageInput, "staticMode">, prepared?: PreparedPageRender): Promise<RenderedPages> {
+  const { source, view } = prepareReview(input.source, input.format);
+  const { frontmatter, body } = parseFrontmatter(source);
+  const title = reviewTitle(pageTitle(body, frontmatter, input.title), view);
+  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), prepared), view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
+  if (input.reviewVersion) scripts.push(feedbackScript);
+  if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
+  const colors = await loadDesignColors(input.design);
+  const accentOverride = `${input.reviewVersion ? feedbackStyles : ""}${view ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
+  const fonts = await fontFaceCss(true);
+  const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
     const styles = staticMode
-      ? styleSources.map((css) => `<style>${css}</style>`).join("")
-      : PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("");
-    const styleSrc = staticMode ? styleSources.map(sha256).join(" ") : "'self'";
+      ? `${styleSources.map((css) => `<style>${css}</style>`).join("")}<style>${accentOverride}</style>`
+      : `${PAGE_STYLESHEETS.map((file) => `<link rel="stylesheet" href="design/${file}">`).join("")}<style>${accentOverride}</style>`;
+    const styleSrc = staticMode ? `${styleSources.map(sha256).join(" ")} ${sha256(accentOverride)}` : `'self' ${sha256(accentOverride)}`;
     const csp = [
       "default-src 'none'",
-      `style-src ${styleSrc}`,
+      `style-src ${styleSrc} ${sha256(fonts)}`,
       "img-src 'self' data:",
-      "font-src 'self'",
+      "font-src 'self' data:",
       `script-src ${scripts.map(sha256).join(" ")}`,
+      ...(input.reviewVersion ? ["connect-src 'self'"] : []),
       "base-uri 'none'",
       "form-action 'none'",
     ].join("; ");
@@ -78,13 +111,15 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
+<style>${fonts}</style>
 ${styles}
 <script>${themeScript}</script>
 </head>
-<body>
+<body${input.reviewVersion ? ' data-version="' + escapeHtml(input.reviewVersion) + '"' : ""}>
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
+${input.reviewVersion ? feedbackPanel : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>
@@ -114,13 +149,28 @@ export function pageFormat(file: string): PageFormat {
   throw new Error(`Cannot render ${file}: only .md and .mdx files are supported`);
 }
 
-export async function renderPageFile(inputPath: string, outDir?: string): Promise<{ indexPath: string; staticExportPath: string }> {
+export async function renderPageFile(
+  inputPath: string,
+  outDir?: string,
+  design?: DesignResolveOptions, prepared?: PreparedPageRender
+): Promise<{ indexPath: string; staticExportPath: string; parseError?: PlanParseError }> {
   const source = await resolveSource(inputPath);
   const dist = outDir ?? source.outDir;
   const format = pageFormat(source.file);
-  const text = await readFile(source.file, "utf8");
+  const text = prepared?.source ?? await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
-  const pages = await renderPages({ source: text, format, title: fallback });
+  const frontmatterOffset = frontmatterLineCount(text, parseFrontmatter(text).body);
+  let pages: RenderedPages;
+  try {
+    pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file, design }, prepared);
+  } catch (error) {
+    const parseError = planParseError(error, relative(process.cwd(), source.file) || source.file, frontmatterOffset);
+    if (outDir === undefined && resolve(inputPath) !== resolve(source.file)) {
+      return writeParseErrorPage(dirname(source.file), parseError);
+    }
+    return writeParseErrorPage(dirname(resolve(dist)), parseError, [basename(resolve(dist))]);
+  }
+
   await mkdir(join(dist, "design"), { recursive: true });
   await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
     await mkdir(join(dist, "design", file, ".."), { recursive: true });
@@ -131,4 +181,9 @@ export async function renderPageFile(inputPath: string, outDir?: string): Promis
   await writeFile(indexPath, pages.index);
   await writeFile(staticExportPath, pages.staticExport);
   return { indexPath, staticExportPath };
+}
+export interface PreparedPageRender {
+  source: string;
+  code: string;
+  payloads: Map<string, MusePayload>;
 }

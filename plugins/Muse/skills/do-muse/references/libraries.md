@@ -556,7 +556,7 @@ When using anime.js, set initial opacity to 0 in CSS so elements don't flash bef
 
 ## Typography
 
-Always consume the resolved DESIGN.md. Space Grotesk for headlines, Barlow Condensed for body, labels, nav, and UI chrome. Same pairing in every mode. Do not rotate pairings. Tanker, Bricolage Grotesque, and Fragment Mono are out.
+Always consume the resolved DESIGN.md. Use Inter Tight for words and JetBrains Mono for data. Same pairing in every mode. Do not rotate pairings. Tanker, Bricolage Grotesque, and Fragment Mono are out.
 
 Google Fonts is optional. Do not make the CDN a hard render dependency — keep system fallbacks in the stack. Self-hosted OFL woff2 still counts.
 
@@ -570,13 +570,13 @@ Google Fonts is optional. Do not make the CDN a hard render dependency — keep 
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
 ```
 
 ```css
 :root {
-  --font-headline: "Space Grotesk", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-body: "Barlow Condensed", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --font-headline: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-body: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
 }
 ```

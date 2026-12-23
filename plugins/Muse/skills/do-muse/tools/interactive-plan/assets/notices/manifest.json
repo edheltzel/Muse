@@ -1,28 +1,40 @@
 {
   "assets": [
     {
-      "asset": "space-grotesk-latin-500-normal.woff2",
-      "package": "@fontsource/space-grotesk",
-      "version": "5.2.10",
-      "notice": "notices/fontsource-space-grotesk-5.2.10-LICENSE.txt"
+      "asset": "inter-tight-latin-400-normal.woff2",
+      "package": "@fontsource/inter-tight",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-inter-tight-5.3.1-LICENSE.txt"
     },
     {
-      "asset": "space-grotesk-latin-600-normal.woff2",
-      "package": "@fontsource/space-grotesk",
-      "version": "5.2.10",
-      "notice": "notices/fontsource-space-grotesk-5.2.10-LICENSE.txt"
+      "asset": "inter-tight-latin-500-normal.woff2",
+      "package": "@fontsource/inter-tight",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-inter-tight-5.3.1-LICENSE.txt"
     },
     {
-      "asset": "barlow-condensed-latin-400-normal.woff2",
-      "package": "@fontsource/barlow-condensed",
-      "version": "5.2.8",
-      "notice": "notices/fontsource-barlow-condensed-5.2.8-LICENSE.txt"
+      "asset": "inter-tight-latin-600-normal.woff2",
+      "package": "@fontsource/inter-tight",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-inter-tight-5.3.1-LICENSE.txt"
     },
     {
-      "asset": "barlow-condensed-latin-500-normal.woff2",
-      "package": "@fontsource/barlow-condensed",
-      "version": "5.2.8",
-      "notice": "notices/fontsource-barlow-condensed-5.2.8-LICENSE.txt"
+      "asset": "inter-tight-latin-700-normal.woff2",
+      "package": "@fontsource/inter-tight",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-inter-tight-5.3.1-LICENSE.txt"
+    },
+    {
+      "asset": "jetbrains-mono-latin-400-normal.woff2",
+      "package": "@fontsource/jetbrains-mono",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-jetbrains-mono-5.3.1-LICENSE.txt"
+    },
+    {
+      "asset": "jetbrains-mono-latin-600-normal.woff2",
+      "package": "@fontsource/jetbrains-mono",
+      "version": "5.3.1",
+      "notice": "notices/fontsource-jetbrains-mono-5.3.1-LICENSE.txt"
     }
   ]
 }

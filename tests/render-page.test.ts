@@ -48,7 +48,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("render-page: Poncho renderer behind a flag", () => {
+describe("render-page: Poncho document renderer", () => {
   test("a plain .md renders through compile, run and SSR into a Poncho page", async () => {
     const html = await renderPage({ source: markdown, format: "md" });
     expect(html).toStartWith("<!doctype html>");
@@ -171,7 +171,7 @@ describe("render-page runs each document once", () => {
 describe("runtime default path", () => {
   test("the legacy render does not load the Poncho renderer or React", async () => {
     const planDir = join(dir, "lazy");
-    await Bun.write(join(planDir, "plan.mdx"), "# Hello\n");
+    await Bun.write(join(planDir, "plan.mdx"), '<PlanSummary id="intro" title="Intro">Hello</PlanSummary>\n');
     const probe = join(dir, "loaded-probe.ts");
     await Bun.write(probe, 'process.on("exit", () => console.error(`LOADED ${Object.keys(require.cache).filter((k) => /react-dom|render-page\\.ts/.test(k)).length}`));\n');
     const proc = Bun.spawnSync(["bun", "--preload", probe, runtimeEntry, "render", planDir], { cwd: root });
@@ -280,4 +280,14 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
       await page.close();
     }
   });
+});
+
+test("R1-01 MDX imports resolve next to the document", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "muse-r1-01-"));
+  await writeFile(join(dir, "values.js"), "export const total = 42;\n");
+  const file = join(dir, "plan.mdx");
+  await writeFile(file, 'import { total } from "./values.js"\n\n# Total {total}\n');
+  const result = await renderPageFile(file);
+  expect((result as { parseError?: Error }).parseError).toBeUndefined();
+  expect(await readFile(result.indexPath, "utf8")).toContain("Total 42");
 });

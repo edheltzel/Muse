@@ -13,6 +13,8 @@
   },
   "include": [
     "plugins/Muse/**/*.ts",
+    "plugins/Muse/components/**/*.tsx",
+    "scripts/**/*.ts",
     "tests/**/*.ts",
     "vendor/**/*.ts",
     "vite.config.ts"

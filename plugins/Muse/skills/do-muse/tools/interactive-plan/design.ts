@@ -38,6 +38,10 @@ export async function resolveDesignMdPath(options: DesignResolveOptions = {}): P
   );
 }
 
+export async function loadDesignColors(options: DesignResolveOptions = {}): Promise<DesignColors> {
+  return parseDesignColors(await readFile(await resolveDesignMdPath(options), "utf8"));
+}
+
 export function parseDesignColors(markdown: string): DesignColors {
   const frontmatter = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!frontmatter) throw new Error("DESIGN.md is missing YAML frontmatter");
@@ -59,8 +63,4 @@ export function parseDesignColors(markdown: string): DesignColors {
   if (!primary) throw new Error("DESIGN.md colors.primary is required");
   if (!HEX_COLOR.test(primary)) throw new Error("DESIGN.md colors.primary must be a hex color");
   return { ...colors, primary };
-}
-
-export async function loadDesignColors(options: DesignResolveOptions = {}): Promise<DesignColors> {
-  return parseDesignColors(await readFile(await resolveDesignMdPath(options), "utf8"));
 }

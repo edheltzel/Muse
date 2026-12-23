@@ -37,6 +37,7 @@ function card(block: MdxBlock, className: string, body?: string): string {
 }
 
 function mdxSourceFor(block: MdxBlock): string {
+  if (block.mdxSource !== undefined) return block.mdxSource;
   const attrs = Object.entries(block.props).map(([key, value]) => {
     if (typeof value === "boolean") return value ? key : `${key}={false}`;
     if (typeof value === "number") return `${key}={${value}}`;
@@ -151,7 +152,7 @@ function renderQuestionForm(block: MdxBlock, context: RenderContext): string {
     const feedback = context.staticMode ? "" : persistenceFeedback(`answer:${id}`);
     return `<div class="ve-ip-field"><label class="ve-ip-question" data-question-id="${escapeHtml(id)}" data-readiness-policy="${readiness.value}"><span class="ve-ip-field-heading"><span>${escapeHtml(prompt)}</span>${readiness.html}</span><input name="${escapeHtml(id)}" data-question-mode="${escapeHtml(mode)}" ${reviewControlAttributes(context, `answer:${id}`)} /></label>${feedback}</div>`;
   }).join("");
-  return card(block, "ve-ip-card ve-ip-interactive", `<p class="ve-ip-readiness-copy">Required values gate approval; advisory values are saved but never block it.</p><form data-plan-questions>${questions}</form>`);
+  return card(block, "ve-ip-card ve-ip-interactive", `<p class="ve-ip-readiness-copy">Required values gate approval; advisory values are saved but never block it.</p><form data-plan-questions><fieldset class="ve-ip-group"><legend>Questions</legend>${questions}</fieldset></form>`);
 }
 
 function renderChecklist(block: MdxBlock, context: RenderContext): string {
@@ -161,7 +162,7 @@ function renderChecklist(block: MdxBlock, context: RenderContext): string {
     const feedback = context.staticMode ? "" : persistenceFeedback(`checklist:${id}`);
     return `<div class="ve-ip-check-row"><label class="ve-ip-check" data-readiness-policy="${readiness.value}"><input type="checkbox" data-checklist-id="${escapeHtml(id)}" ${reviewControlAttributes(context, `checklist:${id}`)} /> <span>${escapeHtml(label)}</span>${readiness.html}</label>${feedback}</div>`;
   }).join("");
-  return card(block, "ve-ip-card ve-ip-interactive", `<p class="ve-ip-readiness-copy">Required values gate approval; advisory values are saved but never block it.</p><div data-plan-checklist>${items}</div>`);
+  return card(block, "ve-ip-card ve-ip-interactive", `<p class="ve-ip-readiness-copy">Required values gate approval; advisory values are saved but never block it.</p><fieldset class="ve-ip-group" data-plan-checklist><legend>Checklist</legend>${items}</fieldset>`);
 }
 
 function renderApprovalGate(block: MdxBlock, context: RenderContext): string {

@@ -6,11 +6,10 @@
 <title>Architecture Diagram — Reference Template</title>
 <!--
   Layout skeleton for do-muse. Consume tokens from the resolved DESIGN.md.
-  Eldritch Dusk / Cthulhu — Space Grotesk headlines, Barlow Condensed body.
+  Poncho paper and ink: Inter Tight for words, JetBrains Mono for data.
   Key patterns demonstrated:
   - DESIGN.md tokens (not a per-template palette lottery)
   - Depth tiers: hero (input sources), default (mid sections), recessed (callout)
-  - Asymmetric background atmosphere (off-center gradient mesh)
   - Large heading (38px) for typographic contrast
   - Section cards with colored accent borders and dot labels
   - Vertical flow arrows between sections (inline SVG)
@@ -22,81 +21,81 @@
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
 <style>
   /* ============ THEME ============ */
   :root {
-    --font-headline: "Space Grotesk", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-    --font-body: "Barlow Condensed", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-    --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+    --font-headline: "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif;
+    --font-body: "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-    --bg: #f0f3f4;
-    --surface: #d5d9db;
-    --surface2: #e2e6e8;
-    --surface-elevated: #e2e6e8;
-    --border: #e2e6e8;
-    --border-bright: #c9cbcd;
-    --text: #1e2029;
-    --text-dim: #5b73dc;
-    --accent: #fb5bb6;
-    --accent-dim: color-mix(in srgb, #fb5bb6 12%, transparent);
-    --primary: #8a69f7;
-    --cyan: #0ad6ff;
-    --green: #38ff9f;
-    --green-dim: color-mix(in srgb, #38ff9f 10%, transparent);
-    --orange: #ffaf4d;
-    --orange-dim: color-mix(in srgb, #ffaf4d 10%, transparent);
-    --ok: #38ff9f;
-    --warn: #ffaf4d;
-    --danger: #fb5b66;
-    --red: #fb5b66;
-    --red-dim: color-mix(in srgb, #fb5b66 10%, transparent);
-    --sage: #38ff9f;
-    --sage-dim: color-mix(in srgb, #38ff9f 10%, transparent);
-    --teal: #0ad6ff;
-    --teal-dim: color-mix(in srgb, #0ad6ff 10%, transparent);
-    --plum: #fb5bb6;
-    --plum-dim: color-mix(in srgb, #fb5bb6 10%, transparent);
-    --code-bg: #e2e6e8;
-    --code-text: #1e2029;
-    --blue: #0ad6ff;
-    --blue-dim: color-mix(in srgb, #0ad6ff 10%, transparent);
+    --bg: #f3f1ea;
+    --surface: #faf9f4;
+    --surface2: #fffefa;
+    --surface-elevated: #fffefa;
+    --border: #d8d4c8;
+    --border-bright: #b9b4a5;
+    --text: #121210;
+    --text-dim: color-mix(in srgb, #121210 10%, transparent);
+    --accent: #e94e1b;
+    --accent-dim: color-mix(in srgb, #e94e1b 10%, transparent);
+    --primary: #121210;
+    --cyan: #1d5fbf;
+    --green: #1f7a3d;
+    --green-dim: color-mix(in srgb, #1f7a3d 10%, transparent);
+    --orange: #9a5b00;
+    --orange-dim: color-mix(in srgb, #9a5b00 10%, transparent);
+    --ok: #1f7a3d;
+    --warn: #9a5b00;
+    --danger: #b42318;
+    --red: #b42318;
+    --red-dim: color-mix(in srgb, #b42318 10%, transparent);
+    --sage: #1f7a3d;
+    --sage-dim: color-mix(in srgb, #1f7a3d 10%, transparent);
+    --teal: #1d5fbf;
+    --teal-dim: color-mix(in srgb, #1d5fbf 10%, transparent);
+    --plum: #e94e1b;
+    --plum-dim: color-mix(in srgb, #e94e1b 10%, transparent);
+    --code-bg: #ebe8df;
+    --code-text: #121210;
+    --blue: #1d5fbf;
+    --blue-dim: color-mix(in srgb, #1d5fbf 10%, transparent);
 
   }
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #212337;
-      --surface: #454759;
-      --surface2: #323449;
-      --surface-elevated: #323449;
-      --border: #323449;
-      --border-bright: #5b5c66;
-      --text: #ebfafa;
-      --text-dim: #7081d0;
-      --accent: #f265b5;
-      --accent-dim: color-mix(in srgb, #f265b5 14%, transparent);
-      --primary: #a48cf2;
-      --cyan: #04d1f9;
-      --green: #37f499;
-      --green-dim: color-mix(in srgb, #37f499 12%, transparent);
-      --orange: #f7c67f;
-      --orange-dim: color-mix(in srgb, #f7c67f 12%, transparent);
-      --ok: #37f499;
-      --warn: #f1fc79;
-      --danger: #f16c75;
-      --red: #f16c75;
-      --red-dim: color-mix(in srgb, #f16c75 12%, transparent);
-      --sage: #37f499;
-      --sage-dim: color-mix(in srgb, #37f499 12%, transparent);
-      --teal: #04d1f9;
-      --teal-dim: color-mix(in srgb, #04d1f9 12%, transparent);
-      --plum: #f265b5;
-      --plum-dim: color-mix(in srgb, #f265b5 12%, transparent);
-      --code-bg: #171928;
-      --code-text: #ebfafa;
-      --blue: #04d1f9;
-      --blue-dim: color-mix(in srgb, #04d1f9 12%, transparent);
+      --bg: #0d0d0c;
+      --surface: #141413;
+      --surface2: #1b1b19;
+      --surface-elevated: #1b1b19;
+      --border: #2a2926;
+      --border-bright: #46443e;
+      --text: #eceadf;
+      --text-dim: color-mix(in srgb, #eceadf 10%, transparent);
+      --accent: #ff7043;
+      --accent-dim: color-mix(in srgb, #ff7043 10%, transparent);
+      --primary: #eceadf;
+      --cyan: #7fb2ff;
+      --green: #5fd38a;
+      --green-dim: color-mix(in srgb, #5fd38a 10%, transparent);
+      --orange: #f5c542;
+      --orange-dim: color-mix(in srgb, #f5c542 10%, transparent);
+      --ok: #5fd38a;
+      --warn: #f5c542;
+      --danger: #f97066;
+      --red: #f97066;
+      --red-dim: color-mix(in srgb, #f97066 10%, transparent);
+      --sage: #5fd38a;
+      --sage-dim: color-mix(in srgb, #5fd38a 10%, transparent);
+      --teal: #7fb2ff;
+      --teal-dim: color-mix(in srgb, #7fb2ff 10%, transparent);
+      --plum: #ff7043;
+      --plum-dim: color-mix(in srgb, #ff7043 10%, transparent);
+      --code-bg: #1b1b19;
+      --code-text: #eceadf;
+      --blue: #7fb2ff;
+      --blue-dim: color-mix(in srgb, #7fb2ff 10%, transparent);
 
     }
   }
@@ -106,9 +105,6 @@
 
   body {
     background: var(--bg);
-    background-image:
-      radial-gradient(ellipse at 20% 0%, var(--accent-dim) 0%, transparent 50%),
-      radial-gradient(ellipse at 80% 100%, var(--sage-dim) 0%, transparent 40%);
     color: var(--text);
     font-family: var(--font-body);
     padding: 40px;
