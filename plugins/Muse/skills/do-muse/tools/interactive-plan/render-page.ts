@@ -4,6 +4,7 @@ import { prepareReview, renderReview, reviewTitle, reviewStyles } from "./review
 import { compile, run } from "@mdx-js/mdx";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as runtime from "react/jsx-runtime";
@@ -63,7 +64,7 @@ async function renderContent(
   const components = bindComponents(registry, payloads);
   const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, payloads, path, lineOffset: offset }] as const] : [];
   const code = prepared?.code ?? String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
-  const { default: Content } = (await run(code, { ...runtime, baseUrl: import.meta.url })) as { default: ComponentType<{ components: typeof components }> };
+  const { default: Content } = (await run(code, { ...runtime, baseUrl: pathToFileURL(resolve(path)).href })) as { default: ComponentType<{ components: typeof components }> };
   return renderToStaticMarkup(createElement(Content, { components }));
 }
 
