@@ -2,8 +2,8 @@ import { prepareReview } from "./review-render";
 import { compile } from "@mdx-js/mdx";
 import { readFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
-import { type MdxBlock, type ParsedPlanSource, type VisualPlanManifest, validateBlocks } from "./schema";
-import { splitLines, splitPipeFields, findUnquotedTagEnd, KNOWN_MDX_COMPONENTS, RAW_BODY_MDX_COMPONENTS } from "./shared";
+import { type MdxBlock, type ParsedPlanSource, type VisualPlanManifest, getRawHtmlFragmentIds, isValidHtmlId, validateBlocks } from "./schema";
+import { reviewComponentName, splitLines, splitPipeFields, KNOWN_MDX_COMPONENTS, RAW_BODY_MDX_COMPONENTS, findUnquotedTagEnd, getRendererOwnedIds } from "./shared";
 
 export interface LoadedPlanFolder {
   rootDir: string;
@@ -60,38 +60,7 @@ interface OpenComponent {
   type: string;
 }
 
-interface RawClosingTag {
-  end: number;
-  start: number;
-}
-
-function findRawClosingTags(body: string, cursor: number, type: string, fences: readonly SourceSpan[]): RawClosingTag[] {
-  const matches: RawClosingTag[] = [];
-  const starts = new Set<number>();
-  const addMatch = (start: number, end: number): void => {
-    if (end !== -1 && !starts.has(start) && !fences.some((fence) => start >= fence.start && start < fence.end)) {
-      starts.add(start);
-      matches.push({ start, end });
-    }
-  };
-
-  const standalone = new RegExp(`^[\\t ]*</${type}\\s*>[\\t ]*\\r?$`, "gm");
-  standalone.lastIndex = cursor;
-  for (let match = standalone.exec(body); match; match = standalone.exec(body)) {
-    const start = match.index + match[0].indexOf("<");
-    addMatch(start, body.indexOf(">", start));
-  }
-
-  const prefix = `</${type}`;
-  for (let start = body.indexOf(prefix, cursor); start !== -1; start = body.indexOf(prefix, start + prefix.length)) {
-    if (!/[\s>]/.test(body[start + prefix.length] ?? "")) continue;
-    addMatch(start, findUnquotedTagEnd(body, start + prefix.length));
-  }
-
-  return matches.sort((left, right) => left.start - right.start || left.end - right.end);
-}
-
-interface SourceSpan {
+export interface SourceSpan {
   start: number;
   end: number;
 }
@@ -130,133 +99,122 @@ function unfence(body: string, start: number, end: number, fences: readonly Sour
   return text + body.slice(cursor, end);
 }
 
-function scanComponentBlocks(body: string, literals: readonly SourceSpan[], fences: readonly SourceSpan[]): ScannedBlock[] {
+function scanComponentBlocks(body: string, literals: readonly SourceSpan[], fences: readonly SourceSpan[], elements: ReadonlyMap<number, MdxElementSpan>): ScannedBlock[] {
   function fail(detail: string, at: number): never {
     throw new ComponentSourceError(detail, at);
   }
-  function scan(cursor: number, open: OpenComponent | undefined, blocks: ScannedBlock[]): ScannedBlock[] {
-    for (; cursor < body.length;) {
-      if (open && RAW_BODY_MDX_COMPONENTS[open.type]) {
-        const closingTags = findRawClosingTags(body, cursor, open.type, fences);
-        if (!closingTags.length) {
-          const mismatched = body.slice(cursor).match(/^[\t ]*<\/([A-Z][A-Za-z0-9]*)\s*>[\t ]*$/m);
-          if (mismatched && KNOWN_MDX_COMPONENTS[mismatched[1]]) {
-            fail(`closing '${mismatched[1]}' does not match open '${open.type}'`, cursor + (mismatched.index ?? 0));
-          }
-          fail(`unclosed '${open.type}'`, open.start);
-        }
 
-        let finalError: unknown;
-        for (const closingTag of closingTags) {
-          const suffix = body.slice(closingTag.start + open.type.length + 2, closingTag.end);
-          if (suffix.trim()) {
-            finalError = new ComponentSourceError(`malformed closing '${open.type}'`, closingTag.start);
-            continue;
-          }
-          const props = parseAttrs(open.attrs);
-          const block: MdxBlock = {
-            id: typeof props.id === "string" ? props.id : "",
-            type: open.type,
-            props,
-            body: unfence(body, open.bodyStart, closingTag.start, fences).trim(),
-          };
-          try {
-            return scan(closingTag.end + 1, undefined, [...blocks, { block, start: open.start, end: closingTag.end + 1 }]);
-          } catch (error) {
-            finalError = error;
-          }
-        }
-        throw finalError;
+  const blocks: ScannedBlock[] = [];
+  let cursor = 0;
+  let open: OpenComponent | undefined;
+  while (cursor < body.length) {
+    if (open && RAW_BODY_MDX_COMPONENTS[open.type]) {
+      const element = elements.get(open.start);
+      if (!element || element.name !== open.type) fail(`unclosed '${open.type}'`, open.start);
+      const closeStart = body.lastIndexOf("</", element.end - 1);
+      if (closeStart < open.bodyStart) fail(`unclosed '${open.type}'`, open.start);
+      let nameStart = closeStart + 2;
+      while (/\s/.test(body[nameStart] ?? "")) nameStart++;
+      if (!body.startsWith(open.type, nameStart)) fail(`malformed closing '${open.type}'`, closeStart);
+      const nameEnd = nameStart + open.type.length;
+      const closeEnd = findUnquotedTagEnd(body, nameEnd);
+      if (closeEnd === -1 || body.slice(nameEnd, closeEnd).trim() || body.slice(closeEnd + 1, element.end).trim()) {
+        fail(`malformed closing '${open.type}'`, closeStart);
       }
-
-      const start = body.indexOf("<", cursor);
-      if (start === -1) break;
-      if (!open) {
-        const literal = literals.find((range) => start >= range.start && start < range.end);
-        if (literal) {
-          cursor = literal.end;
-          continue;
-        }
-      }
-      const candidate = body.slice(start);
-      const token = candidate.match(/^<(\/?)([A-Z][A-Za-z0-9]*)(?=[\s/>])/);
-      if (!token) {
-        const prefix = candidate.match(/^<(\/?)([A-Z][A-Za-z0-9]*)/);
-        if (prefix && KNOWN_MDX_COMPONENTS[prefix[2]]) {
-          const type = prefix[2];
-          const continuation = candidate[prefix[0].length];
-          if (continuation !== "." && continuation !== ":") {
-            const detail = continuation === undefined
-              ? `incomplete tag '<${prefix[1]}${type}'`
-              : `illegal continuation '${continuation}' after supported component name '${type}'`;
-            fail(detail, start);
-          }
-        }
-        cursor = start + 1;
-        continue;
-      }
-
-      const closing = token[1] === "/";
-      const type = token[2];
-      const supported = Boolean(KNOWN_MDX_COMPONENTS[type]);
-      const tagEnd = findUnquotedTagEnd(body, start + token[0].length);
-      if (tagEnd === -1) {
-        fail(`incomplete tag '<${closing ? "/" : ""}${type}'`, start);
-      }
-      const suffix = body.slice(start + token[0].length, tagEnd);
-      const selfClosing = /\/\s*$/.test(suffix);
-      cursor = tagEnd + 1;
-
-      if (open && KNOWN_MDX_COMPONENTS[open.type] && !supported) continue;
-
-      if (closing) {
-        if (suffix.trim()) {
-          fail(`malformed closing '${type}'`, start);
-        }
-        if (!open) fail(`unexpected closing '${type}'`, start);
-        if (open.type !== type) {
-          fail(`closing '${type}' does not match open '${open.type}'`, start);
-        }
-        const props = parseAttrs(open.attrs);
-        blocks.push({
-          block: {
-            id: typeof props.id === "string" ? props.id : "",
-            type,
-            props,
-            body: body.slice(open.bodyStart, start).trim(),
-          },
-          start: open.start,
-          end: tagEnd + 1,
-        });
-        open = undefined;
-        continue;
-      }
-
-      if (open) {
-        if (supported) {
-          fail(`nested '${type}' inside '${open.type}' is not supported`, start);
-        }
-        continue;
-      }
-
-      const attrs = selfClosing ? suffix.replace(/\/\s*$/, "") : suffix;
-      if (selfClosing) {
-        const props = parseAttrs(attrs);
-        blocks.push({ block: { id: typeof props.id === "string" ? props.id : "", type, props, body: "" }, start, end: tagEnd + 1 });
-      } else {
-        open = { attrs, bodyStart: tagEnd + 1, start, type };
-      }
+      const props = parseAttrs(open.attrs);
+      const block: MdxBlock = {
+        id: typeof props.id === "string" ? props.id : "",
+        type: open.type,
+        props,
+        body: unfence(body, open.bodyStart, closeStart, fences).trim(),
+        mdxSource: body.slice(open.start, element.end),
+      };
+      blocks.push({ block, start: open.start, end: element.end });
+      cursor = element.end;
+      open = undefined;
+      continue;
     }
 
-    if (open) fail(`unclosed '${open.type}'`, open.start);
-    return blocks;
+    const start = body.indexOf("<", cursor);
+    if (start === -1) break;
+    const literal = literals.find((range) => start >= range.start && start < range.end);
+    if (literal) {
+      cursor = literal.end;
+      continue;
+    }
+    const candidate = body.slice(start);
+    const token = candidate.match(/^<\s*(\/\s*)?([A-Z][A-Za-z0-9]*)(?=[\s/>])/);
+    if (!token) {
+      const prefix = candidate.match(/^<\s*(\/\s*)?([A-Z][A-Za-z0-9]*)/);
+      if (prefix && KNOWN_MDX_COMPONENTS[prefix[2]]) {
+        const type = prefix[2];
+        const closing = Boolean(prefix[1]);
+        const continuation = candidate[prefix[0].length];
+        if (continuation !== "." && continuation !== ":") {
+          const detail = continuation === undefined
+            ? `incomplete tag '<${closing ? "/" : ""}${type}'`
+            : `illegal continuation '${continuation}' after supported component name '${type}'`;
+          fail(detail, start);
+        }
+      }
+      cursor = start + 1;
+      continue;
+    }
+
+    const closing = Boolean(token[1]);
+    const type = reviewComponentName(token[2]);
+    const supported = Boolean(KNOWN_MDX_COMPONENTS[type]);
+    const tagEnd = findUnquotedTagEnd(body, start + token[0].length);
+    if (tagEnd === -1) {
+      fail(`incomplete tag '<${closing ? "/" : ""}${type}'`, start);
+    }
+    const suffix = body.slice(start + token[0].length, tagEnd);
+    const selfClosing = /\/\s*$/.test(suffix);
+    cursor = tagEnd + 1;
+
+    if (open && KNOWN_MDX_COMPONENTS[open.type] && !supported) continue;
+
+    if (closing) {
+      if (suffix.trim()) fail(`malformed closing '${type}'`, start);
+      if (!open) fail(`unexpected closing '${type}'`, start);
+      if (open.type !== type) fail(`closing '${type}' does not match open '${open.type}'`, start);
+      const props = parseAttrs(open.attrs);
+      blocks.push({
+        block: {
+          id: typeof props.id === "string" ? props.id : "",
+          type,
+          props,
+          body: body.slice(open.bodyStart, start).trim(),
+          mdxSource: body.slice(open.start, tagEnd + 1),
+        },
+        start: open.start,
+        end: tagEnd + 1,
+      });
+      open = undefined;
+      continue;
+    }
+
+    if (open) {
+      if (supported) fail(`nested '${type}' inside '${open.type}' is not supported`, start);
+      continue;
+    }
+
+    const attrs = selfClosing ? suffix.replace(/\/\s*$/, "") : suffix;
+    if (selfClosing) {
+      const props = parseAttrs(attrs);
+      blocks.push({ block: { id: typeof props.id === "string" ? props.id : "", type, props, body: "", mdxSource: body.slice(start, tagEnd + 1) }, start, end: tagEnd + 1 });
+    } else {
+      open = { attrs, bodyStart: tagEnd + 1, start, type };
+    }
   }
 
-  return scan(0, undefined, []);
+  if (open) fail(`unclosed '${open.type}'`, open.start);
+  return blocks;
 }
 
 type AstNode = {
   type?: string;
+  name?: string;
   children?: AstNode[];
   position?: { start?: { offset?: number }; end?: { offset?: number } };
 };
@@ -293,7 +251,12 @@ export function frontmatterLineCount(source: string, body: string): number {
   return source.endsWith(body) ? (source.slice(0, source.length - body.length).match(/\n/g)?.length ?? 0) : 0;
 }
 
-function planParseError(error: unknown, file: string, lineOffset: number): PlanParseError {
+export function planParseError(error: unknown, file: string, lineOffset: number): PlanParseError {
+  if (error instanceof PlanParseError) return error;
+  if (error instanceof Error && error.name === "ComponentError") {
+    const at = /:(\d+):(\d+) /.exec(error.message);
+    return new PlanParseError(file, Number(at?.[1] ?? 1), Number(at?.[2] ?? 1), error.message);
+  }
   const place = error as { line?: number; column?: number; reason?: string; message?: string };
   return new PlanParseError(
     file,
@@ -304,17 +267,25 @@ function planParseError(error: unknown, file: string, lineOffset: number): PlanP
 }
 
 /**
-/**
  * Parses a plan body as MDX for inspection, once. A body that is not valid
  * MDX fails closed with a PlanParseError: no raw scan guesses its controls.
  */
-export async function inspectMdxBody(source: string, file: string, inspect: (tree: AstNode) => void): Promise<void> {
+export async function inspectMdxBody(source: string, file: string, inspect: (tree: AstNode) => void): Promise<MdxSourceInspection> {
   const { body } = parseFrontmatter(source);
+  let inspection: MdxSourceInspection | undefined;
   try {
-    await compile(body, { format: "mdx", remarkPlugins: [() => inspect] as never });
+    await compile(body, {
+      format: "mdx",
+      remarkPlugins: [() => (tree: AstNode) => {
+        inspect(tree);
+        inspection = inspectMdxTree(tree);
+      }] as never,
+    });
   } catch (error) {
     throw planParseError(error, file, frontmatterLineCount(source, body));
   }
+  if (!inspection) throw new Error(`MDX inspection did not produce an AST for ${file}`);
+  return inspection;
 }
 
 function parseErrorAt(source: string, body: string, file: string, at: number, reason: string): PlanParseError {
@@ -325,16 +296,8 @@ function parseErrorAt(source: string, body: string, file: string, at: number, re
 const JSX_ELEMENT_TYPES = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 const CODE_BLOCK_TYPES = new Set(["code"]);
 
-async function inspectSource(source: string, file: string) {
-  let literals: SourceSpan[] = [];
-  let fences: SourceSpan[] = [];
-  let elements = new Set<number>();
-  await inspectMdxBody(source, file, (tree) => {
-    literals = collectLiterals(tree, MDX_LITERAL_NODE_TYPES);
-    fences = collectLiterals(tree, CODE_BLOCK_TYPES);
-    elements = new Set(collectLiterals(tree, JSX_ELEMENT_TYPES).map((span) => span.start));
-  });
-  return { literals, fences, elements };
+async function inspectSource(source: string, file: string): Promise<MdxSourceInspection> {
+  return inspectMdxBody(source, file, () => {});
 }
 
 interface PlanSourceDraft {
@@ -359,13 +322,13 @@ export function preparePlan(raw: string, file: string) {
   }
 }
 
-async function draftMdxSource(raw: string, file: string): Promise<PlanSourceDraft> {
+async function draftMdxSource(raw: string, file: string, inspection?: MdxSourceInspection): Promise<PlanSourceDraft> {
   const { source, view: review } = preparePlan(raw, file);
   const { frontmatter, body } = parseFrontmatter(source);
-  const { literals, fences, elements } = await inspectSource(source, file);
+  const { literals, fences, elements } = inspection ?? await inspectSource(source, file);
   let scanned: ScannedBlock[];
   try {
-    scanned = scanComponentBlocks(body, literals, fences);
+    scanned = scanComponentBlocks(body, literals, fences, elements);
   } catch (error) {
     if (error instanceof ComponentSourceError) throw parseErrorAt(source, body, file, error.at, error.message);
     throw error;
@@ -401,22 +364,31 @@ async function draftMdxSource(raw: string, file: string): Promise<PlanSourceDraf
  * Prose ids are allocated against one reserved set shared by every source of
  * a plan folder, so a plan and canvas with the same slug never collide.
  */
-function allocateProseIds(drafts: readonly PlanSourceDraft[]): ParsedPlanSource[] {
+function allocateProseIds(drafts: readonly PlanSourceDraft[], kind = drafts[0]?.parsed.frontmatter.kind): ParsedPlanSource[] {
   const taken = new Set<string>(["canvas"]);
+  if (kind === "styleguide") taken.add("component-explorer-title");
   const reserve = (id: string): void => {
     taken.add(id);
     taken.add(`${id}-title`);
   };
   for (const { parsed, prose } of drafts) {
     const proseBlocks = new Set(prose.map((entry) => entry.block));
-    for (const block of parsed.blocks) if (!proseBlocks.has(block)) reserve(block.id);
+    for (const block of parsed.blocks) {
+      if (proseBlocks.has(block)) continue;
+      reserve(block.id);
+      for (const id of getRendererOwnedIds(block)) taken.add(id);
+      for (const id of getRawHtmlFragmentIds(block)) taken.add(id);
+    }
   }
   let counter = 0;
   for (const { parsed, prose } of drafts) {
-    const slugBase = String(parsed.frontmatter.slug ?? "markdown-body");
+    const normalizedSlug = String(parsed.frontmatter.slug ?? "markdown-body")
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
+      .replace(/^-+/, "");
+    const slugBase = /^[A-Za-z]/.test(normalizedSlug) ? normalizedSlug : `plan-${normalizedSlug || "content"}`;
     for (const { block, preferredId } of prose) {
       let id = preferredId ?? "";
-      while (!id || taken.has(id) || taken.has(`${id}-title`)) {
+      while (!id || !isValidHtmlId(id) || taken.has(id) || taken.has(`${id}-title`)) {
         counter += 1;
         id = `${slugBase}-prose-${counter}`;
       }
@@ -521,13 +493,13 @@ function parseManifest(rootDir: string, plan: ParsedPlanSource, source?: string)
   return value as unknown as VisualPlanManifest;
 }
 
-export async function loadPlanFolderFromSources(rootDir: string, sources: PlanFolderSources): Promise<LoadedPlanFolder> {
+export async function loadPlanFolderFromSources(rootDir: string, sources: PlanFolderSources, inspections?: PlanSourceInspections): Promise<LoadedPlanFolder> {
   const drafts = await Promise.all([
-    draftMdxSource(sources.plan, "plan.mdx"),
-    ...(sources.canvas === undefined ? [] : [draftMdxSource(sources.canvas, "canvas.mdx")]),
+    draftMdxSource(sources.plan, "plan.mdx", inspections?.plan),
+    ...(sources.canvas === undefined ? [] : [draftMdxSource(sources.canvas, "canvas.mdx", inspections?.canvas)]),
   ]);
-  const [plan, canvas] = allocateProseIds(drafts);
-  const manifest = parseManifest(rootDir, plan, sources.manifest);
+  const manifest = parseManifest(rootDir, drafts[0].parsed, sources.manifest);
+  const [plan, canvas] = allocateProseIds(drafts, manifest.kind);
   const errors = validateBlocks([...plan.blocks, ...(canvas?.blocks ?? [])], canvas ? ["canvas"] : []);
   if (errors.length) throw new Error(`Invalid plan source:\n${errors.join("\n")}`);
   return { rootDir, manifest, plan, canvas };
@@ -549,4 +521,42 @@ export async function loadPlanFolder(rootDir: string): Promise<LoadedPlanFolder>
     readOptionalFile(join(rootDir, "visual-explainer.json")),
   ]);
   return loadPlanFolderFromSources(rootDir, { plan, canvas, manifest });
+}
+export interface MdxElementSpan extends SourceSpan {
+  name: string;
+}
+function collectMdxElements(tree: AstNode): Map<number, MdxElementSpan> {
+  const elements = new Map<number, MdxElementSpan>();
+  const visit = (node: AstNode): void => {
+    const start = node.position?.start?.offset;
+    const end = node.position?.end?.offset;
+    if (
+      node.type !== undefined
+      && JSX_ELEMENT_TYPES.has(node.type)
+      && typeof node.name === "string"
+      && typeof start === "number"
+      && typeof end === "number"
+    ) {
+      elements.set(start, { start, end, name: node.name });
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(tree);
+  return elements;
+}
+export interface MdxSourceInspection {
+  literals: SourceSpan[];
+  fences: SourceSpan[];
+  elements: Map<number, MdxElementSpan>;
+}
+export interface PlanSourceInspections {
+  plan?: MdxSourceInspection;
+  canvas?: MdxSourceInspection;
+}
+export function inspectMdxTree(tree: AstNode): MdxSourceInspection {
+  return {
+    literals: collectLiterals(tree, MDX_LITERAL_NODE_TYPES),
+    fences: collectLiterals(tree, CODE_BLOCK_TYPES),
+    elements: collectMdxElements(tree),
+  };
 }

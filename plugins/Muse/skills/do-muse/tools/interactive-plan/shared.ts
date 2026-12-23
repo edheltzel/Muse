@@ -1,3 +1,7 @@
+export function reviewComponentName(name: string): string {
+  return name === "Ask" ? "QuestionForm" : name === "Approve" ? "ApprovalGate" : name;
+}
+
 export const MDX_COMPONENT_NAMES = [
   "PlanSummary",
   "StatusDashboard",

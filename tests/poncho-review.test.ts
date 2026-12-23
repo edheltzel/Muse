@@ -87,8 +87,12 @@ test("offline diagrams and reviewed document recipes share both exports", async 
   await writeFile(join(root, "plan.mdx"), [text, ...examples].join("\n\n"));
   const result = await renderPlanFolder(root);
   expect(result.parseError).toBeUndefined();
-  for (const file of [result.indexPath, result.staticExportPath]) {
+  const files = [result.indexPath, result.staticExportPath];
+  const snapshots = await Promise.all(files.map(file => readFile(file, "utf8")));
+  expect((await renderPlanFolder(root)).parseError).toBeUndefined();
+  for (const [index, file] of files.entries()) {
     const html = await readFile(file, "utf8");
+    expect(html === snapshots[index]).toBe(true);
     expect(html.includes('class="muse-diagram"')).toBe(true);
     expect(html.includes('data-review-summary="c1"')).toBe(true);
     expect(html.includes("Mara.")).toBe(true);

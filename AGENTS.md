@@ -97,16 +97,18 @@ Core source files:
 - `client.ts` owns browser interactions: theme toggle, Mermaid rendering, zoom/pan, tabs, persistence handlers.
 - `render.ts` creates `dist/index.html` and `dist/static-export.html`.
 - `server.ts` serves the local review bridge.
-- `runtime-entry.ts` is the source entry for the installed-plugin runtime.
+- `runtime-entry.ts` is the source entry for the installed-plugin runtime. `plugins/Muse/muse open <path> --json` uses `open-review.ts` for one trusted document, not the plan server. Keep the capability URL off stdout, require loopback Host and matching Origin for mutations, and check source versions under the directory lock. Done Reviewing returns feedback, never approval. Verify the bundled command with `vp run test tests/open-review.browser.test.ts`.
 - `runtime.mjs` is the committed Bun bundle used from cached plugin copies; `vp run visual-plan:build` must keep it synchronized and self-contained.
 - `state-store.ts` persists local reviewer state.
 - `handoff.ts` generates agent handoff files.
+
+`Ask` and `Approve` normalize to `QuestionForm` and `ApprovalGate` before validation. Keep the source spelling for Copy MDX. `tests/review-controls.browser.test.ts` checks the live server, reload and approval handoffs. Run `tests/poncho-loader-regressions.test.ts` when changing routing, raw blocks or parse-error exports.
 
 ## Document registry
 
 The document route identifies PlanSummary by label and DecisionMatrix/RiskRegister/Wireframe by caption; legacy forms continue through the review bridge. Mermaid uses beautiful-mermaid at build time, emits isolated SVG images in both palettes and exposes the original source even on parse failure. beautiful-mermaid 1.1.3 rejects `;` statement separators and reads `A-->B` as a node named `A--`, so `Mermaid/render.tsx` splits top-level `;` and spaces arrows in flowcharts first. Expanded diagrams trap focus and Escape returns it to Expand; the client binds only `[data-muse-diagram-root]`. Keep the script hash in the document CSP and test both exports with scripts disabled.
 
-`plugins/Muse/components/` owns the Poncho MDX wrappers. Run `vp run registry:gen` after schema or example edits and `vp run registry:check` before shipping. Chart renders its own figure and data table. Timeline accepts only Event children with valid ISO calendar dates or months. Verify with `vp run test tests/component-registry.test.ts tests/chart-timeline.test.ts`.
+`plugins/Muse/components/` owns the Poncho MDX wrappers. Run `vp run registry:gen` after schema or example edits (it also updates the component index in `references/mdx-components.md`) and `vp run registry:check` before shipping. Chart renders its own figure and data table. Timeline accepts only Event children with valid ISO calendar dates or months. Verify with `vp run test tests/component-registry.test.ts tests/chart-timeline.test.ts`.
 
 ## Component-library fixture
 

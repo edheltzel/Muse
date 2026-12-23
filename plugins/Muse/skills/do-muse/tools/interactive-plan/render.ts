@@ -1,12 +1,13 @@
 import { renderReview, reviewStyles } from "./review-render";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { randomUUID } from "node:crypto";
 import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
-import { confinedRelativePath, loadPlanFolder, PlanParseError, type LoadedPlanFolder } from "./mdx-loader";
+import { confinedRelativePath, loadPlanFolderFromSources, PlanParseError, type LoadedPlanFolder } from "./mdx-loader";
 import { collectHtmlIds, validateRenderedHtmlIds } from "./schema";
 import { getRendererOwnedIdsByRole, MDX_COMPONENT_META, MDX_COMPONENT_NAMES } from "./shared";
 
@@ -174,17 +175,23 @@ async function manifestDist(rootDir: string): Promise<string | undefined> {
   }
 }
 
-async function writeParseErrorPage(rootDir: string, error: PlanParseError) {
+export async function writeParseErrorPage(rootDir: string, error: PlanParseError, outputDists?: readonly string[]) {
   const page = renderParseErrorPage(error);
-  const dists = [...new Set(["dist", (await manifestDist(rootDir)) ?? "dist"])];
-  const outputs = await Promise.all(dists.map(async (dist) => {
-    const distDir = join(rootDir, dist);
-    await mkdir(distDir, { recursive: true });
-    const indexPath = join(distDir, "index.html");
-    const staticExportPath = join(distDir, "static-export.html");
-    await Promise.all([writeFile(indexPath, page), writeFile(staticExportPath, page)]);
-    return { indexPath, staticExportPath };
+  const dists = [...new Set(outputDists ?? ["dist", (await manifestDist(rootDir)) ?? "dist"])];
+  for (const dist of dists) {
+    if (!confinedRelativePath(rootDir, dist)) throw new Error(`Parse-error output directory is outside the plan root: ${dist}`);
+  }
+  const distDirs = dists.map((dist) => join(rootDir, dist));
+  for (const distDir of distDirs) await assertNoSymlinkPath(rootDir, distDir);
+  await Promise.all(distDirs.map((distDir) => mkdir(distDir, { recursive: true })));
+
+  const outputs = distDirs.map((distDir) => ({
+    indexPath: join(distDir, "index.html"),
+    staticExportPath: join(distDir, "static-export.html"),
   }));
+  const targetPaths = outputs.flatMap(({ indexPath, staticExportPath }) => [indexPath, staticExportPath]);
+  for (const path of targetPaths) await assertNoSymlinkPath(rootDir, path);
+  await Promise.all(targetPaths.map((path) => writeAtomically(path, page)));
   return { ...outputs[outputs.length - 1], parseError: error };
 }
 
@@ -205,15 +212,20 @@ export async function renderPlanFolder(
 
 async function renderInteractiveOrDocument(rootDir: string, mdx: string, design?: DesignResolveOptions) {
   const source = await readFile(mdx, "utf8");
-  const extraInteractivePart = await Bun.file(join(rootDir, "canvas.mdx")).exists()
-    ? "canvas.mdx"
-    : await Bun.file(join(rootDir, "visual-explainer.json")).exists()
-      ? "visual-explainer.json"
-      : undefined;
-  const { planNeedsInteractiveRenderer } = await import("./routing");
-  const needsReview = await planNeedsInteractiveRenderer(source, mdx, extraInteractivePart);
-  if (!needsReview) return (await import("./render-page")).renderPageFile(rootDir, undefined, design);
-  const plan = await loadPlanFolder(rootDir);
+  const [canvas, manifest] = await Promise.all([
+    readOptionalSource(join(rootDir, "canvas.mdx")),
+    readOptionalSource(join(rootDir, "visual-explainer.json")),
+  ]);
+  const extraInteractivePart = canvas !== undefined ? "canvas.mdx" : manifest !== undefined ? "visual-explainer.json" : undefined;
+  const decision = await (await import("./routing")).inspectPlanRenderer(source, mdx, extraInteractivePart);
+  if (!decision.needsInteractiveRenderer) {
+    return (await import("./render-page")).renderPageFile(rootDir, undefined, design, {
+      source,
+      code: decision.code,
+      payloads: decision.payloads,
+    });
+  }
+  const plan = await loadPlanFolderFromSources(rootDir, { plan: source, canvas, manifest }, { plan: decision.inspection });
   const distDir = join(rootDir, plan.manifest.dist);
   await mkdir(distDir, { recursive: true });
   await copyFontAssets(distDir);
@@ -230,4 +242,42 @@ if (import.meta.main) {
   if (!dir) throw new Error("Usage: bun render.ts <plan-dir>");
   const result = await renderPlanFolder(dir);
   console.log(JSON.stringify(result, null, 2));
+}
+async function assertNoSymlinkPath(rootDir: string, targetPath: string): Promise<void> {
+  const rootPath = resolve(rootDir);
+  const relativePath = relative(rootPath, resolve(targetPath));
+  if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+    throw new Error(`Parse-error output path is outside the plan root: ${targetPath}`);
+  }
+
+  let current = await realpath(rootDir);
+  for (const segment of relativePath.split(sep).filter(Boolean)) {
+    current = join(current, segment);
+    try {
+      if ((await lstat(current)).isSymbolicLink()) {
+        throw new Error(`Refusing to write parse-error output through a symbolic link: ${targetPath}`);
+      }
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") break;
+      throw error;
+    }
+  }
+}
+async function writeAtomically(path: string, contents: string): Promise<void> {
+  const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, contents, { flag: "wx" });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+async function readOptionalSource(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
 }

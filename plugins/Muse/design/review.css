@@ -446,6 +446,8 @@ tr:last-child td { border-bottom: 0; }
 }
 .ve-ip-check input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent-sage); }
 .ve-ip-field, .ve-ip-check-row { margin-bottom: .85rem; }
+.ve-ip-group { margin: 0; border: 0; padding: 0; min-inline-size: 0; }
+.ve-ip-group legend { padding: 0; font-weight: 600; }
 .ve-ip-field .ve-ip-question, .ve-ip-check-row .ve-ip-check { margin-bottom: .3rem; }
 .ve-ip-readiness-copy {
   margin: 0 0 1rem;

@@ -29,6 +29,14 @@ muse is an agent skill for diagrams, visual plans, diff reviews, project recaps,
 - **Slide decks** when a walkthrough needs presentation pacing instead of a scrollable page.
 - **Component-library demos** that show every supported MDX block in one place.
 
+## Review one file
+
+From a checkout, run `plugins/Muse/muse open "Meeting notes.md" --json`. With the package executable on your path, use `muse open <file>`. Open only trusted MDX: it runs locally during rendering.
+
+Select unique plain prose on one line to comment or suggest a replacement. Clear the selection to comment on the document. Feedback, replies and resolutions are written directly into the file. If the file changes elsewhere, reload before submitting. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It does not approve a plan. Use the plan review server for approval and handoffs.
+
+For a headless session, add `--no-open --print-url`. The private loopback URL goes to stderr, leaving stdout for the event. The session ends on completion or after `--timeout <seconds>` if specified.
+
 ## See it locally
 
 Render or serve a folder containing `plan.md` or `plan.mdx`. Poncho is the default: warm paper, ink rules, Inter Tight and JetBrains Mono. No renderer flag is needed. [Design guide](plugins/Muse/design/DESIGN.md).

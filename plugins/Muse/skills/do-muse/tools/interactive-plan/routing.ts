@@ -1,8 +1,10 @@
 import { basename } from "node:path";
 
+import { compile } from "@mdx-js/mdx";
 import { registry } from "../../../../components/registry.generated";
-import { frontmatterLineCount, inspectMdxBody, parseFrontmatter, preparePlan } from "./mdx-loader";
-import { MDX_COMPONENT_NAMES } from "./shared";
+import { MusePayload, remarkValidateComponents } from "../../../../components/validate";
+import { frontmatterLineCount, preparePlan, inspectMdxTree, MdxSourceInspection, parseFrontmatter, planParseError } from "./mdx-loader";
+import { reviewComponentName, MDX_COMPONENT_NAMES, RAW_BODY_MDX_COMPONENTS } from "./shared";
 
 /**
  * Decide which renderer a plan folder needs by looking at the MDX parts the
@@ -61,9 +63,10 @@ function hasAttr(node: TreeNode, name: string): boolean {
   return node.attributes?.some((candidate) => candidate.type === "mdxJsxAttribute" && candidate.name === name) ?? false;
 }
 
-function textOf(node: TreeNode): string {
+function textOf(node: TreeNode, includeCode = true): string {
   if (node.type === "text") return node.value ?? "";
-  return (node.children ?? []).map(textOf).join("");
+  if (node.type === "code" || node.type === "inlineCode") return includeCode ? node.value ?? "" : "";
+  return (node.children ?? []).map((child) => textOf(child, includeCode)).join("");
 }
 
 function hasPipeRow(text: string): boolean {
@@ -78,7 +81,8 @@ function hasChildElement(node: TreeNode, name: string): boolean {
 }
 
 function classify(node: TreeNode, lineOffset: number, route: Route): void {
-  const name = node.name;
+  const name = node.name && reviewComponentName(node.name);
+  let opaqueRawBody = Boolean(name && RAW_BODY_MDX_COMPONENTS[name] && LEGACY_NAMES.has(name) && !NATIVE_NAMES.has(name));
   if (name) {
     const line = (node.position?.start?.line ?? 1) + lineOffset;
     const column = node.position?.start?.column ?? 1;
@@ -87,39 +91,91 @@ function classify(node: TreeNode, lineOffset: number, route: Route): void {
     const nativeOnly = NATIVE_NAMES.has(name) && !LEGACY_NAMES.has(name);
     if (legacyOnly) route.interactive.push(usage);
     else if (nativeOnly) route.document.push(usage);
-    else if (name === "PlanSummary" || name === "RiskRegister" || name === "DecisionMatrix" || name === "Wireframe") {
-      const native = hasAttr(node, name === "PlanSummary" ? "label" : "caption");
-      if (native) route.document.push(usage);
-      else route.interactive.push(usage);
+    else if (["PlanSummary", "RiskRegister", "DecisionMatrix", "Wireframe"].includes(name)) {
+      if (hasAttr(node, name === "PlanSummary" ? "label" : "caption")) route.document.push(usage);
+      else {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      }
     } else if (name === "Callout") {
       const tone = attrString(node, "tone");
       if (tone !== undefined && !NATIVE_CALLOUT_TONES.has(tone)) route.interactive.push(usage);
     } else if (name === "Table") {
-      const native = hasAttr(node, "caption") || hasAttr(node, "columns") || CHIP_CELL.test(textOf(node));
-      if (hasAttr(node, "title")) route.interactive.push(usage);
+      const hasTitle = hasAttr(node, "title");
+      const native = hasAttr(node, "caption") || hasAttr(node, "columns") || CHIP_CELL.test(textOf(node, false));
+      if (hasTitle) {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      }
       if (native) route.document.push(usage);
-      else if (!hasAttr(node, "title") && hasPipeRow(textOf(node))) route.interactive.push(usage);
+      else if (!hasTitle && hasPipeRow(textOf(node))) {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      }
     } else if (name === "Tabs") {
-      if (hasAttr(node, "title")) route.interactive.push(usage);
-      else if (!hasChildElement(node, "Tab")) route.interactive.push(usage);
+      if (hasAttr(node, "title")) {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      } else if (!hasChildElement(node, "Tab")) {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      }
     } else if (name === "FileTree") {
-      if (hasAttr(node, "title")) route.interactive.push(usage);
-      else if (hasAttr(node, "entries")) route.document.push(usage);
+      if (hasAttr(node, "title") || !hasAttr(node, "entries")) {
+        route.interactive.push(usage);
+        opaqueRawBody = Boolean(RAW_BODY_MDX_COMPONENTS[name]);
+      } else route.document.push(usage);
     }
   }
+  if (opaqueRawBody) return;
   for (const child of node.children ?? []) classify(child, lineOffset, route);
 }
 
+export async function inspectPlanRenderer(
+  source: string,
+  path: string,
+  extraInteractivePart?: string,
+): Promise<PlanRendererInspection> {
+  const prepared = preparePlan(source, basename(path));
+  const { body } = parseFrontmatter(prepared.source);
+  const lineOffset = frontmatterLineCount(prepared.source, body);
+  const route: Route = { interactive: [], document: [] };
+  if (extraInteractivePart) route.interactive.push({ name: extraInteractivePart, line: 1, column: 1 });
+  const payloads = new Map<string, MusePayload>();
+  const validateComponents = remarkValidateComponents({ registry, payloads, path, lineOffset });
+  let inspection: MdxSourceInspection | undefined;
+  let code: string;
+  try {
+    code = String(await compile(body, {
+      format: "mdx",
+      outputFormat: "function-body",
+      remarkPlugins: [
+        () => (tree: TreeNode) => {
+          classify(tree, lineOffset, route);
+          inspection = inspectMdxTree(tree as never);
+        },
+        () => (tree: TreeNode, file: { value: unknown }) => {
+          if (route.interactive.length === 0) validateComponents(tree as never, file);
+        },
+      ] as never,
+    }));
+  } catch (error) {
+    throw planParseError(error, basename(path), lineOffset);
+  }
+  if (route.interactive.length && route.document.length) throw mixedError(path, route);
+  if (!inspection) throw new Error(`MDX inspection did not produce an AST for ${path}`);
+  return { needsInteractiveRenderer: route.interactive.length > 0, inspection, code, payloads };
+}
+export interface PlanRendererInspection {
+  needsInteractiveRenderer: boolean;
+  inspection: MdxSourceInspection;
+  code: string;
+  payloads: Map<string, MusePayload>;
+}
 export async function planNeedsInteractiveRenderer(
   source: string,
   path: string,
   extraInteractivePart?: string,
 ): Promise<boolean> {
-  const { body } = parseFrontmatter(source);
-  const lineOffset = frontmatterLineCount(source, body);
-  const route: Route = { interactive: [], document: [] };
-  await inspectMdxBody(preparePlan(source, basename(path)).source, basename(path), (tree) => classify(tree as TreeNode, lineOffset, route));
-  if (extraInteractivePart) route.interactive.push({ name: extraInteractivePart, line: 1, column: 1 });
-  if (route.interactive.length && route.document.length) throw mixedError(path, route);
-  return route.interactive.length > 0;
+  return (await inspectPlanRenderer(source, path, extraInteractivePart)).needsInteractiveRenderer;
 }

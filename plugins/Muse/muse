@@ -1,0 +1,2 @@
+#!/usr/bin/env bun
+import "./skills/do-muse/tools/interactive-plan/runtime.mjs";

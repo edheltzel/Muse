@@ -103,7 +103,22 @@ function schemasSource(components: Loaded[]): string {
 
 export async function registryOutputs(dir = DEFAULT_COMPONENTS_DIR): Promise<Record<string, string>> {
   const components = await loadComponents(dir);
+  const docs: Record<string, string> = {};
+  if (dir === DEFAULT_COMPONENTS_DIR) {
+    const file = "../skills/do-muse/references/mdx-components.md";
+    const reference = await readFile(join(dir, file), "utf8");
+    const start = "<!-- registry:start -->";
+    const end = "<!-- registry:end -->";
+    const before = reference.indexOf(start);
+    const after = reference.indexOf(end);
+    if (before < 0 || after <= before) throw new Error("Missing component index boundaries in " + file);
+    const rows = components.map(({ folder, spec }) =>
+      "| [" + folder + "](../../../components/" + folder + "/README.md) | " + spec.summary.replaceAll("|", "\\|") + " |",
+    );
+    docs[file] = [reference.slice(0, before) + start, "| Component and props | Use |", "| --- | --- |", ...rows, reference.slice(after)].join("\n");
+  }
   return {
+    ...docs,
     "registry.generated.ts": registrySource(components),
     "showcase.generated.mdx": showcaseSource(components),
     "schemas.generated.json": schemasSource(components),

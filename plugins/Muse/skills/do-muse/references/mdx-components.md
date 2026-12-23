@@ -2,6 +2,35 @@
 
 Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). The review components and older recipes below use the interactive plan renderer with the same Poncho tokens. Keep review blocks and document recipes in separate plans until the registries are unified.
 
+## Document component index
+
+<!-- registry:start -->
+| Component and props | Use |
+| --- | --- |
+| [Callout](../../../components/Callout/README.md) | A note set apart from the text, with its tone word printed. |
+| [Chart](../../../components/Chart/README.md) | A bar or line chart with an accessible description and a data table. |
+| [Code](../../../components/Code/README.md) | A code listing with its file name and language, and highlighted lines. |
+| [DecisionMatrix](../../../components/DecisionMatrix/README.md) | A weighted comparison with an explicit choice. |
+| [Diff](../../../components/Diff/README.md) | A unified diff with added and removed lines marked by sign and by ins and del. |
+| [Event](../../../components/Event/README.md) | One dated item inside Timeline: done, current or todo. |
+| [Figure](../../../components/Figure/README.md) | A picture or diagram with a numbered caption below it. |
+| [FileTree](../../../components/FileTree/README.md) | A folder tree with notes; folders are marked in text by a trailing slash. |
+| [Mermaid](../../../components/Mermaid/README.md) | An offline diagram with source, zoom, pan and expand controls. |
+| [PlanSummary](../../../components/PlanSummary/README.md) | Headline figures with a short explanation. |
+| [RiskRegister](../../../components/RiskRegister/README.md) | Risks with likelihood, impact and mitigation. |
+| [Stat](../../../components/Stat/README.md) | One number inside Stats, with an optional tone, status word and trend. |
+| [Stats](../../../components/Stats/README.md) | A row of headline numbers in ink-lined cells. |
+| [StatusBoard](../../../components/StatusBoard/README.md) | A row of headline numbers, each with an optional status chip and note. |
+| [StatusChip](../../../components/StatusChip/README.md) | A status word with its own glyph and tone; colour is never the only signal. |
+| [Step](../../../components/Step/README.md) | One step inside Steps: done, current or todo. |
+| [Steps](../../../components/Steps/README.md) | An ordered list of work with each step's status printed. |
+| [Tab](../../../components/Tab/README.md) | One labelled panel inside Tabs. |
+| [Table](../../../components/Table/README.md) | A captioned data table; write it as pipe rows or as columns and rows props. |
+| [Tabs](../../../components/Tabs/README.md) | Alternative views of one thing; every panel shows without JavaScript. |
+| [Timeline](../../../components/Timeline/README.md) | A dated sequence of events with printed status labels. |
+| [Wireframe](../../../components/Wireframe/README.md) | A non-interactive HTML mockup with a descriptive caption. |
+<!-- registry:end -->
+
 ## Document recipes and offline diagrams
 
 Use [PlanSummary](../../../components/PlanSummary/README.md) with a label and StatusBoard items. For [DecisionMatrix](../../../components/DecisionMatrix/README.md) and [RiskRegister](../../../components/RiskRegister/README.md), use a caption and pipe rows without headers. The older title-based forms below still use the review bridge.
@@ -54,6 +83,8 @@ Use [Chart](../../../components/Chart/README.md) for a bar or line chart. Each s
 - `Callout` — decision, warning, note, and risk callouts.
 
 ### Readiness fields
+
+`Ask` and `Approve` are short names for `QuestionForm` and `ApprovalGate`. Use them with `Checklist` on the review route. Serve the plan to save answers and publish handoffs.
 
 Each `QuestionForm` line uses `id | prompt | mode | policy`; omitting the fourth field makes the question advisory. Each `Checklist` line uses `id | label | policy`; omitting the third field makes the item advisory. `policy` is exactly `required` or `advisory`.
 

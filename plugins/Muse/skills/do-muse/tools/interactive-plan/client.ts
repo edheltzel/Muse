@@ -300,6 +300,16 @@ export const interactivePlanInteractionScript = `
   let committedState;
   let committedComments = [];
   let hydrationPromise;
+  let messageId = 0;
+  document.querySelectorAll("[data-operation-key]").forEach(control => {
+    const key = CSS.escape(control.dataset.operationKey);
+    const message = document.querySelector('[data-persistence-key="' + key + '"] [data-persistence-message]');
+    if (!message) return;
+    let id;
+    do id = "muse-feedback-" + ++messageId; while (document.getElementById(id));
+    message.id = id;
+    control.setAttribute("aria-describedby", id);
+  });
   const operationStates = new Map();
   let persistenceQueue = Promise.resolve();
 

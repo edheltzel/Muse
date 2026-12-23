@@ -56,6 +56,7 @@ export interface MdxBlock {
   type: string;
   props: Record<string, string | boolean | number>;
   body: string;
+    mdxSource?: string;
 }
 
 export interface ParsedPlanSource {
@@ -313,8 +314,7 @@ function htmlIdScopes(source: string, documentMode: boolean): HtmlIdScope[] {
         ? node.attrs.find(({ name }) => name === "shadowrootmode")?.value.toLowerCase()
         : undefined;
       const declarativeShadow = shadowMode === "open" || shadowMode === "closed";
-      if (!declarativeShadow) {
-        const id = node.attrs.find(({ name }) => name === "id");
+const id = node.attrs.find(({ name }) => name === "id");
         if (id) {
           const location = node.sourceCodeLocation?.attrs?.id;
           scope.ids.push({
@@ -322,7 +322,6 @@ function htmlIdScopes(source: string, documentMode: boolean): HtmlIdScope[] {
             value: id.value,
           });
         }
-      }
       if (node.tagName === "template") {
         const name = declarativeShadow ? `shadow root ${++shadowCount}` : `template ${++templateCount}`;
         const nestedScope = { ids: [], name };
@@ -545,4 +544,11 @@ export function assertNoForbiddenDependenciesText(text: string): string[] {
   if (/@agent-native\//i.test(text)) errors.push("Agent Native package reference is forbidden");
   if (/\breact(?:-dom)?\b/i.test(text)) errors.push("React dependency reference is forbidden in implementation files");
   return errors;
+}
+export function isValidHtmlId(value: string): boolean {
+  return HTML_ID_GRAMMAR.test(value);
+}
+export function getRawHtmlFragmentIds(block: MdxBlock): string[] {
+  if (block.type !== "Wireframe" && block.type !== "StateGallery") return [];
+  return htmlIdScopes(block.body, false)[0]?.ids.map(({ value }) => value) ?? [];
 }

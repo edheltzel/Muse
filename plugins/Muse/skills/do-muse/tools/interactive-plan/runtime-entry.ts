@@ -2,7 +2,7 @@ import { renderPlanFolder } from "./render";
 import { reviewUrl, servePlanPreferringPort } from "./server";
 
 function usage(): never {
-  throw new Error("Usage: bun runtime.mjs render <plan-dir> [--renderer=poncho] | bun runtime.mjs serve <plan-dir> [port]");
+  throw new Error("Usage: bun runtime.mjs open <file.md|file.mdx> [--json] | bun runtime.mjs render <plan-dir> [--renderer=poncho] | bun runtime.mjs serve <plan-dir> [port]");
 }
 
 const args = process.argv.slice(2);
@@ -14,7 +14,9 @@ if (command === "serve" && renderer === "poncho") {
   throw new Error("--renderer=poncho is render only for now; serve selects the renderer automatically");
 }
 
-if (command === "render") {
+if (command === "open") {
+  await (await import("./open-review")).openReview(args.slice(1));
+} else if (command === "render") {
   const outputs = renderer === "poncho" ? await (await import("./render-page")).renderPageFile(planDir) : await renderPlanFolder(planDir);
   console.log(`Rendered ${outputs.indexPath}`);
   console.log(`Static ${outputs.staticExportPath}`);

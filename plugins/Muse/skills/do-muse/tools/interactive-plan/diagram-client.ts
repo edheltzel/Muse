@@ -1,7 +1,8 @@
 export const diagramScript = `document.querySelectorAll('[data-muse-diagram-root]').forEach(root => {
-  const tools = root.querySelector('.muse-diagram-tools');
-  const view = root.querySelector('.muse-diagram-view');
-  const expand = tools.querySelector('[data-expand]');
+  const tools = root.querySelector(':scope > .muse-diagram-tools');
+  const view = root.querySelector(':scope > .muse-diagram-view');
+  const expand = tools?.querySelector('[data-expand]');
+  if (!expand || !view) return;
   tools.hidden = false;
   let zoom = 0;
   tools.querySelectorAll('[data-zoom]').forEach(button => button.onclick = () => {
@@ -15,13 +16,13 @@ export const diagramScript = `document.querySelectorAll('[data-muse-diagram-root
     const open = root.classList.toggle('is-expanded');
     expand.setAttribute('aria-expanded', String(open));
     expand.textContent = open ? 'Collapse' : 'Expand';
+    expand.focus();
   };
   root.onkeydown = event => {
     if (!expanded()) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       expand.click();
-      expand.focus();
       return;
     }
     if (event.key !== 'Tab') return;
