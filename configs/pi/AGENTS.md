@@ -16,7 +16,7 @@ This file owns Pi-specific package installation, prompt invocation, legacy-copy 
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
 - Treat command templates as convenience prompts; the skill is the source of behavior.
 - Write generated pages to `.agents/diagrams/` and open them in a browser when possible.
-- Treat `/share-page` as dependent on a Pi-compatible `vercel-deploy` skill, normally installed with `pi install npm:vercel-deploy`.
+- The optional HTML sharing helper is `plugins/Muse/skills/do-muse/scripts/share.sh`; it requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance
 

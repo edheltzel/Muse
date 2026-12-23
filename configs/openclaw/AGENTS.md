@@ -14,7 +14,7 @@ This file owns OpenClaw-specific skill discovery, command-template fallback, out
 - Write generated pages to `.agents/diagrams/` and open them in a browser when the environment allows it.
 - When OpenClaw does not support command templates, read the matching file under `plugins/Muse/commands/` and execute its instructions manually.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
-- Treat `/share-page` as available only when a Pi-compatible `vercel-deploy` script exists in the expected skill location. HTML generation does not require that dependency.
+- HTML generation does not require publishing. The optional share helper is `plugins/Muse/skills/do-muse/scripts/share.sh` and requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance
 

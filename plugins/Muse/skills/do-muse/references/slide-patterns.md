@@ -2,7 +2,7 @@
 
 CSS patterns, JS engine, slide type layouts, transitions, and navigation chrome for self-contained HTML slide presentations. All slides are viewport-fit (100dvh), single-file, same philosophy as scrollable pages. Visual tokens come from the resolved DESIGN.md — there are no baked slide presets.
 
-**When to use slides:** Only when the user explicitly requests them — `/generate-slides`, `--slides` flag on an existing prompt, or natural language like "as a slide deck." Never auto-select slide format.
+**When to use slides:** Only when the user explicitly requests them — the `--slides` flag on an existing prompt or natural language like "as a slide deck." Never auto-select slide format.
 
 **Before generating**, read the resolved DESIGN.md, then `./css-patterns.md` for shared patterns (Mermaid zoom controls, overflow protection, depth tiers, status badges) and `./libraries.md` for Mermaid theming and Chart.js. Those patterns apply to slides too — this file adds slide-specific patterns on top.
 

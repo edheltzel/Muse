@@ -23,12 +23,9 @@ Ask for the capability the same way on every host: `Use do-muse to <task>`. Nati
 | `generate-web-diagram`  | Generate an HTML diagram for any topic                               |
 | `generate-visual-plan`  | Generate an interactive MDX plan with review state and agent handoff |
 | `generate-visual-recap` | Generate an interactive recap for a branch, commit, PR, or diff      |
-| `generate-slides`       | Generate a magazine-quality slide deck                               |
 | `diff-review`           | Visual diff review with architecture comparison and code review      |
 | `plan-review`           | Compare a plan against the codebase with risk assessment             |
 | `project-recap`         | Mental model snapshot for context-switching back to a project        |
-| `fact-check`            | Verify accuracy of a document against actual code                    |
-| `share-page`            | Deploy an HTML page to Vercel and get a live URL                     |
 
 ## Workflow
 
@@ -76,7 +73,7 @@ The swap test: if you replaced your styling with a generic dark theme and nobody
 - For text-heavy architecture overviews (card content matters more than topology): read `./templates/architecture.html` as a layout skeleton
 - For flowcharts, sequence diagrams, ER, state machines, mind maps, class diagrams, C4: read `./templates/mermaid-flowchart.html` as a layout skeleton
 - For data tables, comparisons, audits, feature matrices: read `./templates/data-table.html` as a layout skeleton
-- For slide deck presentations (when `--slides` flag is present or `/generate-slides` is invoked): read `./templates/slide-deck.html` and `./references/slide-patterns.md`
+- For slide deck presentations (when `--slides` is present or the user asks for a deck): read `./templates/slide-deck.html` and `./references/slide-patterns.md`
 - For prose-heavy publishable pages (READMEs, articles, blog posts, essays): read the "Prose Page Elements" section in `./references/css-patterns.md`
 
 **For interactive plans and recaps**, read `./references/interactive-plans.md`, `./references/mdx-components.md`, `./references/mdx-blocks.md`, and `./references/review-state.md`. These artifacts live under `.agents/visual-plans/<slug>/` or `.agents/visual-recaps/<slug>/`, use `plan.mdx` as the source of truth, render to reviewable HTML, and persist approval state to local JSON plus `agent-handoff.*`.
@@ -337,7 +334,7 @@ Use these sparingly within visual pages to highlight key points or provide breat
 
 ## Slide Deck Mode
 
-An alternative output format for presenting content as a magazine-quality slide presentation instead of a scrollable page. **Opt-in only** — the agent generates slides when the user invokes `/generate-slides`, passes `--slides` to an existing prompt (e.g., `/diff-review --slides`), or explicitly asks for a slide deck. Never auto-select slide format.
+An alternative output format for presenting content as a magazine-quality slide presentation instead of a scrollable page. **Opt-in only** — the agent generates slides when the user passes `--slides` to an existing prompt (e.g., `/diff-review --slides`) or explicitly asks for a slide deck. Never auto-select slide format.
 
 **Before generating slides**, read the resolved `DESIGN.md`, then `./references/slide-patterns.md` (engine CSS, slide types, transitions, nav chrome) and `./templates/slide-deck.html` (reference template showing all 10 types). Also read `./references/css-patterns.md` for shared patterns and `./references/libraries.md` for Mermaid/Chart.js theming. Slide palettes and type come from DESIGN.md — there are no baked slide presets.
 
@@ -420,7 +417,6 @@ bash ~/.pi/agent/skills/Muse/scripts/share.sh .agents/diagrams/my-diagram.html
 - Each share creates its own Vercel project, so every shared URL stays live independently of later shares
 - Projects and deployments land in your own Vercel account; manage retention via the Vercel dashboard
 
-See `./commands/share-page.md` for the `/share-page` command template.
 
 ## Quality Checks
 

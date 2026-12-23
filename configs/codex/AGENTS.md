@@ -15,7 +15,7 @@ This file owns Codex-specific installation, discovery, invocation, output locati
 - Treat command markdown under `plugins/Muse/commands/` as workflow reference material, not a Codex prompt-install contract.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
 - Write generated pages to `.agents/diagrams/`; opening the browser may depend on sandbox permissions.
-- Treat `/share-page` as dependent on a compatible `vercel-deploy` script in a compatible location.
+- The optional HTML sharing helper is `plugins/Muse/skills/do-muse/scripts/share.sh`; it requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance
 

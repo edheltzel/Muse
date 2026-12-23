@@ -160,7 +160,7 @@ e.
 
 Generated HTML pages should land in `.agents/diagrams/`. Interactive visual plans and recaps create local MDX review folders with state, comments, approval controls, and agent handoff files.
 
-`/share-page` requires an OMP-compatible `vercel-deploy` plugin or skill. Install publishing support separately when you need hosted pages.
+Hosted-page publishing is optional and separate from Muse's command templates.
 
 ### Codex and ChatGPT
 
@@ -208,12 +208,9 @@ gap sync
 | `/generate-web-diagram` | A styled HTML diagram for any topic                                        |
 | `/generate-visual-plan` | An interactive MDX implementation plan with review state and handoff files |
 | `/generate-visual-recap` | A visual recap for a branch, commit, PR, or diff                          |
-| `/generate-slides`      | A magazine-quality slide deck                                              |
 | `/diff-review`          | A visual code-review page with architecture context                        |
 | `/plan-review`          | A plan-vs-codebase review with risks and gaps                              |
 | `/project-recap`        | A visual mental-model snapshot for returning to a project                  |
-| `/fact-check`           | A code-grounded accuracy review for a document                             |
-| `/share-page`           | A Vercel production URL for an HTML explainer page                         |
 
 You rarely need the slash commands. On native-skill surfaces (Claude Code, Pi, OMP, Codex, and Empryo) the skill auto-invokes from natural language — ask for a "visual explainer", say "visualize this", "visualize a plan", "make it visual", or "explain this visually", and `do-muse` picks the right treatment on its own. The slash commands are explicit shortcuts on harnesses that support command templates.
 
@@ -322,7 +319,7 @@ Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The 
 
 - Generated HTML is portable, but auto-opening depends on the harness, browser access, and sandbox rules.
 - Mermaid rendering in interactive pages uses the Mermaid browser runtime from jsDelivr; the page keeps a readable source fallback if the runtime is unavailable.
-- `/share-page` uses Vercel CLI and requires a one-time `vercel login`.
+- The optional share helper uses Vercel CLI and requires a one-time `vercel login`.
 - Visual quality depends on the model following the skill’s design rules; the component-library fixture exists so regressions are easier to see.
 
 ## Credits
