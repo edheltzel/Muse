@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
 import { acquirePlanLock } from "./plan-lock";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
+import { reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
 
 export function version(text: string) {
@@ -25,6 +26,9 @@ function applyFeedback(text: string, file: string, input: Feedback) {
   const author = "Reviewer";
   const at = new Date().toISOString();
   const id = "c" + randomUUID().replaceAll("-", "");
+  if ((action === "resolve" || action === "reply") && targetId && !reviewableIds(text, file).has(targetId)) {
+    throw new Error("The target is not a review comment in this document.");
+  }
   if (action === "resolve" && targetId) return markRoughdraftResolved(text, { targetId });
   if (action === "done" && !message) return text;
   if (!message) throw new Error("Enter feedback first.");

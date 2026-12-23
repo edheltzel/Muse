@@ -1,7 +1,7 @@
 import { collectHtmlIds } from "./schema";
 import { extractRoughdraftReviewIndex, type RfmReviewItem } from "../../../../vendor/rfm/src/index";
 import { escapeHtml } from "./components";
-import { liftReviewLayer, type ReviewSpan } from "./review-layer";
+import { liftReviewLayer, type LiftedReviewLayer, type ReviewSpan } from "./review-layer";
 
 export const reviewStyles = `
 .muse-review-thread { box-sizing: border-box; width: min(25rem, 90vw); margin: auto; padding: 1rem; background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; }
@@ -117,20 +117,32 @@ export function buildReviewThreads(items: RfmReviewItem[]): { threads: ReviewThr
   return { threads, threadOf };
 }
 
-export function prepareReview(text: string, format: "md" | "mdx" = "mdx"): { source: string; view?: ReviewLayerView } {
-  if (!hasReviewMarkSyntax(text) && !text.includes("comments:")) return { source: text };
-  const lifted = liftReviewLayer(text, format);
-  if (!lifted.spans.length && !lifted.endmatter) return { source: text };
+function reviewableItems(text: string, lifted: LiftedReviewLayer): { marks: ReviewMark[]; items: RfmReviewItem[] } {
   const index = extractRoughdraftReviewIndex(text);
   const marks = lifted.spans.map((span) => ({
     span,
     items: index.items.filter(({ offset }) => offset >= span.origin && offset < span.origin + span.raw.length),
   }));
+  const endmatterStart = lifted.endmatter ? text.length - lifted.endmatter.length : Infinity;
+  const live = new Set(marks.flatMap((mark) => mark.items));
+  return { marks, items: index.items.filter((item) => live.has(item) || item.offset >= endmatterStart) };
+}
+
+export function reviewableIds(text: string, pathOrFormat: string): Set<string> {
+  if (!hasReviewMarkSyntax(text) && !text.includes("comments:")) return new Set();
+  return new Set(reviewableItems(text, liftReviewLayer(text, pathOrFormat)).items.map((item) => item.id));
+}
+
+export function prepareReview(text: string, format: "md" | "mdx" = "mdx"): { source: string; view?: ReviewLayerView } {
+  if (!hasReviewMarkSyntax(text) && !text.includes("comments:")) return { source: text };
+  const lifted = liftReviewLayer(text, format);
+  if (!lifted.spans.length && !lifted.endmatter) return { source: text };
+  const { marks, items } = reviewableItems(text, lifted);
   let token = "\uE000mr";
   while (text.includes(token)) token += "r";
   const placeholder = new RegExp("<" + lifted.tag + ' n="(\\d+)" />', "g");
   const source = lifted.source.replace(placeholder, (_, digits) => token + digits + "\uE001");
-  return { source, view: { token, marks, ...buildReviewThreads(index.items), warnings: [] } };
+  return { source, view: { token, marks, ...buildReviewThreads(items), warnings: [] } };
 }
 
 export function reviewTitle(title: string, view?: ReviewLayerView): string {
