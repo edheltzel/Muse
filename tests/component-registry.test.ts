@@ -192,7 +192,7 @@ describe("children props cannot bypass the children rule", () => {
 
 describe("registry names cannot be shadowed", () => {
   test("an import named like a registry part", async () => {
-    const message = await renderError('# Plan\n\nimport { Code } from "../../../../design/patterns/react/document.tsx"\n\n<Code code="x" bogus="y" />\n');
+    const message = await renderError('# Plan\n\nimport { Code } from "../plugins/Muse/design/patterns/react/document.tsx"\n\n<Code code="x" bogus="y" />\n');
     expect(message).toContain("docs/plan.mdx:3:");
     expect(message).toContain("Code");
   });
@@ -227,7 +227,7 @@ describe("every export form that binds a registry name is refused", () => {
   ];
   for (const [name, source, at] of cases) {
     test(name, async () => {
-      const message = await renderError(source.replace("IMP", "../../../../design/patterns/react/document.tsx"));
+      const message = await renderError(source.replace("IMP", "../plugins/Muse/design/patterns/react/document.tsx"));
       expect(message).toContain(at);
       expect(message).toContain("is a Muse component");
     });
@@ -235,7 +235,7 @@ describe("every export form that binds a registry name is refused", () => {
 });
 
 describe("only registry parts and HTML tags may appear as JSX", () => {
-  const raw = 'import { StatusChip as RAWNAME } from "../../../../design/patterns/react/document.tsx"\n\n';
+  const raw = 'import { StatusChip as RAWNAME } from "../plugins/Muse/design/patterns/react/document.tsx"\n\n';
   for (const alias of ["_Raw", "$Raw"]) {
     test(`${alias} in an expression`, async () => {
       const message = await renderError(`${raw.replace("RAWNAME", alias)}{<${alias} tone="ok" label="raw" />}\n`);
@@ -282,8 +282,8 @@ describe("children that React cannot read keep their location", () => {
 
 describe("aliases that bind only another name are allowed", () => {
   for (const [name, line] of [
-    ["an aliased import", 'import { Code as Raw } from "../../../../design/patterns/react/document.tsx"\n\nImported: {typeof Raw}\n\n'],
-    ["an aliased re-export", 'export { Code as Raw } from "../../../../design/patterns/react/document.tsx"\n\n'],
+    ["an aliased import", 'import { Code as Raw } from "../plugins/Muse/design/patterns/react/document.tsx"\n\nImported: {typeof Raw}\n\n'],
+    ["an aliased re-export", 'export { Code as Raw } from "../plugins/Muse/design/patterns/react/document.tsx"\n\n'],
   ]) {
     test(`${name} renders and leaves <Code> checked`, async () => {
       const html = await renderPage({ source: `${line}<Code code="ok" />\n`, format: "mdx", path: "docs/plan.mdx" });
