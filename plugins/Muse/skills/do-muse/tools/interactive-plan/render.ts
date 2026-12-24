@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "n
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { randomUUID } from "node:crypto";
-import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
+import { copyFontAssets, fontFaceCss, mermaidRuntimeScript, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
@@ -29,7 +29,7 @@ const defaultShell = `<!DOCTYPE html>
     {{REVIEW_SYNC}}
     {{CONTENT}}
   </main>
-<script src="{{MERMAID_URL}}" integrity="sha384-{{MERMAID_SRI}}" crossorigin="anonymous"></script>
+{{MERMAID}}
 <script type="module">{{CLIENT}}</script>
 </body>
 </html>`;
@@ -98,8 +98,7 @@ export async function renderPlanHtml(
     NAV: navFor(plan),
     FONTS: fonts,
     STYLE: themedStyle,
-    MERMAID_URL,
-    MERMAID_SRI: MERMAID_SHA384,
+    MERMAID: "",
     CLIENT: staticMode ? staticPlanClientScript : interactivePlanClientScript,
   };
   const fillShell = (content: string): string =>
@@ -111,6 +110,7 @@ export async function renderPlanHtml(
     plan.canvas ? `<section class="ve-ip-block ve-ip-card" id="canvas"><div class="ve-ip-label">Canvas</div><h2>Canvas</h2>${renderReview(renderBlocks(plan.canvas.reviewBlocks ?? plan.canvas.blocks, { staticMode, componentExplorer: false }), plan.canvas.review, "canvas-review", ids)}</section>` : "",
     staticMode ? await renderFontNotices() : "",
   ].join("\n");
+  shellSlots.MERMAID = content.includes('class="mermaid-wrap"') ? await mermaidRuntimeScript() : "";
   const html = fillShell(content);
   const blocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const componentExplorerBlocks = componentExplorer ? new Set(plan.plan.blocks) : undefined;

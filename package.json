@@ -45,17 +45,22 @@
     "LICENSE"
   ],
   "type": "module",
-  "bin": { "muse": "plugins/Muse/muse" },
+  "bin": {
+    "muse": "plugins/Muse/muse"
+  },
   "scripts": {
     "test": "bun test --max-concurrency 1",
     "build": "vp build --config vite.config.ts",
-    "check": "vp run test && vp run component-explorer:test-browser && vp run roughdraft-compat:test-browser && vp run visual-plan:build",
+    "check": "vp run test && vp run mermaid:vendor:check && vp run component-explorer:test-browser && vp run offline-mermaid:test-browser && vp run roughdraft-compat:test-browser && vp run visual-plan:build",
     "visual-plan:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts",
     "visual-plan:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts",
     "component-explorer:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts tests/fixtures/interactive-plans/component-library-showcase",
     "component-explorer:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts tests/fixtures/interactive-plans/component-library-showcase 7375",
     "component-explorer:test-browser": "bun tests/component-explorer.browser.ts",
     "roughdraft-compat:test-browser": "bun tests/roughdraft-compat.browser.ts",
+    "offline-mermaid:test-browser": "bun tests/offline-mermaid.browser.ts",
+    "mermaid:vendor": "bun scripts/vendor-mermaid.ts",
+    "mermaid:vendor:check": "bun scripts/vendor-mermaid.ts --check",
     "registry:gen": "bun scripts/gen-registry.ts",
     "registry:check": "bun scripts/gen-registry.ts --check",
     "visual-plan:runtime:build": "bun build plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts --target bun --format esm --minify --outfile plugins/Muse/skills/do-muse/tools/interactive-plan/runtime.mjs",
@@ -64,6 +69,7 @@
   "dependencies": {
     "@mdx-js/mdx": "3.1.1",
     "beautiful-mermaid": "1.1.3",
+    "mermaid": "13.0.0",
     "parse5": "8.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
