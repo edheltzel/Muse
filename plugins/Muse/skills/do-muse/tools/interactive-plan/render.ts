@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "n
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { randomUUID } from "node:crypto";
-import { copyFontAssets, fontFaceCss, MERMAID_SHA384, MERMAID_URL, readFontNotices } from "./assets";
+import { copyFontAssets, fontFaceCss, mermaidRuntimeScript, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
@@ -29,7 +29,7 @@ const defaultShell = `<!DOCTYPE html>
     {{REVIEW_SYNC}}
     {{CONTENT}}
   </main>
-<script src="{{MERMAID_URL}}" integrity="sha384-{{MERMAID_SRI}}" crossorigin="anonymous"></script>
+{{MERMAID}}
 <script type="module">{{CLIENT}}</script>
 </body>
 </html>`;
@@ -72,6 +72,11 @@ async function renderFontNotices(): Promise<string> {
   return `<details class="ve-ip-block ve-ip-card ve-ip-third-party-notices"><summary>Third-party font notices</summary><div class="ve-ip-third-party-notices__body"><p>Copyright notices and SIL Open Font License 1.1 terms for fonts embedded in this portable file.</p>${entries}</div></details>`;
 }
 
+function hasDiagram(plan: LoadedPlanFolder): boolean {
+  return [plan.plan, plan.canvas].some((source) =>
+    source && [...source.blocks, ...(source.reviewBlocks ?? [])].some((block) => block.type === "ArchitectureDiagram"));
+}
+
 export async function renderPlanHtml(
   plan: LoadedPlanFolder,
   staticMode = false,
@@ -98,8 +103,7 @@ export async function renderPlanHtml(
     NAV: navFor(plan),
     FONTS: fonts,
     STYLE: themedStyle,
-    MERMAID_URL,
-    MERMAID_SRI: MERMAID_SHA384,
+    MERMAID: "",
     CLIENT: staticMode ? staticPlanClientScript : interactivePlanClientScript,
   };
   const fillShell = (content: string): string =>
@@ -111,6 +115,7 @@ export async function renderPlanHtml(
     plan.canvas ? `<section class="ve-ip-block ve-ip-card" id="canvas"><div class="ve-ip-label">Canvas</div><h2>Canvas</h2>${renderReview(renderBlocks(plan.canvas.reviewBlocks ?? plan.canvas.blocks, { staticMode, componentExplorer: false }), plan.canvas.review, "canvas-review", ids)}</section>` : "",
     staticMode ? await renderFontNotices() : "",
   ].join("\n");
+  shellSlots.MERMAID = hasDiagram(plan) ? await mermaidRuntimeScript() : "";
   const html = fillShell(content);
   const blocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const componentExplorerBlocks = componentExplorer ? new Set(plan.plan.blocks) : undefined;

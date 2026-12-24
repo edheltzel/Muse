@@ -70,13 +70,20 @@ export const FONT_ASSETS: readonly FontAsset[] = Object.freeze([
   },
 ]);
 
-export const MERMAID_VERSION = "11.16.0";
-export const MERMAID_URL = `https://cdn.jsdelivr.net/npm/mermaid@${MERMAID_VERSION}/dist/mermaid.min.js`;
-export const MERMAID_SHA256 = "74d7c46dabca328c2294733910a8aa1ed0c37451776e8d5295da38a2b758fb9b";
-export const MERMAID_SHA384 = "T/0lMUdJpd2S1ZHtRiofG3htU3xPCrFVeAQ1UUE2TJwlEJSV5NUwn30kP28n238E";
+export const MERMAID_VERSION = "13.0.0";
+export const MERMAID_SHA256 = "bf855332d909c8a5ec994c173e012110dea009ff1fc5d562cd736a76d4971bc5";
 
 const sourceAssetDir = join(import.meta.dir, "assets");
 const latinUnicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD";
+
+export async function mermaidRuntimeScript(): Promise<string> {
+  const [source, license] = await Promise.all([
+    readFile(join(sourceAssetDir, "mermaid.min.js"), "utf8"),
+    readFile(join(sourceAssetDir, "notices", `mermaid-${MERMAID_VERSION}-LICENSE.txt`), "utf8"),
+  ]);
+  const notice = `/*! Mermaid ${MERMAID_VERSION}\n${license.replaceAll("*/", "* /")}*/\n`;
+  return `<script>${(notice + source).replaceAll("</script", "<\\/script")}</script>`;
+}
 
 export async function fontFaceCss(staticMode: boolean): Promise<string> {
   return (await Promise.all(FONT_ASSETS.map(async (asset) => {

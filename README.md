@@ -318,7 +318,7 @@ Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The 
 ## Limitations
 
 - Generated HTML is portable, but auto-opening depends on the harness, browser access, and sandbox rules.
-- Mermaid rendering in interactive pages uses the Mermaid browser runtime from jsDelivr; the page keeps a readable source fallback if the runtime is unavailable.
+- Mermaid 13.0.0 is inlined into any exported or served plan page that contains a diagram, so diagrams render offline. Pages without a diagram carry no Mermaid bytes. The page keeps a readable source fallback if rendering fails.
 - The optional share helper uses Vercel CLI and requires a one-time `vercel login`.
 - Visual quality depends on the model following the skill’s design rules; the component-library fixture exists so regressions are easier to see.
 

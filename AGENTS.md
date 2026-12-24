@@ -151,6 +151,8 @@ Prefer:
 
 Mermaid does not accept CSS `oklch(...)` values in `themeVariables`. The page CSS can use OKLCH, but Mermaid configuration must use supported formats such as hex.
 
+The old plan view (`render.ts`) inlines Mermaid as a `<script>` only when the rendered content contains a `.mermaid-wrap` diagram; pages without one must not grow and must load no remote script. The runtime is `interactive-plan/assets/mermaid.min.js`, copied from the pinned `mermaid` dependency by `vp run mermaid:vendor` (MIT, notice in `assets/notices/`). Changing the version means updating `package.json`, `MERMAID_VERSION` and `MERMAID_SHA256` in `assets.ts`, then re-running the vendor script; `vp run mermaid:vendor:check` (part of `vp run check`) fails on drift. `tests/offline-mermaid-export.test.ts` and `tests/offline-mermaid.browser.ts` (network blocked) cover it.
+
 The interactive client renders Mermaid from `.mermaid-source` into `.mermaid-canvas`, then applies zoom and pan transforms to the canvas. Keep the readable source fallback available for static/error cases.
 
 ## Verification expectations

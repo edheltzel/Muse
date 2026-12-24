@@ -115,7 +115,8 @@ async function withFixture<T>(name: string, run: (planDir: string) => Promise<T>
   }
 }
 
-function expectNoForbiddenRuntimeReferences(html: string): void {
+function expectNoForbiddenRuntimeReferences(rendered: string): void {
+  const html = rendered.replace(/<script>\/\*! Mermaid [\s\S]*?<\/script>/, "");
   expect(html).not.toContain("@agent-native/");
   expect(html).not.toMatch(/\bAgent Native\b/);
   expect(html).not.toMatch(/\breact\b/i);
@@ -1020,7 +1021,7 @@ describe("interactive plan rendering", () => {
       }
       expect(indexHtml).not.toContain("fonts.googleapis.com");
       expect(indexHtml).not.toContain("fonts.gstatic.com");
-      expect(indexHtml).toContain('integrity="sha384-T/0lMUdJpd2S1ZHtRiofG3htU3xPCrFVeAQ1UUE2TJwlEJSV5NUwn30kP28n238E"');
+      expect(indexHtml).not.toContain("jsdelivr");
       expect(staticHtml).toContain("data:font/woff2;base64,");
       expect(staticHtml).not.toContain('url("/assets/');
 
@@ -1034,14 +1035,14 @@ describe("interactive plan rendering", () => {
       expect(indexHtml).toContain("data-approve-plan");
       expect(indexHtml).toContain("class=\"mermaid-wrap\"");
       expect(indexHtml).toContain("class=\"mermaid-canvas\"");
-      expect(indexHtml).toContain("mermaid.min.js");
+      expect(indexHtml).toContain("Third-party notices for mermaid");
       expect(indexHtml).toContain("postJson(\"/api/state\"");
 
       expect(staticHtml).toContain("Static export. Interactive persistence requires the local review bridge.");
       expect(staticHtml).toContain("Static export: copy this page with the generated handoff packet.");
       expect(staticHtml).not.toContain("postJson(\"/api/state\"");
       expect(staticHtml).toContain("data-theme-toggle");
-      expect(staticHtml).toContain("mermaid.min.js");
+      expect(staticHtml).toContain("Third-party notices for mermaid");
 
       expectNoForbiddenRuntimeReferences(indexHtml);
       expectNoForbiddenRuntimeReferences(staticHtml);

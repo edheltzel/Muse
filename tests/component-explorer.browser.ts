@@ -72,10 +72,7 @@ const operationTimeoutMs = 30_000;
 const shutdownGraceMs = 2_000;
 const staticQuietWindowMs = 750;
 const testedAgentBrowserVersion = "0.31.1";
-const expectedMermaidVersion = "11.16.0";
-const expectedMermaidUrl = `https://cdn.jsdelivr.net/npm/mermaid@${expectedMermaidVersion}/dist/mermaid.min.js`;
-const expectedMermaidSha256 = "74d7c46dabca328c2294733910a8aa1ed0c37451776e8d5295da38a2b758fb9b";
-const expectedMermaidSri = "sha384-T/0lMUdJpd2S1ZHtRiofG3htU3xPCrFVeAQ1UUE2TJwlEJSV5NUwn30kP28n238E";
+const expectedMermaidVersion = "13.0.0";
 const expectedFontFaces = [
   { family: "Inter Tight", weight: "400", sha256: "6f32da94d4f26e98cb6ccd97034d306aa38945322c816f54a93c7d15dc0905b8" },
   { family: "Inter Tight", weight: "500", sha256: "6c0019f88d5bc179f2c972998ed8c14e779254566da9081c5e29f364a0a0aeb6" },
@@ -153,7 +150,7 @@ async function waitForProductionAssets(surface: BrowserSurface): Promise<void> {
   await browser("wait", "--fn", "document.fonts && document.fonts.status === 'loaded'");
   const assets = await evaluate<{
     fonts: Array<{ family: string; weight: string; sha256: string; embedded: boolean }>;
-    mermaid: { url: string | null; integrity: string | null; sha256: string };
+    mermaid: { remoteScripts: number; inlineRuntime: boolean };
   }>(`(async () => {
     const expectedFaces = ${JSON.stringify(expectedFontFaces)};
     const digest = async (source) => {
@@ -175,26 +172,20 @@ async function waitForProductionAssets(surface: BrowserSurface): Promise<void> {
       if (!source) throw new Error('Missing font source: ' + expected.family + ' ' + expected.weight);
       return { family: expected.family, weight: expected.weight, sha256: await digest(source), embedded: source.startsWith('data:') };
     }));
-    const script = document.querySelector('script[src*=\"mermaid\"]');
     return {
-      fonts,
+        fonts,
       mermaid: {
-        url: script?.src || null,
-        integrity: script?.integrity || null,
-        sha256: await digest(script.src),
-      },
-    };
+          remoteScripts: document.querySelectorAll('script[src]').length,
+        inlineRuntime: typeof window.mermaid?.render === 'function',
+        },
+      };
   })()`);
   assert.deepEqual(
     assets.fonts,
     expectedFontFaces.map((face) => ({ ...face, embedded: surface.name === "static" })),
     `${surface.name} must render the exact pinned family, weight, and WOFF2 bytes`,
   );
-  assert.deepEqual(assets.mermaid, {
-    url: expectedMermaidUrl,
-    integrity: expectedMermaidSri,
-    sha256: expectedMermaidSha256,
-  }, "Mermaid must carry independent SRI and match the exact 11.16.0 response bytes");
+  assert.deepEqual(assets.mermaid, { remoteScripts: 0, inlineRuntime: true }, `Mermaid ${expectedMermaidVersion} must be inlined with no remote script`);
 
   const network = JSON.parse(await browser("network", "requests", "--json")) as NetworkLog;
   assert.equal(network.success, true, "agent-browser must expose successful response metadata");
@@ -208,16 +199,10 @@ async function waitForProductionAssets(surface: BrowserSurface): Promise<void> {
     assert.equal(fontResponses.length >= expectedFontFaces.length, true, "every pinned interactive font resource must load");
     assert.equal(fontResponses.every((response) => response.status === 200), true, "every pinned font response must return HTTP 200");
   }
-  const mermaidResponse = network.data.requests.find((response) => response.url === expectedMermaidUrl);
-  assert.deepEqual(
-    mermaidResponse && {
-      url: mermaidResponse.url,
-      status: mermaidResponse.status,
-      resourceType: mermaidResponse.resourceType,
-      version: mermaidResponse.responseHeaders["x-jsd-version"],
-    },
-    { url: expectedMermaidUrl, status: 200, resourceType: "Script", version: expectedMermaidVersion },
-    "the independently digested Mermaid release must load successfully",
+  assert.equal(
+    network.data.requests.some((response) => response.url.includes("mermaid")),
+    false,
+    "Mermaid must never be fetched from the network",
   );
 
   await browser("wait", ".mermaid-canvas svg");
@@ -234,7 +219,7 @@ async function waitForProductionAssets(surface: BrowserSurface): Promise<void> {
   assert.equal(mermaid.renderState, "rendered");
   assert.equal(mermaid.runtime, true, "the pinned production Mermaid runtime must be executable");
   assert.ok(mermaid.groups > 0, "real Mermaid output must contain rendered graph groups");
-  assert.match(mermaid.text, /Agent writes plan\.mdx/);
+  assert.match(mermaid.text.replace(/\s+/g, ""), /Agentwritesplan\.mdx/);
 }
 
 async function assertSharedCatalogContract(surface: BrowserSurface): Promise<void> {
