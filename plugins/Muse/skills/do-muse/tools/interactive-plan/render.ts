@@ -72,6 +72,11 @@ async function renderFontNotices(): Promise<string> {
   return `<details class="ve-ip-block ve-ip-card ve-ip-third-party-notices"><summary>Third-party font notices</summary><div class="ve-ip-third-party-notices__body"><p>Copyright notices and SIL Open Font License 1.1 terms for fonts embedded in this portable file.</p>${entries}</div></details>`;
 }
 
+function hasDiagram(plan: LoadedPlanFolder): boolean {
+  return [plan.plan, plan.canvas].some((source) =>
+    source && [...source.blocks, ...(source.reviewBlocks ?? [])].some((block) => block.type === "ArchitectureDiagram"));
+}
+
 export async function renderPlanHtml(
   plan: LoadedPlanFolder,
   staticMode = false,
@@ -110,7 +115,7 @@ export async function renderPlanHtml(
     plan.canvas ? `<section class="ve-ip-block ve-ip-card" id="canvas"><div class="ve-ip-label">Canvas</div><h2>Canvas</h2>${renderReview(renderBlocks(plan.canvas.reviewBlocks ?? plan.canvas.blocks, { staticMode, componentExplorer: false }), plan.canvas.review, "canvas-review", ids)}</section>` : "",
     staticMode ? await renderFontNotices() : "",
   ].join("\n");
-  shellSlots.MERMAID = content.includes('class="mermaid-wrap"') ? await mermaidRuntimeScript() : "";
+  shellSlots.MERMAID = hasDiagram(plan) ? await mermaidRuntimeScript() : "";
   const html = fillShell(content);
   const blocks = [...plan.plan.blocks, ...(plan.canvas?.blocks ?? [])];
   const componentExplorerBlocks = componentExplorer ? new Set(plan.plan.blocks) : undefined;

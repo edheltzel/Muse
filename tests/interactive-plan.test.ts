@@ -116,7 +116,7 @@ async function withFixture<T>(name: string, run: (planDir: string) => Promise<T>
 }
 
 function expectNoForbiddenRuntimeReferences(rendered: string): void {
-  const html = rendered.replace(/<script>\/\*!\nThird-party notices for mermaid[\s\S]*?<\/script>/, "");
+  const html = rendered.replace(/<script>\/\*! Mermaid [\s\S]*?<\/script>/, "");
   expect(html).not.toContain("@agent-native/");
   expect(html).not.toMatch(/\bAgent Native\b/);
   expect(html).not.toMatch(/\breact\b/i);
