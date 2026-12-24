@@ -15,7 +15,8 @@ const exportPath = join(outDir, "diagram-export.html");
 const html = await renderPlanHtml(await loadPlanFolder(join(fixtures, "minimal-plan")), true);
 await Bun.write(exportPath, html);
 
-const browser = await puppeteer.launch({ headless: true });
+const sandboxArgs = (process.env.AGENT_BROWSER_ARGS ?? "").split(",").filter(Boolean);
+const browser = await puppeteer.launch({ headless: true, args: process.env.CI ? sandboxArgs : [] });
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 1000 });
