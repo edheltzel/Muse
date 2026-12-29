@@ -170,6 +170,7 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
       await page.waitForFunction(() => !(document.querySelector(".muse-live-notice") as HTMLElement).hidden);
       expect((await notice()).text).toMatch(/plan\.mdx line 1\d\d, column 1/);
       expect(await page.$$eval("h2", (nodes) => nodes.filter((node) => node.textContent?.startsWith("Section")).length)).toBe(30);
+      page.once("dialog", (dialog) => void dialog.accept());
       await page.reload();
       await page.waitForFunction(() => !(document.querySelector(".muse-live-notice") as HTMLElement).hidden);
       await writeFile(file, source(sections((n) => (n === 0 ? "\n\nFixed.\n" : ""))));

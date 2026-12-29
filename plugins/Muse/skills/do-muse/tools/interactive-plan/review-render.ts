@@ -14,6 +14,7 @@ export const reviewStyles = `
 .muse-review-summary-list > li { display: flex; gap: 1rem; border-top: 1px solid var(--line); padding-block: 1rem; }
 .muse-review-summary-list > li > div { min-width: 0; overflow-wrap: anywhere; }
 .muse-review-meaning { margin: .25rem 0; color: var(--muted); font-size: .9em; }
+.muse-review-mark { padding-block: .1em; background: var(--soft); color: inherit; border-bottom: 2px solid var(--ink); }
 .muse-review-ins { color: var(--ok); }
 .muse-review-del { color: var(--stop); }
 `;
@@ -152,13 +153,21 @@ export function prepareReview(text: string, format: "md" | "mdx" = "mdx"): { sou
   let token = "\uE000mr";
   while (text.includes(token)) token += "r";
   const placeholder = new RegExp("<" + lifted.tag + ' n="(\\d+)" />', "g");
-  const source = lifted.source.replace(placeholder, (_, digits) => token + digits + "\uE001");
+  const source = lifted.source.replace(placeholder, (_, digits) => {
+    const anchor = token + digits + "\uE001";
+    const inner = formattedHighlight(lifted.spans[Number(digits)]);
+    // Leaving the passage in the document lets its bold, links and code render as usual.
+    return inner === undefined ? anchor : anchor + inner + token + digits + "e\uE001";
+  });
   return { source, view: { token, marks, ...buildReviewThreads(items), warnings: [] } };
 }
 
 export function reviewTitle(title: string, view?: ReviewLayerView): string {
   if (!view) return title;
-  return title.replace(new RegExp(view.token + "(\\d+)\uE001", "gu"), (_, n) => plainText(view.marks[Number(n)].span));
+  return title.replace(new RegExp(view.token + "(\\d+)(e?)\uE001", "gu"), (_, n, end) => {
+    const { span } = view.marks[Number(n)];
+    return end || formattedHighlight(span) !== undefined ? "" : plainText(span);
+  });
 }
 
 export function renderReview(html: string, view?: ReviewLayerView): string {
@@ -191,6 +200,19 @@ function visibleText(span: ReviewSpan): { lead: string; removed?: string; added?
   const substitution = mark.match(/^\{~~([\s\S]*?)~>([\s\S]*?)~~\}/);
   if (substitution) return { lead, removed: substitution[1], added: substitution[2] };
   return { lead };
+}
+
+/** The highlighted text when it has formatting to keep, for marks that stand in running text. */
+function formattedHighlight(span: ReviewSpan): string | undefined {
+  const { highlighted } = span.placeholder === "component" ? visibleText(span) : {};
+  return highlighted !== undefined && /[*_`~[\\&]|\n/.test(highlighted) ? highlighted : undefined;
+}
+
+/** What a reader sees where the mark is, without formatting signs. */
+export function visibleMarkText(span: ReviewSpan): string {
+  const { lead, removed = "", added = "", highlighted } = visibleText(span);
+  return lead + (highlighted === undefined ? removed + added : highlighted
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/(\*\*|__|\*|`|~~)/g, ""));
 }
 
 function plainText(span: ReviewSpan): string {
@@ -245,6 +267,29 @@ function threadHtml(thread: ReviewThread, prefix: string): string {
   return `<button type="button" class="muse-review-badge" popovertarget="${id}" aria-label="${escapeHtml(label)}" data-review-badge="${escapeHtml(thread.root.id)}">${thread.number}${thread.replies.length ? `<span class="muse-review-badge-count">+${thread.replies.length}</span>` : ""}</button><span class="muse-review-thread" id="${id}" popover role="dialog" aria-label="${escapeHtml(label)}" data-review-thread="${escapeHtml(thread.root.id)}">${warningsHtml(thread.warnings)}${notes}</span>`;
 }
 
+/** The opening or closing half of a mark whose passage was rendered as part of the document. */
+function formattedMarkHtml(html: string, at: number, closing: boolean, mark: ReviewMark, view: ReviewLayerView, prefix: string): string {
+  if (insideRawContext(html, at)) return "";
+  const n = view.marks.indexOf(mark);
+  const from = html.indexOf(`${view.token}${n}\uE001`);
+  const to = html.indexOf(`${view.token}${n}e\uE001`);
+  const thread = mark.items.map((item) => view.threadOf.get(item)).find((candidate) => candidate !== undefined && mark.items.includes(candidate.root));
+  // Tags that open inside the passage must close inside it, or <mark> would break the page.
+  const balanced = from >= 0 && to > from && closesItsTags(html.slice(from, to));
+  if (!closing) return balanced ? `<mark class="muse-review-mark"${thread ? ` id="${prefix}-mark-${thread.number}" data-review-id="${escapeHtml(thread.root.id)}"` : ""}>` : "";
+  return (balanced ? "</mark>" : "") + (thread ? threadHtml(thread, prefix) : "");
+}
+
+function closesItsTags(html: string): boolean {
+  const open: string[] = [];
+  for (const [, slash, name] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b[^>]*?>/gi)) {
+    if (["br", "img", "input", "wbr"].includes(name)) continue;
+    if (!slash) open.push(name);
+    else if (open.pop() !== name) return false;
+  }
+  return open.length === 0;
+}
+
 function markHtml(mark: ReviewMark, view: ReviewLayerView, prefix: string): string {
   const thread = mark.items.map((item) => view.threadOf.get(item)).find((candidate) => candidate !== undefined && mark.items.includes(candidate.root));
   const reviewId = thread ? ` data-review-id="${escapeHtml(thread.root.id)}"` : "";
@@ -267,11 +312,12 @@ function markHtml(mark: ReviewMark, view: ReviewLayerView, prefix: string): stri
 
 export function resolveReviewMarks(html: string, view: ReviewLayerView | undefined, prefix: string): string {
   if (!view) return html;
-  const pattern = new RegExp(view.token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\d+)\u{E001}", "gu");
+  const pattern = new RegExp(view.token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\d+)(e?)\u{E001}", "gu");
   const placed = new Set<number>();
-  return html.replace(pattern, (_match, digits: string, at: number) => {
+  return html.replace(pattern, (_match, digits: string, end: string, at: number) => {
     const mark = view.marks[Number(digits)];
     if (!mark) return "";
+    if (formattedHighlight(mark.span) !== undefined) return formattedMarkHtml(html, at, Boolean(end), mark, view, prefix);
     const context = insideRawContext(html, at);
     if (context) return escapeHtml(mark.span.raw);
     if (placed.has(Number(digits))) return escapeHtml(plainText(mark.span));

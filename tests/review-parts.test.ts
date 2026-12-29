@@ -8,7 +8,7 @@ import { version, type Feedback } from "../plugins/Muse/skills/do-muse/tools/int
 import { renderPageFile, renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { readReviewData } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-data";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
-import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
+import { passage, postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
 
 const executablePath = await puppeteer.executablePath();
 const source = `# Launch
@@ -131,7 +131,7 @@ describe("saved values", () => {
 
   test("an answer can be given to a passage that has a comment on it", async () => {
     const file = await planFile();
-    await save(file, { action: "comment", selection: "One region first", message: "Which one?" });
+    await save(file, { action: "comment", place: passage("One region first"), message: "Which one?" });
     const text = await save(file, { action: "answer", targetId: "rollout", message: "One region first" });
     expect(readReviewData(text).answers.rollout).toBe("One region first");
     expect((await render(text)).staticExport).not.toContain("no longer an option");

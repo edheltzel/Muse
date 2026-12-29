@@ -1,24 +1,44 @@
 import { INTENTS } from "./review-data";
 import { INTENT_LABELS } from "./review-render";
 
-export const feedbackPanel = `<section class="doc muse-feedback" id="muse-review-panel" aria-label="Review document">
-<h2>Review</h2>
-<p>Select a passage to comment or suggest a replacement. Without a selection, comments apply to the document.</p>
-<blockquote data-selection></blockquote>
-<label>Comment or replacement<textarea rows="3" data-message></textarea></label>
-<div class="muse-feedback__meta">
+const kindFields = `<div class="muse-feedback__meta">
 <label>Kind of comment<select data-intent>${INTENTS.map((intent) => `<option value="${intent}">${INTENT_LABELS[intent]}</option>`).join("")}</select></label>
 <label class="muse-part__choice"><input type="checkbox" data-nonblocking autocomplete="off"><span>Doesn't block approval</span></label>
-</div>
-<button class="btn" data-comment>Comment</button> <button class="btn" data-suggest>Suggest replacement</button> <button class="btn" data-clear>Clear selection</button>
+</div>`;
+
+export const feedbackPanel = `<section class="doc muse-feedback" id="muse-review-panel" aria-label="Review document">
+<h2>Review</h2>
+<p>Select text in the document to comment on it. Comments here are about the whole document.</p>
+<label>Comment on the document<textarea rows="3" data-message></textarea></label>
+${kindFields}
+<button class="btn" data-comment>Comment</button> <button class="btn" data-pick>Choose a passage</button>
 <label>Overall feedback (optional)<textarea rows="3" data-overall></textarea></label>
 <div data-ready-state aria-live="polite"><p data-ready-text></p><ul data-blockers></ul></div>
 <button class="btn-primary" data-approve disabled>Approve</button> <button class="btn" data-done>Done Reviewing</button>
 <p class="muse-part__note">Done Reviewing sends your feedback without approving.</p>
 <p role="status" data-result></p>
-</section>`;
+</section>
+<div class="muse-passage muse-feedback" popover="manual" role="dialog" aria-label="Comment on the selected passage">
+<form>
+<blockquote data-quote></blockquote>
+<label><span data-passage-label>Comment</span><textarea rows="3" data-passage-message></textarea></label>
+${kindFields}
+<button class="btn-primary" data-passage-comment>Comment</button> <button type="button" class="btn" data-passage-suggest aria-pressed="false">Suggest a replacement</button> <button type="button" class="btn" data-passage-close>Close</button>
+<div data-unsent hidden><p>You have text that is not sent.</p><button type="button" class="btn" data-keep>Keep editing</button> <button type="button" class="btn" data-discard>Discard</button></div>
+<p role="status" data-passage-result></p>
+</form>
+</div>
+<p class="muse-pick-hint" role="status" hidden></p>`;
 
-export const feedbackStyles = `.muse-feedback { margin-block: 2rem; border-top: 1px solid var(--edge); }
+export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2rem; border-top: 1px solid var(--edge); }
+.muse-passage { box-sizing: border-box; position: fixed; inset: auto; width: min(26rem, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; margin: 0; padding: 14px 16px; background: var(--page); color: var(--ink); border: 1px solid var(--ink); border-radius: var(--r); }
+.muse-passage blockquote { max-height: 5lh; margin: 0; padding-left: 12px; overflow: auto; border-left: 2px solid var(--ink); color: var(--muted); font-size: 14px; }
+.muse-passage label:not(.muse-part__choice) { margin-block: 10px; }
+.muse-passage [data-unsent] { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.muse-passage p { margin: 6px 0 0; }
+.muse-pick-hint { position: fixed; inset: auto 0 0; z-index: 11; margin: 0; padding: 12px 16px; background: var(--ink); color: var(--page); text-align: center; }
+.muse-pick-hint[hidden] { display: none; }
+::highlight(muse-passage) { background: var(--soft); text-decoration: underline 2px; }
 .muse-feedback label:not(.muse-part__choice) { display: block; margin-block: 1rem; }
 .muse-feedback textarea, .muse-feedback select, .muse-review-actions textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r); padding: .6rem; }
 .muse-feedback select { width: auto; min-height: 44px; }
@@ -33,7 +53,9 @@ export const feedbackScript = `(() => {
   const panel = document.querySelector('.muse-page > .muse-feedback');
   const article = document.querySelector('.muse-page__doc > article');
   const find = name => panel.querySelector('[data-' + name + ']');
-  const selected = find('selection');
+  const popover = document.querySelector('.muse-passage');
+  const inPopover = name => popover.querySelector('[data-' + name + ']');
+  const hint = document.querySelector('.muse-pick-hint');
   const result = find('result');
   const message = find('message');
   const approve = find('approve');
@@ -131,22 +153,30 @@ export const feedbackScript = `(() => {
   function reloadInPlace() {
     sessionStorage.setItem(stateKey, JSON.stringify({
       drafts: takeDrafts(), anchors: anchors().map(({ node, ...rest }) => rest),
-      panel: { message: message.value, overall: find('overall').value, intent: find('intent').value, nonblocking: find('nonblocking').checked, selection: selected.textContent }
+      panel: { message: message.value, overall: find('overall').value, intent: find('intent').value, nonblocking: find('nonblocking').checked },
+      passage: passage && { ...passage, range: undefined, message: inPopover('passage-message').value, intent: inPopover('intent').value, nonblocking: inPopover('nonblocking').checked, suggesting }
     }));
+    leaving = true;
     location.reload();
   }
   function restoreAfterReload() {
     const saved = sessionStorage.getItem(stateKey);
     if (!saved) return;
     sessionStorage.removeItem(stateKey);
-    const { drafts, anchors: seen, panel: fields } = JSON.parse(saved);
+    const { drafts, anchors: seen, panel: fields, passage: open } = JSON.parse(saved);
     message.value = fields.message;
     find('overall').value = fields.overall;
     find('intent').value = fields.intent;
     find('nonblocking').checked = fields.nonblocking;
-    selected.textContent = fields.selection;
     putDrafts(drafts);
     putAnchor(seen);
+    if (open) {
+      showPassage(open);
+      suggest(open.suggesting);
+      inPopover('passage-message').value = open.message;
+      inPopover('intent').value = open.intent;
+      inPopover('nonblocking').checked = open.nonblocking;
+    }
   }
 
   /** Puts the new blocks in place and keeps every node whose content is unchanged. */
@@ -279,21 +309,173 @@ export const feedbackScript = `(() => {
   [...article.children].forEach(enhance);
   showReadiness(JSON.parse(document.body.dataset.readiness));
 
-  document.addEventListener('selectionchange', () => {
-    const s = getSelection();
-    if (s && !s.isCollapsed && article.contains(s.anchorNode) && article.contains(s.focusNode)) selected.textContent = s.toString();
+  // A passage is one block of text, described so the server can find it in the source.
+  const LEAF = 'p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption, legend, label';
+  const NOT_TEXT = '.muse-review-badge, .muse-review-thread, .muse-review-summary, .muse-review-actions, button, textarea, script, style';
+  const tidy = text => text.replace(/\\s+/g, ' ');
+  function textNodes(leaf) {
+    const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.parentElement.closest(LEAF) === leaf && !node.parentElement.closest(NOT_TEXT)) nodes.push(node);
+    }
+    return nodes;
+  }
+  const leafText = leaf => tidy(textNodes(leaf).map(node => node.data).join('')).trim();
+  const leaves = () => [...article.querySelectorAll(LEAF)].filter(leaf => !leaf.closest(NOT_TEXT) && leaf.getClientRects().length && leafText(leaf));
+  function passageOf(range) {
+    const first = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    const all = leaves().filter(leaf => range.intersectsNode(leaf) && textNodes(leaf).some(node => range.intersectsNode(node)));
+    const leaf = all.find(candidate => candidate === first.closest(LEAF)) ?? all[0];
+    if (!leaf) return null;
+    let before = '';
+    let inside = '';
+    for (const node of textNodes(leaf)) {
+      const from = node === range.startContainer ? range.startOffset : range.comparePoint(node, 0) < 0 ? node.length : 0;
+      const to = node === range.endContainer ? range.endOffset : range.comparePoint(node, node.length) > 0 ? (range.comparePoint(node, 0) > 0 ? 0 : range.intersectsNode(node) ? node.length : 0) : node.length;
+      if (!inside) before += node.data.slice(0, from);
+      if (to > from) inside += node.data.slice(from, to);
+    }
+    const quote = tidy(inside).trim();
+    if (!quote) return null;
+    if (/^\\s/.test(inside)) before += ' ';
+    const start = tidy(before + 'x').trimStart().length - 1;
+    const block = leafText(leaf);
+    return { quote, range, place: { block, nth: leaves().filter(other => leafText(other) === block).indexOf(leaf), start, end: start + quote.length } };
+  }
+
+  let passage = null;
+  let suggesting = false;
+  let leaving = false;
+  const unsent = () => {
+    const text = inPopover('passage-message').value.trim();
+    return Boolean(passage && text && !(suggesting && text === passage.quote));
+  };
+  function placePopover() {
+    const box = passage.range?.getBoundingClientRect() ?? { left: 12, bottom: 80, top: 80 };
+    const { width, height } = popover.getBoundingClientRect();
+    const below = box.bottom + 10 + height <= innerHeight;
+    popover.style.left = Math.max(12, Math.min(box.left, innerWidth - width - 12)) + 'px';
+    popover.style.top = Math.max(12, below ? box.bottom + 10 : Math.min(box.top - height - 10, innerHeight - height - 12)) + 'px';
+  }
+  function suggest(on) {
+    const field = inPopover('passage-message');
+    const untouched = !unsent();
+    suggesting = on;
+    inPopover('passage-suggest').setAttribute('aria-pressed', String(on));
+    inPopover('passage-label').textContent = on ? 'Replacement text' : 'Comment';
+    inPopover('passage-comment').textContent = on ? 'Send suggestion' : 'Comment';
+    if (untouched) field.value = on ? passage.quote : '';
+  }
+  function showPassage(next) {
+    passage = next;
+    inPopover('quote').textContent = next.quote;
+    inPopover('unsent').hidden = true;
+    inPopover('passage-result').textContent = '';
+    inPopover('passage-message').value = '';
+    suggest(false);
+    if (!popover.matches(':popover-open')) popover.showPopover();
+    placePopover();
+    if (next.range && CSS.highlights) CSS.highlights.set('muse-passage', new Highlight(next.range));
+  }
+  function closePassage() {
+    if (popover.matches(':popover-open')) popover.hidePopover();
+    passage = null;
+    inPopover('passage-message').value = '';
+    CSS.highlights?.delete('muse-passage');
+    stopPicking();
+  }
+  /** Closes, unless that would lose text. */
+  function askToClose() {
+    if (!unsent()) return closePassage();
+    inPopover('unsent').hidden = false;
+    placePopover();
+    inPopover('keep').focus();
+  }
+  let pointerDown = false;
+  let settle;
+  const considerSelection = () => {
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const selection = getSelection();
+      if (ended || pointerDown || !selection.rangeCount || selection.isCollapsed || !article.contains(selection.anchorNode) || unsent()) return;
+      const next = passageOf(selection.getRangeAt(0).cloneRange());
+      if (next && JSON.stringify(next.place) !== JSON.stringify(passage?.place)) showPassage(next);
+    }, 200);
+  };
+  document.addEventListener('pointerdown', event => {
+    pointerDown = true;
+    if (passage && !popover.contains(event.target)) askToClose();
   });
-  const clearSelection = () => { selected.textContent = ''; getSelection().removeAllRanges(); };
-  const comment = action => async () => {
-    if (!await send({ action, message: message.value, selection: selected.textContent, intent: action === 'comment' ? find('intent').value : undefined, blocks: !find('nonblocking').checked })) return;
-    message.value = '';
-    clearSelection();
+  document.addEventListener('pointerup', () => { pointerDown = false; considerSelection(); });
+  document.addEventListener('pointercancel', () => { pointerDown = false; });
+  document.addEventListener('selectionchange', considerSelection);
+  addEventListener('resize', () => { if (passage) placePopover(); });
+  addEventListener('beforeunload', event => {
+    if (!leaving && !ended && (unsent() || message.value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
+  });
+
+  // Choosing a passage with the keyboard: arrows move, Shift and arrows change the selection.
+  let picked = null;
+  function pick(leaf) {
+    picked = leaf;
+    getSelection().selectAllChildren(leaf);
+    leaf.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+  function startPicking() {
+    const all = leaves();
+    const start = all.find(leaf => leaf.getBoundingClientRect().bottom > 0) ?? all[0];
+    if (!start) return;
+    document.activeElement?.blur();
+    hint.textContent = 'Up and Down choose a passage. Shift with Left or Right changes it. Enter writes a comment. Escape stops.';
+    hint.hidden = false;
+    pick(all.at(-1).getBoundingClientRect().bottom < 0 ? all.at(-1) : start);
+  }
+  function stopPicking() {
+    if (!picked) return;
+    picked = null;
+    hint.hidden = true;
+    find('pick').focus();
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && passage && popover.contains(document.activeElement)) { event.preventDefault(); return askToClose(); }
+    if (event.target.closest?.('input, textarea, select, button, a, summary')) return;
+    if (event.key === 'Enter' && passage) { event.preventDefault(); return inPopover('passage-message').focus(); }
+    if (event.key === 'Escape' && (passage || picked)) { event.preventDefault(); stopPicking(); return closePassage(); }
+    if (picked && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const all = leaves();
+      const next = all[all.indexOf(picked) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next) pick(next);
+    }
+  });
+  find('pick').onclick = startPicking;
+  inPopover('passage-suggest').onclick = () => { suggest(!suggesting); inPopover('passage-message').focus(); };
+  inPopover('passage-close').onclick = askToClose;
+  inPopover('keep').onclick = () => { inPopover('unsent').hidden = true; inPopover('passage-message').focus(); };
+  inPopover('discard').onclick = closePassage;
+  inPopover('passage-message').onkeydown = event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); inPopover('passage-comment').click(); } };
+  popover.querySelector('form').onsubmit = async event => {
+    event.preventDefault();
+    const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place,
+      intent: suggesting ? undefined : inPopover('intent').value, blocks: !inPopover('nonblocking').checked });
+    if (!sent) { inPopover('passage-result').textContent = result.textContent; return; }
+    inPopover('nonblocking').checked = false;
+    inPopover('intent').value = 'issue';
+    getSelection().removeAllRanges();
+    closePassage();
     await refresh();
   };
-  find('clear').onclick = clearSelection;
-  find('comment').onclick = comment('comment');
-  find('suggest').onclick = comment('suggest');
-  find('intent').onchange = event => { find('nonblocking').checked = event.target.value === 'nitpick' || event.target.value === 'praise'; };
+
+  find('comment').onclick = async () => {
+    if (!await send({ action: 'comment', message: message.value, intent: find('intent').value, blocks: !find('nonblocking').checked })) return;
+    message.value = '';
+    await refresh();
+  };
+  for (const box of [panel, popover]) {
+    box.querySelector('[data-intent]').onchange = event => { box.querySelector('[data-nonblocking]').checked = ['nitpick', 'praise'].includes(event.target.value); };
+  }
   find('done').onclick = () => send({ action: 'done', message: find('overall').value });
   approve.onclick = () => send({ action: 'approve', message: find('overall').value });
   restoreAfterReload();

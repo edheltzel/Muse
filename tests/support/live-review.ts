@@ -8,6 +8,12 @@ import { renderPages } from "../../plugins/Muse/skills/do-muse/tools/interactive
 
 const dirs: string[] = [];
 
+/** A passage the way the page describes it. The block is the whole text of its paragraph. */
+export function passage(quote: string, block = quote, nth = 0) {
+  const start = block.indexOf(quote);
+  return { block, nth, start, end: start + quote.length };
+}
+
 export async function reviewFile(source: string, name = "plan.mdx"): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "muse-review-"));
   dirs.push(dir);

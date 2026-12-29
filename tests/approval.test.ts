@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { handoffPaths, version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
 import { parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff";
 import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
-import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
+import { passage, postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
 
 const source = `# Launch
 
@@ -31,7 +31,7 @@ const executablePath = await puppeteer.executablePath();
 afterEach(removeReviewFiles);
 
 const handoffs = async (file: string) => (await readdir(dirname(file))).filter((name) => name.includes("handoff")).sort();
-const comment = (selection: string, message: string, extra = {}) => ({ action: "comment" as const, selection, message, ...extra });
+const comment = (selection: string, message: string, extra = {}) => ({ action: "comment" as const, place: passage(selection), message, ...extra });
 
 describe("approval", () => {
   test("waits for required answers, required items and blocking comments, each by name", async () => {
@@ -170,7 +170,7 @@ describe("comments", () => {
 
   test("suggestions carry the replacement", async () => {
     const file = await reviewFile(plain, "plan.md");
-    const { items } = await saveReview(file, { action: "suggest", selection: "A careful launch.", message: "A phased launch." });
+    const { items } = await saveReview(file, { action: "suggest", place: passage("A careful launch."), message: "A phased launch." });
     expect(items[0]).toMatchObject({ intent: "suggestion", anchor: "A careful launch.", replacement: "A phased launch.", requiredAction: "apply_or_decline" });
   });
 
