@@ -1,7 +1,7 @@
 ---
 title: Muse roadmap - combined plan
 date: 2026-12-28
-status: ready to build
+status: built, in review; U27 needs a desktop run, U28 is blocked
 human version: docs/plans/2026-12-28-muse-roadmap-plan.human.md
 merges:
   - muse-coding-agent-roadmap.md (M1 to M14)
@@ -173,6 +173,18 @@ Technical choices made here:
 - Done when: all four hosts pass. Phase 4 does not start before this.
 - Verify: a dated table in this file with host, version, command, returned JSON and result.
 
+Results, 2026-12-29. Each host ran the same prompt without a person: `muse open <file> --json --timeout 60`, edit the text as the comment asked, `muse reply`, `muse resolve`, `muse open` again. A scripted browser played the reviewer: it commented on one sentence, then approved. The path had spaces and was outside any repository.
+
+| Host | Version | Command | Last JSON | Result |
+| --- | --- | --- | --- | --- |
+| Claude Code | 2.1.358 | `claude -p --allowedTools "Bash(muse:*)" Read Edit` | `outcome: approved`, 1 comment resolved, 1 reply by claude | Pass |
+| Codex | 0.160.0 | `codex exec -s workspace-write` | exit 1, sandbox blocked `~/.muse` | Fail, then fixed |
+| Codex | 0.160.0 | same, with network access and `~/.muse` writable | `outcome: approved`, 1 comment resolved, 1 reply by codex | Pass |
+| Pi | 1.12.0 | `pi -p` | `outcome: approved`, 1 comment resolved, 1 reply by pi | Pass |
+| OMP | 19.8.6 | `omp -p --auto-approve` | `outcome: approved`, 1 comment resolved, 1 reply by omp | Pass |
+
+Found and fixed: a sandbox failure now says what to allow; a server that was started inside a sandbox refuses documents it cannot save next to; `summary.unresolved` no longer counts replies.
+
 ### Phase 3 - MCP, skill and recipes (`rd-p5`)
 
 ### U12. MCP server
@@ -311,6 +323,18 @@ Technical choices made here:
 - Done when: a plan opens inline and on the canvas, and feedback from either lands in the file and the chat.
 - Verify: `vp run test tests/empryo-view.test.ts` for the view data, plus a dated manual run in Empryo recorded in this file.
 
+Status, 2026-12-29: **not finished.** The code is pushed. The desktop part of the manual run is missing.
+
+| Part | Result |
+| --- | --- |
+| Card in the chat | Pass. Empryo 4.3.1, terminal UI, Opus 5.6. The agent showed the card, "One region" was picked, the next message carried it, and `muse record` wrote it into `plan.mdx` |
+| Board | Not run. `empryo cells list` accepts the file and lists both feeds. No card was seen on a canvas |
+| Browser panel | Not run |
+
+The desktop app could not be driven: macOS gives Paseo neither Screen Recording nor Accessibility. To finish: copy `templates/empryo-plans.json` to `.empryo/morphs/muse-plans.json` in a project with a plan, turn it on, press **Review** on a card, send feedback, and check that it is in the file and in the chat.
+
+Changed from the plan: the board does not write `status:`. A write after approval would break `approvalDigest`, so Muse sets the status in the save that sends or approves a review.
+
 ### U28. DoSkills and GAP
 - Depends on: U13
 - From: `rd-p8`, Q11
@@ -318,6 +342,23 @@ Technical choices made here:
 - Change: add the thin `do-muse` to DoSkills and replace its Plannotator links. Starts after the DoSkills layout cleanup lands.
 - Done when: `gap sync` installs `do-muse`, and the loop skills send reviews to it.
 - Verify: a `gap sync` rehearsal on a copy of HOME, then `gap status` with no drift.
+
+## Final reviews, 2026-12-29
+
+U1 to U3 were reviewed when they were built. For U4 to U27, GPT-6.1 reviewed the whole stack in five parts and then red-teamed it in four rounds. The code was written by Claude.
+
+| Round | Found | Fixed | Where |
+| --- | --- | --- | --- |
+| Adversarial review | 20 | 19 | `muse/review-fixes` |
+| Red team | 14 | 13 | `muse/red-team-fixes` |
+
+The fixes are two layers on top of the units. Every layer changes `runtime.mjs`, so fixes inside the older layers would conflict in each layer above.
+
+Not changed, with the reason:
+
+- `muse inline` refuses a deck that shows `fetch("https://...")` inside a JavaScript string. It names the address, and the deck is not damaged.
+- An editor that writes between Muse's last check and its rename is overwritten. The file system has no compare-and-rename. It is written down as a limit.
+- U19 says that each Done Reviewing or Approve saves a version. When `.muse-review` cannot be written, the review still counts and the reviewer and the agent see a warning. The document is the record; the version is a copy.
 
 ## Coverage
 

@@ -19,32 +19,32 @@ x 2026-12-17 2026-12-17 Muse rd-p3 S5 Chart and Timeline wrappers with report pr
 x 2026-12-18 2026-12-17 Muse rd-p3 S6 recipes, offline Mermaid, Wireframe, Ask, Checklist and Approve +muse id:rd-p3-s6 dep:rd-p3-s5 branch:muse/marks-integration review:AR-01+AR-02-fixed check:1071-pass-twice report:.worktrees/marks-integration/tests/review-controls.browser.test.ts status:done
 x 2026-12-24 2026-12-23 Muse: older plan view loads Mermaid from a CDN; inline or vendor it so exports work offline +muse id:muse-offline-mermaid report:.worktrees/marks-integration/.empryo/tmp/restart/offline-check.ts status:done pr:https://github.com/edheltzel/Muse/pull/22
 2026-12-23 Muse: do-muse templates (mermaid-flowchart.html, slide-deck.html) and references/libraries.md still load Mermaid and ELK from the jsDelivr CDN; vendor or inline them so generated pages work offline +muse id:muse-templates-offline-mermaid dep:muse-offline-mermaid units:U24 plan:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U1 Readable templates and slides +muse id:muse-u1 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:pushed branch:muse/u01-readable-templates
-2026-12-28 Muse U2 Correct skill and command instructions +muse id:muse-u2 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:pushed branch:muse/u02-skill-instructions
-2026-12-28 Muse U3 Harden the current plan server +muse id:muse-u3 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:pushed branch:muse/u03-harden-server
-2026-12-28 Muse U4 Questions, checklist and approve as Poncho parts +muse id:muse-u4 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U5 Approval in `muse open` +muse id:muse-u5 dep:muse-u4 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U6 Remove the old renderer and server +muse id:muse-u6 dep:muse-u5a note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U7 Live page updates +muse id:muse-u7 dep:muse-u6 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U8 Comment popover +muse id:muse-u8 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U9 Comments on tables, diagrams and changed text +muse id:muse-u9 dep:muse-u8 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U10 Background server and agent commands +muse id:muse-u10 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U11 Four-host check +muse id:muse-u11 dep:muse-u9 dep:muse-u10 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U12 MCP server +muse id:muse-u12 dep:muse-u11 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U13 Thin skill and MDX recipes +muse id:muse-u13 dep:muse-u2 dep:muse-u12 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U14 PR walkthrough and line comments +muse id:muse-u14 dep:muse-u9 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U15 Agent presence and delivery status +muse id:muse-u15 dep:muse-u11 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U16 Agent replies and decision records +muse id:muse-u16 dep:muse-u15 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U17 Chat drawer and copy as prompt +muse id:muse-u17 dep:muse-u16 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U18 Plans that fill in live +muse id:muse-u18 dep:muse-u7 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U19 Versions, restore and save conflicts +muse id:muse-u19 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U20 Compare versions and track what was seen +muse id:muse-u20 dep:muse-u19 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U21 Outline and margin threads +muse id:muse-u21 dep:muse-u9 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U22 Wide content, table copy and source preview +muse id:muse-u22 dep:muse-u6 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U23 One diagram viewer +muse id:muse-u23 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U24 Slides: offline, print and links +muse id:muse-u24 dep:muse-u1 dep:muse-u23 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U25 Layout check and contact sheet +muse id:muse-u25 dep:muse-u24 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U26 Safer sharing +muse id:muse-u26 dep:muse-u24 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U27 Empryo +muse id:muse-u27 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
+2026-12-28 Muse U1 Readable templates and slides +muse id:muse-u1 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u01-readable-templates
+2026-12-28 Muse U2 Correct skill and command instructions +muse id:muse-u2 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u02-skill-instructions
+2026-12-28 Muse U3 Harden the current plan server +muse id:muse-u3 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u03-harden-server
+2026-12-28 Muse U4 Questions, checklist and approve as Poncho parts +muse id:muse-u4 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u04-review-parts
+2026-12-28 Muse U5 Approval in `muse open` +muse id:muse-u5 dep:muse-u4 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u05-open-approval
+2026-12-28 Muse U6 Remove the old renderer and server +muse id:muse-u6 dep:muse-u5a note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u06-remove-old-renderer
+2026-12-28 Muse U7 Live page updates +muse id:muse-u7 dep:muse-u6 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u07-live-updates
+2026-12-28 Muse U8 Comment popover +muse id:muse-u8 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u08-comment-popover
+2026-12-28 Muse U9 Comments on tables, diagrams and changed text +muse id:muse-u9 dep:muse-u8 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u09-block-comments
+2026-12-28 Muse U10 Background server and agent commands +muse id:muse-u10 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u10-server-and-agent-commands
+2026-12-28 Muse U11 Four-host check +muse id:muse-u11 dep:muse-u9 dep:muse-u10 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u11-host-check
+2026-12-28 Muse U12 MCP server +muse id:muse-u12 dep:muse-u11 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u12-mcp
+2026-12-28 Muse U13 Thin skill and MDX recipes +muse id:muse-u13 dep:muse-u2 dep:muse-u12 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u13-thin-skill
+2026-12-28 Muse U14 PR walkthrough and line comments +muse id:muse-u14 dep:muse-u9 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u14-pr-walkthrough
+2026-12-28 Muse U15 Agent presence and delivery status +muse id:muse-u15 dep:muse-u11 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u15-delivery-status
+2026-12-28 Muse U16 Agent replies and decision records +muse id:muse-u16 dep:muse-u15 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u16-agent-replies
+2026-12-28 Muse U17 Chat drawer and copy as prompt +muse id:muse-u17 dep:muse-u16 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u17-chat-drawer
+2026-12-28 Muse U18 Plans that fill in live +muse id:muse-u18 dep:muse-u7 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u18-pending-sections
+2026-12-28 Muse U19 Versions, restore and save conflicts +muse id:muse-u19 dep:muse-u7 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u19-versions
+2026-12-28 Muse U20 Compare versions and track what was seen +muse id:muse-u20 dep:muse-u19 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u20-compare-versions
+2026-12-28 Muse U21 Outline and margin threads +muse id:muse-u21 dep:muse-u9 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u21-outline-and-margin
+2026-12-28 Muse U22 Wide content, table copy and source preview +muse id:muse-u22 dep:muse-u6 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u22-wide-content
+2026-12-28 Muse U23 One diagram viewer +muse id:muse-u23 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u23-diagram-viewer
+2026-12-28 Muse U24 Slides: offline, print and links +muse id:muse-u24 dep:muse-u1 dep:muse-u23 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u24-slides
+2026-12-28 Muse U25 Layout check and contact sheet +muse id:muse-u25 dep:muse-u24 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u25-layout-check
+2026-12-28 Muse U26 Safer sharing +muse id:muse-u26 dep:muse-u24 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u26-safer-sharing
+2026-12-28 Muse U27 Empryo @waiting desktop run of the board and browser panel +muse id:muse-u27 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:unverified-desktop branch:muse/u27-empryo needs:desktop-run-by-ed
 2026-12-28 Muse U28 DoSkills and GAP @waiting DoSkills layout cleanup must land +muse id:muse-u28 dep:muse-u13 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
-2026-12-28 Muse U5a Component explorer on the new stack +muse id:muse-u5a dep:muse-u5 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md
+2026-12-28 Muse U5a Component explorer on the new stack +muse id:muse-u5a dep:muse-u5 note:/Users/ed/Developer/Atlas/Muse/docs/plans/2026-12-28-muse-roadmap-plan.md status:in-review branch:muse/u05a-explorer
