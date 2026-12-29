@@ -21,6 +21,7 @@ Ask for it the same way on every host: `Use do-muse to <task>`. Host-specific sy
 | To understand a system, process, comparison or table | A page | `generate-web-diagram` |
 | To agree on work before it is built | A plan with questions, checks and approval | `generate-visual-plan` |
 | To see what a branch, commit or PR changed | A recap | `generate-visual-recap` |
+| To help someone review a pull request | A walkthrough | `pr-walkthrough` |
 | A critical review of a change | A diff review | `diff-review` |
 | To know whether a plan fits the code | A plan review | `plan-review` |
 | To get back into a project | A project recap | `project-recap` |
@@ -42,7 +43,7 @@ When you are about to print a table with four or more rows or three or more colu
 
 | Output | File |
 | --- | --- |
-| Page, diff review, plan review, project recap | `.agents/diagrams/<slug>/page.mdx` |
+| Page, walkthrough, diff review, plan review, project recap | `.agents/diagrams/<slug>/page.mdx` |
 | Plan | `.agents/visual-plans/<slug>/plan.mdx` |
 | Recap | `.agents/visual-recaps/<slug>/plan.mdx` |
 | Slides | `.agents/diagrams/<name>.html` |
@@ -63,6 +64,7 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 | `muse reply <file> <id> --message "<text>"` | Answer a comment. |
 | `muse resolve <file> <id>` | Close a comment you handled. |
 | `muse render <file>` | Write `dist/static-export.html`, one file that works offline. |
+| `muse check <file>` | Find problems in a walkthrough before you show it. |
 | `muse doctor` | Find out why Muse does not start. |
 
 Read `./references/interactive-plans.md` before you wait for a review. It explains the JSON, approval and the handoff file. If the `muse_` MCP tools are available, use them instead.

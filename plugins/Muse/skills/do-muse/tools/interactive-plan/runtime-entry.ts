@@ -1,4 +1,5 @@
 import { runThreadCommand } from "./agent-commands";
+import { checkFile } from "./check";
 import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
 import { openReview, watchReview } from "./open-review";
@@ -11,6 +12,7 @@ const USAGE = `Usage:
   muse reply <file> <id> --message ...  Answer a comment
   muse resolve <file> <id>              Mark a comment as resolved
   muse render <file or folder>          Write the page to dist/
+  muse check <file or folder>           Report problems in a document
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
   muse mcp                              MCP server on standard input and output
@@ -37,6 +39,13 @@ async function run(): Promise<void> {
       console.log(`Static ${staticExportPath}`);
       if (parseError) throw new Error(`Plan did not parse: ${parseError.message}`);
       return;
+    }
+    case "check": {
+      const [path, ...rest] = args.filter((arg) => arg !== "--json");
+      if (!path || rest.length) throw new Error(USAGE);
+      const result = await checkFile(path);
+      if (result.problems.length) process.exitCode = 1;
+      return say(result, result.problems.map(({ line, message }) => `${result.path}:${line}: ${message}`).join("\n") || "No problems found");
     }
     case "start": {
       only(["--json"]);

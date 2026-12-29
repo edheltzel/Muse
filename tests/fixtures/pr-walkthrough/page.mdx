@@ -1,0 +1,77 @@
+---
+title: "Walkthrough: PR 19, validated MDX parts"
+kind: walkthrough
+---
+
+# Walkthrough: PR 19, validated MDX parts
+
+Made from commit f0f787c2bfc2eb20ea7af9fbcfa28e88c6e402af. This is a review map, not merge authority. The PR is merged, and later work changed some of these files.
+
+## Problem
+
+- A wrong prop such as `tone="loud"`, or a part that does not exist, rendered wrong or failed with an MDX error that had no line number. Parts are rendered in [render-page.ts](../../../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts).
+
+## Before and after
+
+- Before, the page got every export of the Poncho React file as a part. Now it gets only what [registry.generated.ts](../../../plugins/Muse/components/registry.generated.ts) lists.
+- A wrong prop, unknown part or forbidden child now stops the render with file, line and column. The checks are in [validate.ts](../../../plugins/Muse/components/validate.ts).
+
+<Diff file="plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts" patch={`--- a/plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts
++++ b/plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts
+@@ -7,8 +8,8 @@
+ import { renderToStaticMarkup } from "react-dom/server";
+ 
++import { registry } from "../../../../components/registry.generated";
++import { bindComponents, remarkValidateComponents } from "../../../../components/validate";
+ import { assertUniqueBlockIds } from "../../../../design/patterns/document";
+-import * as poncho from "../../../../design/patterns/react/document";
+ import { escapeHtml } from "./components";
+ import { parseFrontmatter } from "./mdx-loader";
+ 
+`} />
+
+## Changed files
+
+<FileTree label="Changed files, design first" entries={[
+  { name: "plugins/Muse/components", children: [
+    { name: "validate.ts", note: "new: the checks" },
+    { name: "define.ts", note: "new: how a part is described" },
+    { name: "*/schema.ts", note: "new: props of 12 parts" },
+    { name: "*/render.tsx", note: "new: passes on the Poncho part" },
+    { name: "registry.generated.ts", note: "generated" },
+    { name: "schemas.generated.json", note: "generated" },
+    { name: "showcase.generated.mdx", note: "generated" },
+  ] },
+  { name: "scripts/gen-registry.ts", note: "new: writes and checks the generated files" },
+  { name: "plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts", note: "modified: uses the registry" },
+  { name: "tests/component-registry.test.ts", note: "new" },
+  { name: "61 files in all", note: "+2228 / -216" },
+]} />
+
+## Architecture
+
+- Each part has its own folder with a schema, an example and a README. [define.ts](../../../plugins/Muse/components/define.ts) says what a schema holds.
+- [gen-registry.ts](../../../scripts/gen-registry.ts) builds the registry, the showcase, the JSON schemas and the README tables from those folders.
+- The renderer runs the checks from [validate.ts](../../../plugins/Muse/components/validate.ts) before React sees the document.
+
+<Mermaid caption="From a part's folder to the page" source={`flowchart LR
+  A["Part folders"] --> B["gen-registry.ts"]
+  B --> C["registry.generated.ts"]
+  C --> D["validate.ts"]
+  D --> E["render-page.ts"]`} />
+
+## Checks already run
+
+- `vp run check`: passed in GitHub Actions run 50080007862 on this commit, with 907 pass and 0 fail
+
+## Checks left to do
+
+None. The PR is merged.
+
+## Known limits
+
+- The check covers parts written as JSX, not parts called as functions. [DESIGN.md](../../../plugins/Muse/design/DESIGN.md) says so.
+
+## Open questions
+
+None.

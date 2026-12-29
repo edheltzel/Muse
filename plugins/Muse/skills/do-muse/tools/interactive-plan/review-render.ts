@@ -15,7 +15,7 @@ export const reviewStyles = `
 .muse-review-summary-list > li { display: flex; gap: 1rem; border-top: 1px solid var(--line); padding-block: 1rem; }
 .muse-review-summary-list > li > div { min-width: 0; overflow-wrap: anywhere; }
 .muse-review-spot { margin-inline-start: .5em; white-space: nowrap; }
-.muse-review-spot .muse-review-thread { white-space: normal; }
+.muse-review-spot .muse-review-thread { white-space: normal; font-family: var(--font-sans); font-size: 15px; }
 .muse-review-meaning { margin: .25rem 0; color: var(--muted); font-size: .9em; }
 .muse-review-mark { padding-block: .1em; background: var(--soft); color: inherit; border-bottom: 2px solid var(--ink); }
 .muse-review-ins { color: var(--ok); }

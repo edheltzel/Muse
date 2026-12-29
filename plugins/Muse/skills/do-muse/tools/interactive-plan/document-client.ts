@@ -33,7 +33,7 @@ ${kindFields}
 
 export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2rem; border-top: 1px solid var(--edge); }
 .muse-passage { box-sizing: border-box; position: fixed; inset: auto; width: min(26rem, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; margin: 0; padding: 14px 16px; background: var(--page); color: var(--ink); border: 1px solid var(--ink); border-radius: var(--r); }
-.muse-passage blockquote { max-height: 5lh; margin: 0; padding-left: 12px; overflow: auto; border-left: 2px solid var(--ink); color: var(--muted); font-size: 14px; }
+.muse-passage blockquote { white-space: pre-line; max-height: 5lh; margin: 0; padding-left: 12px; overflow: auto; border-left: 2px solid var(--ink); color: var(--muted); font-size: 14px; }
 .muse-passage label:not(.muse-part__choice) { margin-block: 10px; }
 .muse-passage [data-unsent] { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .muse-passage p { margin: 6px 0 0; }
@@ -327,14 +327,35 @@ export const feedbackScript = `(() => {
     const nodes = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (node.parentElement.closest(LEAF) === leaf && !node.parentElement.closest(NOT_TEXT)) nodes.push(node);
+      if (node.parentElement.closest(leaf.matches(LEAF) ? LEAF : LINE) === leaf && !node.parentElement.closest(NOT_TEXT)) nodes.push(node);
     }
     return nodes;
   }
   const leafText = leaf => tidy(textNodes(leaf).map(node => node.data).join('')).trim();
   const everyLeaf = () => [...article.querySelectorAll(LEAF)].filter(leaf => !leaf.closest(NOT_TEXT) && leafText(leaf));
   const leaves = () => everyLeaf().filter(leaf => leaf.getClientRects().length);
+  const LINE = '.doc-code__line';
+  /** What the arrow keys stop at: lines of text and lines of code, in page order. */
+  const stops = () => {
+    const text = new Set(leaves());
+    return [...article.querySelectorAll(LEAF + ', ' + LINE)].filter(node => text.has(node) || (node.matches(LINE) && node.getClientRects().length));
+  };
+  function linesOf(range) {
+    const figure = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer).closest('.doc-code');
+    if (!figure) return null;
+    const all = [...figure.querySelectorAll(LINE)];
+    const inside = all.filter(line => {
+      const own = document.createRange();
+      own.selectNodeContents(line);
+      return range.compareBoundaryPoints(Range.START_TO_END, own) > 0 && range.compareBoundaryPoints(Range.END_TO_START, own) < 0;
+    });
+    if (!inside.length) return null;
+    const lines = { block: figure.dataset.blockId, from: all.indexOf(inside[0]), to: all.indexOf(inside.at(-1)) };
+    return { quote: inside.map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n'), range, lines };
+  }
   function passageOf(range) {
+    const code = linesOf(range);
+    if (code) return code;
     const first = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
     const all = leaves().filter(leaf => range.intersectsNode(leaf) && textNodes(leaf).some(node => range.intersectsNode(node)));
     const leaf = all.find(candidate => candidate === first.closest(LEAF)) ?? all[0];
@@ -383,7 +404,7 @@ export const feedbackScript = `(() => {
     inPopover('quote').textContent = next.quote;
     inPopover('quote').hidden = Boolean(next.nodes);
     inPopover('part-label').hidden = !next.nodes;
-    inPopover('passage-suggest').hidden = Boolean(next.nodes);
+    inPopover('passage-suggest').hidden = Boolean(next.nodes || next.lines);
     inPopover('part').replaceChildren(...(next.nodes ?? []).map(({ id, label }) => new Option(id ? label : 'The whole diagram', id, false, id === next.part.node)));
     inPopover('unsent').hidden = true;
     inPopover('passage-result').textContent = '';
@@ -435,7 +456,7 @@ export const feedbackScript = `(() => {
       const selection = getSelection();
       if (ended || pointerDown || !selection.rangeCount || selection.isCollapsed || !article.contains(selection.anchorNode) || unsent()) return;
       const next = passageOf(selection.getRangeAt(0).cloneRange());
-      if (next && JSON.stringify(next.place) !== JSON.stringify(passage?.place)) showPassage(next);
+      if (next && JSON.stringify([next.place, next.lines]) !== JSON.stringify([passage?.place, passage?.lines])) showPassage(next);
     }, 200);
   };
   document.addEventListener('pointerdown', event => {
@@ -459,7 +480,7 @@ export const feedbackScript = `(() => {
     leaf.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   function startPicking() {
-    const all = leaves();
+    const all = stops();
     const start = all.find(leaf => leaf.getBoundingClientRect().bottom > 0) ?? all[0];
     if (!start) return;
     document.activeElement?.blur();
@@ -480,7 +501,7 @@ export const feedbackScript = `(() => {
     if (event.key === 'Escape' && (passage || picked)) { event.preventDefault(); return askToClose(); }
     if (picked && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
-      const all = leaves();
+      const all = stops();
       const next = all[all.indexOf(picked) + (event.key === 'ArrowDown' ? 1 : -1)];
       if (next) pick(next);
     }
@@ -494,7 +515,7 @@ export const feedbackScript = `(() => {
   inPopover('passage-message').onkeydown = event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); inPopover('passage-comment').click(); } };
   popover.querySelector('form').onsubmit = async event => {
     event.preventDefault();
-    const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place, part: passage.part,
+    const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place, part: passage.part, lines: passage.lines,
       intent: suggesting ? undefined : inPopover('intent').value, blocks: !inPopover('nonblocking').checked });
     if (!sent) { inPopover('passage-result').textContent = result.textContent; return; }
     inPopover('nonblocking').checked = false;
