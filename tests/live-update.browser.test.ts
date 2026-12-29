@@ -86,6 +86,31 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     });
   }, 25000);
 
+  test("an answer someone else changes shows up, unless there is unsent text in the field", async () => {
+    await withPage(async (page, file) => {
+      const shown = () => page.$eval('[data-answer="owner"]', (node) => (node as HTMLTextAreaElement).value);
+      const change = async (from: string, to: string) => {
+        await writeFile(file, (await readFile(file, "utf8")).replace(`owner: ${from}`, `owner: ${to}`));
+        await page.waitForFunction((saved) => (document.querySelector('[data-answer="owner"]') as HTMLTextAreaElement).defaultValue === saved, {}, to);
+      };
+      await page.type('[data-answer="owner"]', "Ann");
+      await page.keyboard.press("Tab");
+      await page.waitForFunction(() => document.querySelector('[data-saved="owner"]')?.textContent === "Saved");
+      await change("Ann", "Bob");
+      expect(await shown()).toBe("Bob");
+
+      await page.focus('[data-answer="owner"]');
+      await change("Bob", "Cid");
+      expect(await shown()).toBe("Cid");
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-answer"))).toBe("owner");
+
+      await page.keyboard.press("End");
+      await page.keyboard.type(" and Dee");
+      await change("Cid", "Eve");
+      expect(await shown()).toBe("Cid and Dee");
+    });
+  }, 25000);
+
   test("text for a question that was removed moves to the comment box", async () => {
     await withPage(async (page, file) => {
       await page.type('[data-answer="owner"]', "Ann");

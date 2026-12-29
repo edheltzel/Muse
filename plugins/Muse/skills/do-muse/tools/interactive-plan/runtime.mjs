@@ -402,8 +402,9 @@ ${jc(K)}`:$}function bc($){let{parsed:K}=sD($);return{answers:Pg0(K?.answers,(L)
       const text = control.tagName === 'TEXTAREA';
       const pending = unsaved.has(control.dataset.answer || control.dataset.check);
       const focused = control === active;
-      if (!focused && !pending && !(text && control.value !== control.defaultValue)) return [];
-      return [{ key: keyOf(control), text, value: control.value, checked: control.checked, pending, status: pending ? statusOf(control).textContent : '',
+      const edited = text && control.value !== control.defaultValue;
+      if (!focused && !pending && !edited) return [];
+      return [{ key: keyOf(control), text, edited, value: control.value, checked: control.checked, pending, status: pending ? statusOf(control).textContent : '',
         focus: focused ? [control.selectionStart, control.selectionEnd] : null }];
     });
   }
@@ -412,13 +413,13 @@ ${jc(K)}`:$}function bc($){let{parsed:K}=sD($);return{answers:Pg0(K?.answers,(L)
     for (const draft of drafts) {
       const control = fields.get(draft.key);
       if (!control) {
-        if (draft.text && draft.value.trim()) {
+        if (draft.edited && draft.value.trim()) {
           message.value += (message.value ? '\\n' : '') + draft.value;
           result.textContent = 'The field you were typing in is gone. Your text is in the comment box.';
         }
         continue;
       }
-      if (draft.text) control.value = draft.value;
+      if (draft.edited) control.value = draft.value;
       else if (draft.pending) control.checked = draft.checked;
       if (draft.pending) statusOf(control).textContent = draft.status;
       if (draft.focus && document.activeElement !== control) {
@@ -538,16 +539,16 @@ ${jc(K)}`:$}function bc($){let{parsed:K}=sD($);return{answers:Pg0(K?.answers,(L)
     block.querySelectorAll('[data-answer], [data-check]').forEach(control => {
       const id = control.dataset.answer || control.dataset.check;
       const text = control.tagName === 'TEXTAREA';
-      let known = control.defaultValue;
       const save = async () => {
-        if (swapping || ended || (text && control.value === known && !unsaved.has(id))) return;
+        if (swapping || ended || (text && control.value === control.defaultValue && !unsaved.has(id))) return;
         const { value } = control;
         const say = text => { const status = statusOf(control); if (status) status.textContent = text; };
         say('Saving\u2026');
         unsaved.add(id);
         try {
           await post(control.dataset.check ? { action: 'check', targetId: id, message: String(control.checked) } : { action: 'answer', targetId: id, message: value });
-          known = value;
+          // The saved text is the baseline now, so a later change by someone else shows.
+          if (text) control.defaultValue = value;
           unsaved.delete(id);
           say('Saved');
         } catch (error) {
