@@ -1,68 +1,99 @@
 ---
-description: Generate a visual HTML diff review — before/after architecture comparison with code review analysis
+description: Review a change in depth on one page - before and after, code review findings, and the reasons behind it
 ---
-Load the `do-muse` skill, then generate a comprehensive visual diff review as a self-contained HTML page.
+# Diff review
 
-Follow the `do-muse` skill workflow. Read the reference template, CSS patterns, and mermaid theming references before generating. Use the resolved DESIGN.md tokens. Show before and after side by side on the same neutral surface, each with a printed "Before" or "After" label.
+Load the `do-muse` skill, then review the change in: $@
 
-**Scope detection** — determine what to diff based on `$1`:
-- Branch name (e.g. `main`, `develop`): working tree vs that branch
-- Commit hash: that specific commit's diff (`git show <hash>`)
-- `HEAD`: uncommitted changes only (`git diff` and `git diff --staged`)
-- PR number (e.g. `#42`): `gh pr diff 42`
-- Range (e.g. `abc123..def456`): diff between two commits
-- No argument: default to `main`
+## Scope
 
-**Data gathering phase** — run these first to understand the full scope:
-- `git diff --stat <ref>` for file-level overview
-- `git diff --name-status <ref> --` for new/modified/deleted files (separate src from tests)
-- Line counts: compare key files between `<ref>` and working tree (`git show <ref>:file | wc -l` vs `wc -l`)
-- New public API surface: grep added lines for exported symbols, public functions, classes, interfaces (adapt the pattern to the project's language — `export`/`function`/`class`/`interface` for TS/JS, `def`/`class` for Python, `func`/`type` for Go, etc.)
-- Feature inventory: grep for new actions, keybindings, config fields, event types on both sides
-- Read all changed files in full — include surrounding code paths needed to validate behavior
-- Check whether `CHANGELOG.md` has an entry for these changes
-- Check whether `README.md` or `docs/*.md` need updates given any new or changed features
-- Reconstruct decision rationale: if this work was done in the current session, mine the conversation for approaches discussed, alternatives rejected, and trade-offs made. Check for progress docs (`.agents/memory/{project}/progress.md`, `~/.pi/agent/memory/{project}/progress.md`) or plan files that may contain reasoning. For committed changes, read commit messages and PR descriptions.
+- Branch name (`main`): working tree against that branch
+- Commit hash: that commit (`git show <hash>`)
+- `HEAD`: uncommitted changes (`git diff` and `git diff --staged`)
+- PR number (`#42`): `gh pr diff 42`
+- Range (`abc123..def456`): between the two commits
+- Nothing: against the default branch
 
-**Verification checkpoint** — before generating HTML, produce a structured fact sheet of every claim you will present in the review:
-- Every quantitative figure: line counts, file counts, function counts, test counts
-- Every function, type, and module name you will reference
-- Every behavior description: what code does, what changed, before vs. after
-- For each, cite the source: the git command output that produced it, or the file:line where you read it
-Verify each claim against the code. If something cannot be verified, mark it as uncertain rather than stating it as fact. This fact sheet is your source of truth during HTML generation — do not deviate from it.
+## Collect
 
-**Diagram structure** — the page should include:
-1. **Executive summary** — not just a dry before/after. Lead with the *intuition*: why do these changes exist? What problem were they solving, what was the core insight? Then the factual scope (X files, Y lines, Z new modules). Aim for "aha moment" clarity — a reader who only sees this section should understand the essence of the change. *Visual treatment: this is the visual anchor — use larger type (20-24px) and more space than other sections.*
-2. **KPI dashboard** — lines added/removed, files changed, new modules, test counts. Include a **housekeeping** indicator: whether CHANGELOG.md was updated and whether docs need changes. Print the answer as a word ("Updated", "Missing", "Needs changes"), with a status mark beside it.
-3. **Module architecture** — how the file structure changed, with a Mermaid dependency graph of the current state. Wrap in `.mermaid-wrap` with zoom controls (+/−/reset/expand buttons), Ctrl/Cmd+scroll zoom, click-and-drag panning, and click-to-expand (opens diagram full-size in new tab). See css-patterns.md "Mermaid Zoom Controls" for the full pattern including the `openMermaidInNewTab()` function.
-4. **Major feature comparisons** — side-by-side before/after panels for each significant area of change (UI, data flow, API surface, config, etc.). Overflow prevention: apply `min-width: 0` on all grid/flex children and `overflow-wrap: break-word` on panels. Never use `display: flex` on `<li>` for marker characters — use absolute positioning instead (see css-patterns.md Overflow Protection).
-5. **Flow diagrams** — Mermaid flowchart, sequence, or state diagrams for any new lifecycle/pipeline/interaction patterns. Same zoom controls and click-to-expand as section 3.
-6. **File map** — full tree with each file marked "new", "modified" or "deleted" in words. *Visual treatment: compact — consider `<details>` collapsed by default for pages with many sections.*
-7. **Test coverage** — before/after test file counts and what's covered
-8. **Code review** — structured Good/Bad/Ugly analysis of the changes:
-   - **Good**: Solid choices, improvements, clean patterns worth calling out
-   - **Bad**: Concrete issues — bugs, regressions, missing error handling, logic errors
-   - **Ugly**: Subtle problems — tech debt introduced, maintainability concerns, things that work now but will bite later
-   - **Questions**: Anything unclear or that needs the author's clarification
-   - Give each item its category as a printed label, with a small status mark beside it. Each item should reference specific files and line ranges. If nothing to flag in a category, say "None found" rather than omitting the section.
-9. **Decision log** — for each significant design choice in the diff, a styled card with:
-   - **Decision**: one-line summary of what was decided (e.g., "Promise-based deferred resolution instead of event emitters for cleanup signaling")
-   - **Rationale**: why this approach — constraints, trade-offs, what it enables. Pull from conversation context if available, infer from code structure if not.
-   - **Alternatives considered**: what was rejected and why, if recoverable
-   - **Confidence**: whether this rationale was explicitly discussed (high — sourced from conversation/docs) or inferred from the code (medium — flagged as inference). Low confidence means the rationale couldn't be recovered at all.
-   - Print the confidence level on each card: **High** (sourced from conversation/docs), **Medium** (inferred from code, labeled "inferred"), or **Low** (not recoverable, with the warning "rationale not recoverable — document before committing"). Low-confidence cards are cognitive debt hotspots — tell the user to document the reasoning before committing.
-10. **Re-entry context** — a concise "note from present-you to future-you" covering the following. *Visual treatment: compact — consider `<details>` collapsed by default for pages with many sections.*
-   - **Key invariants**: assumptions the changed code relies on that aren't enforced by types or tests (e.g., "cleanup must be called before session switch or artifacts leak")
-   - **Non-obvious coupling**: files or behaviors that are connected in ways that aren't visible from imports alone (e.g., "the feed renderer reads events written by the overlay — changing the event schema requires updating both")
-   - **Gotchas**: things that would surprise someone modifying this code in two weeks. Edge cases, ordering dependencies, implicit contracts.
-   - **Don't forget**: if the changes require follow-up work (migration, config update, docs), list it here.
+- `git diff --stat` and `git diff --name-status` for the files. Count source and tests apart.
+- Every changed file in full, and the code around it that you need to judge behavior.
+- New exported functions, types, commands, settings and events.
+- Whether the changelog, README or docs need a change.
+- The reasons: this conversation, commit messages, the PR text, and plan files.
 
-**Visual hierarchy**: Sections 1-3 should dominate the viewport on load (larger type, more space). Sections 6+ are reference material and should feel lighter (compact layout, collapsible where appropriate).
+Write down each number, name and claim with the command or the file and line it came from. Check each one against the code. Mark what you cannot verify as uncertain. Use only this list for the page.
 
-**Optional illustrations** — if impeccable is available, consider generating a hero banner or conceptual illustration when it would enhance the page. Embed as base64 data URI. See css-patterns.md "Generated Images" for container styles. Skip if image gen is missing or the diff is purely structural.
+## Page
 
-Include responsive section navigation. In code diffs, mark lines with `ins`, `del` and printed `+` and `-` signs. Never rely on color alone. Write to `.agents/diagrams/` and open in browser.
+Write `.agents/diagrams/<slug>/page.mdx` with these sections in this order. The first three get the most space.
 
-Ultrathink.
+1. **Summary**: why the change exists, what the idea was, then its size.
+2. **Numbers**: lines, files, tests, and whether the changelog and docs are up to date, as words.
+3. **Structure**: a diagram of the parts now. Say what is new.
+4. **Before and after**: `Tabs` or a table for each area that changed. A sequence or state diagram for a new flow.
+5. **Review**: findings as Good, Bad, Ugly and Questions, each with file and line. Bad is a bug or a regression. Ugly works now but will cost later. Write "None found" for an empty group.
+6. **Decisions**: what was chosen, why, what was rejected, and how sure you are: High (someone said so), Medium (read from the code) or Low (not recoverable, so it should be written down before merging).
+7. **For later**: rules the code relies on that nothing enforces, links between files that imports do not show, surprises, and follow-up work.
+8. **Files**: every file, marked new, modified or deleted.
 
-$@
+Start from this example:
+
+```mdx
+---
+title: "Review: retries for failed charges"
+---
+
+# Review: retries for failed charges
+
+A declined card used to end the sale. This change treats it as "try again later", which is what most declines are. It adds one table and an hourly job.
+
+<StatusBoard label="Size and upkeep">
+Lines | +214 / -31 | [info] 3 files
+Tests | +6 | [ok] Added
+Changelog | - | [stop] Missing
+</StatusBoard>
+
+## Structure
+
+<Mermaid caption="Parts after the change" source={`flowchart TD
+  A["charge.ts"] -->|declined| B["retry.ts, new"]
+  B --> C[("retry_queue, new")]
+  B -->|last try failed| D["support.ts"]`} />
+
+## Before and after
+
+<Table caption="A declined card" rowHeaders>
+Question | Before | After
+What the caller gets | An error | false
+What the customer sees | "Payment failed" | "We will try again"
+</Table>
+
+## Review
+
+<Table caption="Findings" rowHeaders>
+Kind | Finding | Where
+Good | One key per attempt prevents double charges | src/retry.ts:18
+Bad | The job never stops on a deleted customer | src/retry.ts:41
+Ugly | The limit of 4 is written in two files | src/retry.ts:9, src/support.ts:22
+Questions | Should support see the first failure too? | src/support.ts:30
+</Table>
+
+## Decisions
+
+<Table caption="Why it is built this way" rowHeaders>
+Decision | Reason | Rejected | Confidence
+A table as the queue | No new service to run | A message broker | High, from the PR text
+Hourly job | Card networks update slowly | A timer per charge | Medium, inferred
+</Table>
+
+## For later
+
+<Callout tone="warn" title="Not enforced by a test">
+`queueRetry` must run before the order is closed, or the charge is lost.
+</Callout>
+
+<FileTree label="Files" entries={[{name:"src",children:[{name:"retry.ts",note:"new"},{name:"charge.ts",note:"modified"},{name:"support.ts",note:"modified"}]}]} />
+```
+
+Run `muse open .agents/diagrams/<slug>/page.mdx --no-watch`. If the user wants to answer the questions on the page, run it with `--json` and wait.

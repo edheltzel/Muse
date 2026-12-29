@@ -1,57 +1,63 @@
 ---
-description: Turn a branch, commit, PR, or git diff into an interactive visual recap with diagrams, file maps, annotated diffs, and focused review notes
+description: Turn a branch, commit, PR or diff into a recap that people can read and comment on
+---
+# Recap
+
+Load the `do-muse` skill, then explain the change in: $@
+
+A recap says what changed and why it matters. It goes next to a line-by-line review and does not replace one. Skip it for a change that is quicker to read as a diff, unless the user asks.
+
+## Steps
+
+1. Read `references/recap-quality.md`.
+2. Find the change. With no argument, compare the current branch with its merge base on the default branch. Otherwise use the scope rules in `commands/diff-review.md`.
+3. Collect the changed files, the key hunks, changes to APIs, data and screens, and anything risky or surprising.
+4. Write `.agents/visual-recaps/<slug>/plan.mdx`. Start from this example:
+
+```mdx
+---
+title: "Recap: retries for failed charges"
+slug: retry-recap
+kind: recap
 ---
 
-# Visual Recap
+# Recap: retries for failed charges
 
-Create an interactive `do-muse` recap for work that already exists. This is the reverse of `/generate-visual-plan`: it explains what changed instead of planning what should change.
+<PlanSummary label="Outcome" items={[{label:"Files",value:"3"},{label:"Tests added",value:"6"}]}>
+Failed charges now get three more attempts. Nothing changes for a charge that works.
+</PlanSummary>
 
-## Usage
+<FileTree label="Changed files" entries={[{name:"src",children:[{name:"retry.ts",note:"new"},{name:"charge.ts",note:"modified"}]},{name:"tests/retry.test.ts",note:"new"}]} />
 
-```text
-/generate-visual-recap [branch | commit | PR number | range | diff file]
+## Key changes
+
+<Tabs label="Hunks" id="hunks">
+<Tab label="charge.ts" id="hunk-charge">
+<Diff file="src/charge.ts" patch={`--- a/src/charge.ts
++++ b/src/charge.ts
+@@ -10,3 +10,4 @@
+ const paid = await pay(charge);
+-if (!paid) throw new Error("declined");
++if (!paid) await queueRetry(charge);
++return paid;
+ }`} />
+
+The caller no longer sees an error for a declined card.
+</Tab>
+<Tab label="retry.ts" id="hunk-retry">
+Runs due charges every hour, with one key per attempt.
+</Tab>
+</Tabs>
+
+## Look at this
+
+<RiskRegister caption="Concerns">
+Old callers expect an error | [warn] Medium | [warn] Medium | Check the two callers in src/api
+</RiskRegister>
+
+<Approve label="Seen">
+Approval says you read this recap. It does not approve the merge.
+</Approve>
 ```
 
-Default scope: compare the current branch against its merge base with the default branch.
-
-## Workflow
-
-1. Load the `do-muse` skill.
-2. Read:
-   - `references/interactive-plans.md`
-   - `references/mdx-components.md`
-   - `references/recap-quality.md`
-   - existing `commands/diff-review.md` for diff-scope conventions
-3. Gather diff facts without replacing the raw diff review path:
-   - changed file tree
-   - key semantic changes
-   - API/schema/data model changes
-   - UI state changes when applicable
-   - risky or surprising changes
-4. Write `.agents/visual-recaps/<slug>/plan.mdx`. Put `title`, `slug` and `kind: recap` in its frontmatter.
-5. Use the documented parts:
-   - `PlanSummary` for the outcome
-   - `FileTree` for changed files
-   - `Tabs` with one `Diff` each for the key hunks
-   - `Table` for API, schema or data model changes
-   - `Wireframe` or before and after `Tabs` for UI impact
-   - `RiskRegister` for review concerns
-   - `Approve` to acknowledge the recap
-6. Resolve `MUSE_SKILL_DIR` as the directory containing the `do-muse` `SKILL.md` you loaded, then render and open it:
-
-```bash
-bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" render .agents/visual-recaps/<slug>
-bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" open .agents/visual-recaps/<slug> --json
-```
-
-`open` waits until the reader is done and prints their comments as JSON.
-
-## When to skip
-
-Skip the recap for tiny diffs that are faster to review directly unless the user explicitly asks for a visual recap.
-
-## Boundaries
-
-- No Agent Native or hosted Plan MCP connector.
-- No React in the page. Muse uses it only while rendering.
-- The recap is a companion to raw diff review, not a replacement for line-level review when code correctness matters.
+5. Run `muse open .agents/visual-recaps/<slug> --json` when someone should answer, or add `--no-watch` when it is only for reading.

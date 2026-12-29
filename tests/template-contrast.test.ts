@@ -30,7 +30,7 @@ function rules(css: string): Array<{ selector: string; body: string }> {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ selector: match[1]!.trim(), body: match[2]! }));
 }
 
-const templates = ["architecture", "data-table", "mermaid-flowchart", "slide-deck"];
+const templates = ["slide-deck"];
 
 describe("secondary text in the HTML templates is readable", () => {
   for (const name of templates) {

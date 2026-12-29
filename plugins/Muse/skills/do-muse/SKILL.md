@@ -1,8 +1,8 @@
 ---
 name: do-muse
-description: Generate beautiful, self-contained HTML pages that visually explain systems, code changes, plans, and data. Use when the user asks for a diagram, architecture overview, diff review, plan review, project recap, comparison table, a visual explainer, or any visual explanation of technical concepts — including phrasings like "visualize this", "visualize a plan", "make it visual", "show me this visually", or "explain this visually". Also use proactively when you are about to render a complex ASCII table (4+ rows or 3+ columns) — present it as a styled HTML page instead.
+description: Make visual pages that explain systems, code changes, plans, and data, and that people can comment on and approve in the browser. Use when the user asks for a diagram, architecture overview, diff review, plan review, project recap, comparison table, slide deck, a visual explainer, or any visual explanation of technical concepts - including phrasings like "visualize this", "visualize a plan", "make it visual", "show me this visually", or "explain this visually". Also use proactively when you are about to render a complex ASCII table (4+ rows or 3+ columns) - present it as a page instead.
 license: MIT
-compatibility: Requires a browser to view generated HTML files. Optional impeccable for AI image generation.
+compatibility: Requires Bun and a browser.
 metadata:
   author: edheltzel
   version: "0.9.4"
@@ -10,384 +10,109 @@ metadata:
 
 # do-muse
 
-Generate self-contained HTML files for technical diagrams, visualizations, and data tables. Generate interactive MDX visual plans/recaps when review state, approval, questions, or agent handoff files matter. Always open visual results in the browser. Never fall back to ASCII art when this skill is loaded.
+Write one MDX file from ready-made parts. Muse renders it, opens it in the browser, and saves what people comment, answer and approve in the same file.
 
-**Proactive table rendering.** When you're about to present tabular data as an ASCII box-drawing table in the terminal (comparisons, audits, feature matrices, status reports, any structured rows/columns), generate an HTML page instead. The threshold: if the table has 4+ rows or 3+ columns, it belongs in the browser. Don't wait for the user to ask — render it as HTML automatically and tell them the file path. You can still include a brief text summary in the chat, but the table itself should be the HTML page.
+Ask for it the same way on every host: `Use do-muse to <task>`. Host-specific syntax is only in `./references/invocation.md`.
 
-## Available Commands
+## Choose the output
 
-Ask for the capability the same way on every host: `Use do-muse to <task>`. Native explicit syntax is host-owned and documented only in `./references/invocation.md`. The installed plugin's prompt templates provide these named workflows on hosts that support them; Codex treats the command files as reference material rather than separately installed prompts.
-
-| Command                 | What it does                                                         |
-| ----------------------- | -------------------------------------------------------------------- |
-| `generate-web-diagram`  | Generate an HTML diagram for any topic                               |
-| `generate-visual-plan`  | Generate an interactive MDX plan with review state and agent handoff |
-| `generate-visual-recap` | Generate an interactive recap for a branch, commit, PR, or diff      |
-| `diff-review`           | Visual diff review with architecture comparison and code review      |
-| `plan-review`           | Compare a plan against the codebase with risk assessment             |
-| `project-recap`         | Mental model snapshot for context-switching back to a project        |
-
-## Choosing the output
-
-| The user wants | Make | Workflow |
+| The user wants | Make | Recipe |
 | --- | --- | --- |
-| To understand a system, process, comparison or table | An HTML page with a diagram or table | `generate-web-diagram` |
-| To agree on work before it is built, with questions, comments or approval | An interactive plan | `generate-visual-plan` |
-| To see what changed in a branch, commit or PR | An interactive recap, or a page when no review is needed | `generate-visual-recap` or `diff-review` |
-| To present to people | Slides, only when they ask for slides | any HTML-page workflow with `--slides` |
+| To understand a system, process, comparison or table | A page | `generate-web-diagram` |
+| To agree on work before it is built | A plan with questions, checks and approval | `generate-visual-plan` |
+| To see what a branch, commit or PR changed | A recap | `generate-visual-recap` |
+| A critical review of a change | A diff review | `diff-review` |
+| To know whether a plan fits the code | A plan review | `plan-review` |
+| To get back into a project | A project recap | `project-recap` |
+| To present to people | Slides, only when they ask for slides | any of these with `--slides` |
 
-When the user names no output, make one HTML page with the diagram or table that answers the question. Move to an interactive plan only when someone has to decide or approve something.
+When the user names no output, make one page with the diagram or table that answers the question.
 
-## Workflow
+The recipes are in the plugin's `commands/` folder. Hosts without slash commands read the file and follow it. Each one has a complete example to start from.
 
-### 1. Think (5 seconds, not 5 minutes)
+When you are about to print a table with four or more rows or three or more columns in the terminal, make a page instead. Say the answer in one sentence in the chat and give the path.
 
-Before writing HTML, commit to a direction. Don't default to "dark theme with blue accents" every time.
+## Steps
 
-**Visual is always default.** Even essays, blog posts, and articles get visual treatment — extract structure into cards, diagrams, grids, tables.
+1. **Collect facts first.** Read the code, the diff or the plan. Note where each number, name and claim comes from. Mark what you could not verify as uncertain on the page.
+2. **Pick the parts.** Read `./references/mdx-components.md` for the list and the writing rules. Read the README of a part before you use it for the first time.
+3. **Write the file** to the folder in the table below. Put `title` in the frontmatter.
+4. **Open it** and fix every error it reports. Errors name the file, line and column.
+5. **Tell the user** the path and the main point in one or two sentences.
 
-Prose patterns (lead paragraphs, pull quotes, callout boxes) are **accent elements** within visual pages, not a separate mode. Use them to highlight key points or provide breathing room, but the page structure remains visual.
+| Output | File |
+| --- | --- |
+| Page, diff review, plan review, project recap | `.agents/diagrams/<slug>/page.mdx` |
+| Plan | `.agents/visual-plans/<slug>/plan.mdx` |
+| Recap | `.agents/visual-recaps/<slug>/plan.mdx` |
+| Slides | `.agents/diagrams/<name>.html` |
 
-For prose accents, see "Prose Page Elements" in `./references/css-patterns.md`. For everything else, consume the resolved DESIGN.md tokens.
+## Run Muse
 
-**Who is looking?** A developer understanding a system? A PM seeing the big picture? A team reviewing a proposal? This shapes information density and visual complexity.
+`muse` in these instructions means the command below. `MUSE_SKILL_DIR` is the folder of this file.
 
-**What type of content?** Architecture, flowchart, sequence, data flow, schema/ER, state machine, mind map, class diagram, C4 architecture, data table, timeline, dashboard, or prose-first page. Each has distinct layout needs and rendering approaches (see Diagram Types below).
-
-**Design tokens, not a lottery.** Resolve `DESIGN.md` in this order and use those colors and typefaces. Do not pick a random aesthetic, font pairing, or slide preset.
-
-1. `DESIGN.md` in the project cwd
-2. `~/.agents/DESIGN.md`
-3. the Muse-shipped default at `plugins/Muse/DESIGN.md` (this plugin)
-
-Never auto-create `~/.agents/DESIGN.md`. Never copy or auto-install DESIGN.md into the user's project or home. Muse owns the lookup; the user owns whether to keep a project or global file.
-
-The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text. The resolved DESIGN.md `colors.primary` maps onto the consumed `--accent` token on both the document and interactive renderers, in both themes.
-
-**Review surface.** Use `runtime.mjs open <file or folder> --json` for interactive plans and recaps. It waits for the reviewer and returns their feedback.
-
-**Theme.** Use Poncho light or dark. Follow the user’s choice, otherwise the OS, and provide a toggle.
-
-**Explicitly forbidden:**
-
-- Neon dashboard (cyan + magenta + purple on dark) — always produces AI slop
-- Gradient mesh (pink/purple/cyan blobs) — too generic
-- Any combination of Inter font + violet/indigo accents + gradient text
-
-The swap test: if you replaced your styling with a generic dark theme and nobody would notice the difference, you haven't used the DESIGN.md tokens.
-
-### 2. Structure
-
-**Read the reference material** before generating. Don't memorize it — read it each time to absorb the patterns.
-
-- Always read the resolved `DESIGN.md` (project, then `~/.agents/DESIGN.md`, then `plugins/Muse/DESIGN.md`) and apply its tokens
-- For text-heavy architecture overviews (card content matters more than topology): read `./templates/architecture.html` as a layout skeleton
-- For flowcharts, sequence diagrams, ER, state machines, mind maps, class diagrams, C4: read `./templates/mermaid-flowchart.html` as a layout skeleton
-- For data tables, comparisons, audits, feature matrices: read `./templates/data-table.html` as a layout skeleton
-- For slide deck presentations (when `--slides` is present or the user asks for a deck): read `./templates/slide-deck.html` and `./references/slide-patterns.md`
-- For prose-heavy publishable pages (READMEs, articles, blog posts, essays): read the "Prose Page Elements" section in `./references/css-patterns.md`
-
-**For interactive plans and recaps**, read `./references/interactive-plans.md` and `./references/mdx-components.md`. These artifacts live under `.agents/visual-plans/<slug>/` or `.agents/visual-recaps/<slug>/`, use `plan.mdx` as the source of truth, render to reviewable HTML, and persist approval state to local JSON plus `agent-handoff.*`.
-**For CSS/layout patterns and SVG connectors**, read `./references/css-patterns.md`.
-
-**For pages with 4+ sections** (reviews, recaps, dashboards), also read `./references/responsive-nav.md` for section navigation with sticky sidebar TOC on desktop and horizontal scrollable bar on mobile.
-
-**Choosing a rendering approach:**
-
-| Content type                    | Approach                     | Why                                                                             |
-| ------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| Architecture (text-heavy)       | CSS Grid cards + flow arrows | Rich card content (descriptions, code, tool lists) needs CSS control            |
-| Architecture (topology-focused) | **Mermaid**                  | Visible connections between components need automatic edge routing              |
-| Flowchart / pipeline            | **Mermaid**                  | Automatic node positioning and edge routing                                     |
-| Sequence diagram                | **Mermaid**                  | Lifelines, messages, and activation boxes need automatic layout                 |
-| Data flow                       | **Mermaid** with edge labels | Connections and data descriptions need automatic edge routing                   |
-| ER / schema diagram             | **Mermaid**                  | Relationship lines between many entities need auto-routing                      |
-| State machine                   | **Mermaid**                  | State transitions with labeled edges need automatic layout                      |
-| Mind map                        | **Mermaid**                  | Hierarchical branching needs automatic positioning                              |
-| Class diagram                   | **Mermaid**                  | Inheritance, composition, aggregation lines with automatic routing              |
-| C4 architecture                 | **Mermaid**                  | Use `graph TD` + `subgraph` for C4 (not native `C4Context` — it ignores themes) |
-| Data table                      | HTML `<table>`               | Semantic markup, accessibility, copy-paste behavior                             |
-| Timeline                        | CSS (central line + cards)   | Simple linear layout doesn't need a layout engine                               |
-| Dashboard                       | CSS Grid + Chart.js          | Card grid with embedded charts                                                  |
-
-**Mermaid theming:** Always use `theme: 'base'` with hex `themeVariables` from the active DESIGN.md `mermaid-*` tokens. Mermaid rejects `oklch()`. Use `layout: 'elk'` for complex graphs (requires the `@mermaid-js/layout-elk` package — see `./references/libraries.md` for the CDN import). Override Mermaid's SVG classes with CSS for pixel-perfect control. See `./references/libraries.md` for full theming guide.
-
-**Mermaid containers:** Always center Mermaid diagrams with `display: flex; justify-content: center;`. Add zoom controls (+/−/reset/expand) to every `.mermaid-wrap` container. Include the click-to-expand JavaScript so clicking the diagram (or the ⛶ button) opens it full-size in a new tab.
-
-**⚠️ Never use bare `<pre class="mermaid">`.** It renders but has no zoom/pan controls — diagrams become tiny and unusable. Always use the full `diagram-shell` pattern from `templates/mermaid-flowchart.html`: the HTML structure (`.diagram-shell` > `.mermaid-wrap` > `.zoom-controls` + `.mermaid-viewport` > `.mermaid-canvas`), the CSS, and the ~200-line JS module for zoom/pan/fit. Copy it wholesale.
-
-**Mermaid scaling:** Diagrams with 10+ nodes render too small by default. For 10-12 nodes, increase `fontSize` in themeVariables to 18-20px and set `INITIAL_ZOOM` to 1.5-1.6. For 15+ elements, don't try to scale — use the hybrid pattern instead (simple Mermaid overview + CSS Grid cards). See "Architecture / System Diagrams" below.
-
-**Mermaid layout direction:** Prefer `flowchart TD` (top-down) over `flowchart LR` (left-to-right) for complex diagrams. LR spreads horizontally and makes labels unreadable when there are many nodes. Use LR only for simple 3-4 node linear flows. See `./references/libraries.md` "Layout Direction: TD vs LR".
-
-**Mermaid line breaks in flowchart labels:** Use `<br/>` inside quoted labels. Never use escaped newlines like `\n` (Mermaid renders them as literal text in HTML output). Example: `A["Copilot Backend<br/>/api + /api/voicebot"]`.
-
-**Mermaid CSS class collision constraint:** Never define `.node` as a page-level CSS class. Mermaid.js uses `.node` internally on SVG `<g>` elements with `transform: translate(x, y)` for positioning. Page-level `.node` styles (hover transforms, box-shadows) leak into diagrams and break layout. Use the namespaced `.ve-card` class for card components instead. The only safe way to style Mermaid's `.node` is scoped under `.mermaid` (e.g., `.mermaid .node rect`).
-
-**AI-generated illustrations (optional).** If impeccable is available, generate images that match the active DESIGN.md mode and embed them in the page. If image gen is missing, skip without erroring — the page stands on type and CSS. Do not use surf-cli.
-
-Hero 16:9, inline 1:1. See `./references/css-patterns.md` for image container styles (hero banners, inline illustrations, captions).
-
-**When to use:** Hero banners that establish the page's visual tone. Conceptual illustrations for abstract systems that Mermaid can't express (physical infrastructure, user journeys, mental models). Educational diagrams that benefit from artistic or photorealistic rendering. Decorative accents that reinforce the aesthetic.
-
-**When to skip:** Anything Mermaid or CSS handles well. Generic decoration that doesn't convey meaning. Data-heavy pages where images would distract.
-
-**Prompt craft:** Match the image to the active DESIGN.md palette and mode. Specify the style and mention dominant hex values from the resolved tokens.
-
-### 3. Style
-
-Apply these principles to every diagram:
-
-**Typography.** Inter Tight for words and JetBrains Mono for code, labels and numbers.
-
-**Forbidden as `--font-body`:** Inter, Roboto, Arial, Helvetica, system-ui alone, Tanker, Bricolage Grotesque, Fragment Mono.
-
-Load self-hosted OFL woff2 when the interactive runtime embeds fonts. For generated HTML, Google Fonts is optional; keep system fallbacks in the stack so the CDN is not a hard render dependency:
-
-```css
-:root {
-  --font-headline: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-body: "Inter Tight", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-}
+```bash
+bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 ```
 
-**Color tells a story.** Map CSS custom properties from the resolved DESIGN.md hex tokens. Define at minimum: `--bg`, `--surface`, `--border`, `--text`, `--text-dim`, `--primary`, `--accent`, `--ok`, `--warn`, `--danger`. Support the documented modes. YAML hex is normative. Mermaid `themeVariables` must use the `mermaid-*` hex twins — Mermaid rejects `oklch()`.
+| Command | Use |
+| --- | --- |
+| `muse open <file> --no-watch` | Show a page that needs no answer. Returns at once. |
+| `muse open <file> --json` | Show a page and wait for comments or approval. |
+| `muse watch <file> --json` | Continue waiting after a timeout. |
+| `muse reply <file> <id> --message "<text>"` | Answer a comment. |
+| `muse resolve <file> <id>` | Close a comment you handled. |
+| `muse render <file>` | Write `dist/static-export.html`, one file that works offline. |
+| `muse doctor` | Find out why Muse does not start. |
 
-**Accents.** Reserve orange for markers and actions. Use status colors only with a printed label.
+Read `./references/interactive-plans.md` before you wait for a review. It explains the JSON, approval and the handoff file. If the `muse_` MCP tools are available, use them instead.
 
-**Palette.** Follow the resolved DESIGN.md in both light and dark.
+MDX runs code while it renders. Open only files you wrote or trust. Use `.md` for text from elsewhere.
 
-Put your primary aesthetic in `:root` and the alternate in the media query:
+If the browser cannot open, run `muse open <file> --no-open` and give the user the printed address.
 
-```css
-/* Light-first (editorial, paper/ink, blueprint): */
-:root {
-  /* light values */
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* dark values */
-  }
-}
+## Diagrams
 
-/* Dark-first (neon, IDE-inspired, terminal): */
-:root {
-  /* dark values */
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    /* light values */
-  }
-}
-```
+Use `Mermaid` for anything with connections: architecture, flow, sequence, state, class, data model. It supports `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram` and `xychart-beta`. For other kinds, such as a mind map, draw a `flowchart`.
 
-**Structure comes from lines.** Separate sections with 1px rules and give panels a soft border on `--surface`. Don't use shadows to show depth.
+- Stay under 12 nodes. For more, draw an overview of 5 to 8 nodes and describe each part below it in a `Table` or `Tabs`.
+- Prefer `flowchart TD`. Use `LR` for three or four steps in a row.
+- Say what a node does, not only its file name. Put labels with special characters in quotes: `A["POST /api"]`.
+- Label the arrows when the reader needs to know what moves along them.
+- State labels are parsed strictly. If one needs a colon or parentheses, use a `flowchart`.
 
-**Backgrounds are flat.** Use `--bg` for the page. No gradients, glow, or grid patterns.
+If the page shows "Diagram unavailable", the source did not parse. Fix it.
 
-**Visual weight signals importance.** Not every section deserves equal visual treatment. Executive summaries and key metrics should dominate the viewport on load (larger type, more space). Reference sections (file maps, dependency lists, decision logs) should be compact and stay out of the way. Use `<details>/<summary>` for sections that are useful but not primary — the collapsible pattern is in `./references/css-patterns.md`.
+## Writing the page
 
-**Motion explains.** Animate only to show how something works or to answer an action such as hover. No staggered fade-ins on page load. Always respect `prefers-reduced-motion`.
+- Start with the point: what the reader should know after ten seconds. Details follow.
+- Give the main section the space. Put file lists and logs at the end, short.
+- Prefer a part over prose: a table for comparisons, `Steps` for order, `Timeline` for dates, `Stats` for a few numbers, `Callout` for one warning.
+- Show 5 to 10 lines of code that carry the idea, never whole files.
+- Print every status as a word. Color alone says nothing.
+- Use plain headings. No emoji in headings.
+- Do not repeat the same card for everything, and do not add numbers just to fill a row.
+- Leave out a section that would be empty, unless the recipe asks for it.
 
-**Forbidden animations:**
+## Design
 
-- Animated glowing box-shadows (`@keyframes glow { box-shadow: 0 0 20px... }`) — this is AI slop
-- Pulsing/breathing effects on static content
-- Continuous animations that run after page load (except for progress indicators)
+The parts carry the design. Do not write CSS or pick colors and fonts for a page.
 
-Nothing should glow or pulse on its own.
+Muse takes the primary color from the first `DESIGN.md` it finds: the project folder, then `~/.agents/DESIGN.md`, then `plugins/Muse/DESIGN.md`. Never auto-create `~/.agents/DESIGN.md` and never copy one into a project. The full system is in `plugins/Muse/design/DESIGN.md`.
 
-### 4. Deliver
+## Slides
 
-**Output location:** Write to `.agents/diagrams/`. Use a descriptive filename based on content: `modem-architecture.html`, `pipeline-flow.html`, `schema-overview.html`. The directory persists across sessions.
+Only when the user passes `--slides` or asks for slides. Slides are the only output written as HTML.
 
-**Open in browser:**
+1. Read the resolved `DESIGN.md`, `./references/slide-patterns.md` and `./templates/slide-deck.html`. Read `./references/libraries.md` for diagrams and charts on slides.
+2. Collect the facts exactly as the command would for a page.
+3. List every section, decision and number in the source and give each one a slide. Add slides instead of cutting content.
+4. One slide is one screen, with no scrolling. Type is two to three times larger than on a page. Vary the layout from slide to slide.
+5. Write `.agents/diagrams/<name>.html` and open it in the browser.
 
-- macOS: `open .agents/diagrams/filename.html`
-- Linux: `xdg-open .agents/diagrams/filename.html`
+## Share
 
-**Tell the user** the file path so they can re-open or share it.
-
-## Diagram Types
-
-### Architecture / System Diagrams
-
-Three approaches depending on complexity:
-
-**Simple topology (under 10 elements):** Use Mermaid. A `graph TD` with custom `themeVariables` produces readable diagrams with automatic edge routing.
-
-**Text-heavy overviews (under 15 elements):** CSS Grid with explicit row/column placement. Sections as rounded cards with colored borders and monospace labels. Vertical flow arrows between sections. The reference template at `./templates/architecture.html` demonstrates this pattern. Use when cards need descriptions, code references, tool lists, or other rich content that Mermaid nodes can't hold.
-
-**Complex architectures (15+ elements):** Use the **hybrid pattern** — a simple Mermaid overview (5-8 nodes showing module relationships) followed by detailed CSS Grid cards for each module's internals. This gives you visual topology AND readable details. The overview diagram uses module names with `<small>` tags for key function names. The cards below show full function lists with new/modified badges. Never try to cram 15+ elements into a single Mermaid diagram — it will render unreadably small even with zoom controls.
-
-### Flowcharts / Pipelines
-
-**Use Mermaid.** Automatic node positioning and edge routing produces proper diagrams with connecting lines, decision diamonds, and parallel branches — dramatically better than CSS flexbox with arrow characters. Prefer `graph TD` (top-down); use `graph LR` only for simple 3-4 node linear flows. Color-code node types with Mermaid's `classDef` or rely on `themeVariables` for automatic styling.
-
-### Sequence Diagrams
-
-**Use Mermaid.** Lifelines, messages, activation boxes, notes, and loops all need automatic layout. Use Mermaid's `sequenceDiagram` syntax. Style actors and messages via CSS overrides on `.actor`, `.messageText`, `.activation` classes.
-
-### Data Flow Diagrams
-
-**Use Mermaid.** Data flow diagrams emphasize connections over boxes — exactly what Mermaid excels at. Use `graph TD` (or `graph LR` for simple linear flows) with edge labels for data descriptions. Thicker, colored edges for primary flows. Source/sink nodes styled differently from transform nodes via Mermaid's `classDef`.
-
-### Schema / ER Diagrams
-
-**Use Mermaid.** Relationship lines between entities need automatic routing. Use Mermaid's `erDiagram` syntax with entity attributes. Style via `themeVariables` and CSS overrides on `.er.entityBox` and `.er.relationshipLine`.
-
-### State Machines / Decision Trees
-
-**Use Mermaid.** Use `stateDiagram-v2` for states with labeled transitions. Supports nested states, forks, joins, and notes. Decision trees can use `graph TD` with diamond decision nodes.
-
-**`stateDiagram-v2` label caveat:** Transition labels have a strict parser — colons, parentheses, `<br/>`, HTML entities, and most special characters cause silent parse failures ("Syntax error in text"). If your labels need any of these (e.g., `cancel()`, `curate: true`, multi-line labels), use `flowchart TD` instead with rounded nodes and quoted edge labels (`|"label text"|`). Flowcharts handle all special characters and support `<br/>` for line breaks. Reserve `stateDiagram-v2` for simple single-word or plain-text labels.
-
-### Mind Maps / Hierarchical Breakdowns
-
-**Use Mermaid.** Use `mindmap` syntax for hierarchical branching from a root node. Mermaid handles the radial layout automatically. Style with `themeVariables` to control node colors at each depth level.
-
-### Class Diagrams
-
-**Use Mermaid.** Use `classDiagram` syntax for domain modeling, OOP design, and entity relationships with typed properties and methods. Supports relationships: association (`-->`), composition (`*--`), aggregation (`o--`), and inheritance (`<|--`). Add multiplicity labels (e.g., `"1" --> "*"`) and abstract/interface markers (`<<interface>>`, `<<abstract>>`). For simple entity boxes without OOP semantics (no methods, no inheritance), prefer `erDiagram` instead — it produces cleaner output for pure data modeling.
-
-### C4 Architecture Diagrams
-
-**Use Mermaid flowchart syntax — NOT native C4.** Use `graph TD` with `subgraph` blocks for C4 boundaries. Native `C4Context` hardcodes sharp corners, its own font, blue icons, and inline SVG colors that ignore `themeVariables` — it always clashes with custom palettes.
-
-**Flowchart-as-C4 pattern:** Persons → rounded nodes `(("Name"))`, systems → rectangles `["Name"]`, databases → cylinders `[("Name")]`, boundaries → `subgraph` blocks, relationships → labeled arrows `-->|"protocol"|`. Use `classDef` + `:::className` to visually differentiate external systems (e.g., dashed borders). This inherits `themeVariables`, `fontFamily`, and CSS overrides like every other Mermaid diagram.
-
-### Data Tables / Comparisons / Audits
-
-Use a real `<table>` element — not CSS Grid pretending to be a table. Tables get accessibility, copy-paste behavior, and column alignment for free. The reference template at `./templates/data-table.html` demonstrates all patterns below.
-
-**Use proactively.** Any time you'd render an ASCII box-drawing table in the terminal, generate an HTML table instead. This includes: requirement audits (request vs plan), feature comparisons, status reports, configuration matrices, test result summaries, dependency lists, permission tables, API endpoint inventories — any structured rows and columns.
-
-Layout patterns:
-
-- Sticky `<thead>` so headers stay visible when scrolling long tables
-- Alternating row backgrounds via `tr:nth-child(even)` (subtle, 2-3% lightness shift)
-- First column optionally sticky for wide tables with horizontal scroll
-- Responsive wrapper with `overflow-x: auto` for tables wider than the viewport
-- Column width hints via `<colgroup>` or `th` widths — let text-heavy columns breathe
-- Row hover highlight for scanability
-
-Status indicators (use styled `<span>` elements, never emoji):
-
-- Match/pass/yes: colored dot or checkmark with green background
-- Gap/fail/no: colored dot or cross with red background
-- Partial/warning: amber indicator
-- Neutral/info: dim text or muted badge
-
-Cell content:
-
-- Wrap long text naturally — don't truncate or force single-line
-- Use `<code>` for technical references within cells
-- Secondary detail text in `<small>` with dimmed color
-- Keep numeric columns right-aligned with `tabular-nums`
-
-### Timeline / Roadmap Views
-
-Vertical or horizontal timeline with a central line (CSS pseudo-element). Phase markers as circles on the line. Content cards branching left/right (alternating) or all to one side. Date labels on the line. Color progression from past (muted) to future (vivid).
-
-### Dashboard / Metrics Overview
-
-Card grid layout. Hero numbers large and prominent. Sparklines via inline SVG `<polyline>`. Progress bars via CSS `linear-gradient` on a div. For real charts (bar, line, pie), use **Chart.js via CDN** (see `./references/libraries.md`). KPI cards with trend indicators (up/down arrows, percentage deltas).
-
-### Implementation Plans
-
-For visualizing implementation plans, extension designs, or feature specifications. The goal is **understanding the approach**, not reading the full source code.
-
-**Don't dump full files.** Displaying entire source files inline overwhelms the page and defeats the purpose of a visual explanation. Instead:
-
-- Show **file structure with descriptions** — list functions/exports with one-line explanations
-- Show **key snippets only** — the 5-10 lines that illustrate the core logic
-- Use **collapsible sections** for full code if truly needed
-
-**Code blocks require explicit formatting.** Without `white-space: pre-wrap`, code runs together into an unreadable wall. See the "Code Blocks" section in `./references/css-patterns.md` for the correct pattern.
-
-**Structure for implementation plans:**
-
-1. Overview/purpose (what problem does this solve?)
-2. Flow diagram (Mermaid or CSS cards)
-3. File structure with descriptions (not full code)
-4. Key implementation details (snippets)
-5. API/interface summary
-6. Usage examples
-
-### Documentation (READMEs, Library Docs, API References)
-
-When visualizing documentation, extract structure into visual elements:
-
-| Content                | Visual Treatment                   |
-| ---------------------- | ---------------------------------- |
-| Features               | Card grid (2-3 columns)            |
-| Install/setup steps    | Numbered cards or vertical flow    |
-| API endpoints/commands | Table with sticky header           |
-| Config options         | Table                              |
-| Architecture           | Mermaid diagram or CSS card layout |
-| Comparisons            | Side-by-side panels or table       |
-| Warnings/notes         | Callout boxes                      |
-
-Don't just format the prose — transform it. A feature list becomes a card grid. Install steps become a numbered flow. An API reference becomes a table.
-
-### Prose Accent Elements
-
-Use these sparingly within visual pages to highlight key points or provide breathing room. See "Prose Page Elements" in `./references/css-patterns.md` for CSS patterns.
-
-- **Lead paragraph** — larger intro text to set context before diving into cards/grids
-- **Pull quote** — highlight a key insight; one per page maximum
-- **Callout box** — warnings, tips, important notes
-- **Section divider** — visual break between major sections
-
-**When to use:** A visual page explaining an essay might use a lead paragraph for the thesis, then cards for key arguments. A README visualization might use callout boxes for warnings but otherwise stay card/table-focused.
-
-## Slide Deck Mode
-
-An alternative output format for presenting content as a magazine-quality slide presentation instead of a scrollable page. **Opt-in only** — the agent generates slides when the user passes `--slides` to an existing prompt (e.g., `/diff-review --slides`) or explicitly asks for a slide deck. Never auto-select slide format.
-
-**Before generating slides**, read the resolved `DESIGN.md`, then `./references/slide-patterns.md` (engine CSS, slide types, transitions, nav chrome) and `./templates/slide-deck.html` (reference template showing all 10 types). Also read `./references/css-patterns.md` for shared patterns and `./references/libraries.md` for Mermaid/Chart.js theming. Slide palettes and type come from DESIGN.md — there are no baked slide presets.
-
-**Slides are not pages reformatted.** They're a different medium. Each slide is exactly one viewport tall (100dvh) with no scrolling. Typography is 2–3× larger. Compositions are bolder. The agent composes a narrative arc (impact → context → deep dive → resolution) rather than mechanically paginating the source.
-
-**Content completeness.** Changing the medium does not mean dropping content. Follow the "Planning a Deck from a Source Document" process in `slide-patterns.md` before writing any HTML: inventory the source, map every item to slides, verify coverage. Every section, decision, data point, specification, and collapsible detail from the source must appear in the deck. If a plan has 7 sections, the deck covers all 7. If there are 6 decisions, present all 6 — not the 2 that fit on one slide. Collapsible details in the source become their own slides. Add more slides rather than cutting content. A 22-slide deck that covers everything beats a 13-slide deck that looks polished but is missing 40% of the source.
-
-**Slide types (10):** Title, Section Divider, Content, Split, Diagram, Dashboard, Table, Code, Quote, Full-Bleed. Each has a defined layout in `slide-patterns.md`. Content that exceeds a slide's density limit splits across multiple slides — never scrolls within a slide.
-
-**Visual richness:** Generate 2–4 images through impeccable when available (title slide background, full-bleed background, optional content illustrations) before writing HTML — see the Proactive Imagery section in `slide-patterns.md`. If image gen is missing, skip. Also use SVG decorative accents, inline sparklines, and small Mermaid diagrams on flat backgrounds. Visual-first, text-second.
-
-**Compositional variety:** Consecutive slides must vary spatial approach — centered, left-heavy, right-heavy, split, edge-aligned, full-bleed. Three centered slides in a row means push one off-axis.
-
-**One visual world:** Consume the resolved DESIGN.md tokens on every slide. Do not pick Midnight Editorial, Warm Signal, Terminal Mono, Swiss Clean, or any other baked preset.
-
-**`--slides` flag on existing prompts:** When a user passes `--slides` to `/diff-review`, `/plan-review`, `/project-recap`, or other prompts, the agent gathers data using the prompt's normal data-gathering instructions, then presents the content as a slide deck instead of a scrollable page. The slide version tells the same story with different structure and pacing — but the same breadth of coverage. Don't use the slide format as an excuse to summarize or skip sections that the scrollable version would have included.
-
-## File Structure
-
-Every diagram is a single self-contained `.html` file. No external assets except CDN links (fonts, optional libraries). Structure:
-
-```html
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Descriptive Title</title>
-    <link href="https://fonts.googleapis.com/css2?family=...&display=swap" rel="stylesheet" />
-    <style>
-      /* CSS custom properties, theme, layout, components — all inline */
-    </style>
-  </head>
-  <body>
-    <!-- Semantic HTML: sections, headings, lists, tables, inline SVG -->
-    <!-- No script needed for static CSS-only diagrams -->
-    <!-- Optional: <script> for Mermaid, Chart.js, or anime.js when used -->
-  </body>
-</html>
-```
-
-## Sharing Pages
-
-Share visual explainer pages instantly via the Vercel CLI. Each share creates its own Vercel project and deploys to **production**, returning the project's public production URL — every other generated deployment URL (including previews) sits behind Vercel Deployment Protection (SSO) and returns 401 for anonymous visitors.
+Publish one HTML file, such as `dist/static-export.html` from `render`.
 
 **Usage:** run the script from the `do-muse` skill directory you loaded. For a skill installed under `~/.agents/skills`:
 
@@ -397,119 +122,10 @@ bash ~/.agents/skills/do-muse/scripts/share.sh <html-file>
 
 From a repository checkout, run `bash ./plugins/Muse/skills/do-muse/scripts/share.sh <html-file>`.
 
-**Example:**
+Each share gets its own Vercel project and a public address that needs no sign-in. It stays live until you delete the project. It needs the Vercel CLI (`bun add -g vercel`) and one `vercel login`. Share only when the user asks, because anyone with the address can read the page.
 
-```bash
-bash ~/.agents/skills/do-muse/scripts/share.sh .agents/diagrams/my-diagram.html
+## Before you finish
 
-# Output:
-# ✓ Shared successfully!
-# Live URL:  https://muse-abc123.vercel.app
-```
-
-**How it works:**
-
-1. Runs the sharing script from the installed `do-muse` skill directory
-2. Copies HTML file to a uniquely-named temp directory as `index.html`
-3. Runs `vercel deploy --prod --yes` from that directory — each share gets its own Vercel project
-4. Resolves the project's public production URL and verifies it with an anonymous request
-5. URL is live immediately — works in any browser, no sign-in required
-
-**Requirements:**
-
-- Vercel CLI on PATH — install with `npm i -g vercel` (or `bun add -g vercel`)
-- Authenticated session — run `vercel login` once
-
-**Notes:**
-
-- Shared URLs are public — anyone with the URL can view
-- Each share creates its own Vercel project, so every shared URL stays live independently of later shares
-- Projects and deployments land in your own Vercel account; manage retention via the Vercel dashboard
-
-
-## Quality Checks
-
-Before delivering, verify:
-
-- **The squint test**: Blur your eyes. Can you still perceive hierarchy? Are sections visually distinct?
-- **The swap test**: Would replacing your fonts and colors with a generic dark theme make this indistinguishable from a template? If yes, you have not applied the resolved DESIGN.md tokens.
-- **Both themes**: Toggle your OS between light and dark mode. Both should look intentional, not broken.
-- **Information completeness**: Does the diagram actually convey what the user asked for? Pretty but incomplete is a failure.
-- **No overflow**: Resize the browser to different widths. No content should clip or escape its container. Every grid and flex child needs `min-width: 0`. Side-by-side panels need `overflow-wrap: break-word`. Never use `display: flex` on `<li>` for marker characters — it creates anonymous flex items that can't shrink, causing lines with many inline `<code>` badges to overflow. Use absolute positioning for markers instead. See the Overflow Protection section in `./references/css-patterns.md`.
-- **Mermaid zoom controls**: Every `.mermaid-wrap` container must have zoom controls (+/−/reset/expand buttons), Ctrl/Cmd+scroll zoom, click-and-drag panning, and click-to-expand (clicking without dragging opens the diagram full-size in a new tab). The expand button (⛶) provides the same functionality. See `./references/css-patterns.md` for the full pattern including the `openMermaidInNewTab()` function.
-- **File opens cleanly**: No console errors, no broken font loads, no layout shifts.
-
-## Anti-Patterns (AI Slop)
-
-These patterns are explicitly forbidden. They signal "AI-generated template" and undermine the skill's purpose of producing distinctive, high-quality diagrams. Review every generated page against this list.
-
-### Typography
-
-**Forbidden fonts as primary `--font-body`:**
-
-- Inter — the single most overused AI default
-- Roboto, Arial, Helvetica — generic system fallbacks promoted to primary
-- system-ui, sans-serif alone — no character, no intent
-
-**Required:** Use Inter Tight and JetBrains Mono.
-
-### Color Palette
-
-**Accents.** Reserve orange for markers and actions. Use status colors only with a printed label.
-
-- Indigo-500/violet-500 (`#8b5cf6`, `#7c3aed`, `#a78bfa`) — Tailwind's default purple range
-- The cyan + magenta + pink neon gradient combination (`#06b6d4` → `#d946ef` → `#f472b6`)
-- Any palette that could be described as "Tailwind defaults with purple/pink/cyan accents"
-
-**Forbidden color effects:**
-
-- Gradient text on headings (`background: linear-gradient(...); background-clip: text;`) — this screams AI-generated
-- Animated glowing box-shadows on cards (`box-shadow: 0 0 20px var(--glow); animation: glow 2s...`)
-- Multiple overlapping radial glows in accent colors creating a "neon haze"
-
-**Required:** Use Poncho tokens, not Tailwind defaults.
-
-### Section Headers
-
-**Forbidden:**
-
-- Emoji icons in section headers (🏗️, ⚙️, 📁, 💻, 📅, 🔗, ⚡, 🔧, 📦, 🚀, etc.)
-- Section headers that all use the same icon-in-rounded-box pattern
-
-**Required:** Use styled monospace labels with colored dot indicators (see `.section-label` in templates), numbered badges (`section__num` pattern), or asymmetric section dividers. If an icon is genuinely needed, use an inline SVG that matches the palette — not emoji.
-
-### Layout & Hierarchy
-
-**Forbidden:**
-
-- Perfectly centered everything with uniform padding
-- All cards styled identically with the same border-radius, shadow, and spacing
-- Every section getting equal visual treatment — no hero/primary vs. secondary distinction
-- Symmetric layouts where left and right halves mirror each other
-
-**Required:** Vary visual weight. The main section should dominate (larger type, more space). Reference sections should feel compact. Asymmetric layouts create interest.
-
-### Template Patterns
-
-**Forbidden:**
-
-- Three-dot window chrome (red/yellow/green dots) on code blocks — this is a cliché
-- KPI cards where every metric has identical gradient text treatment
-- "Neon Dashboard" as an aesthetic choice — it always produces generic results
-- Gradient meshes with pink/purple/cyan blobs in the background
-
-**Required:** Code blocks use a simple header with filename or language label. KPI cards vary by importance — hero numbers for the primary metric, subdued treatment for supporting metrics. One DESIGN.md world across every page.
-
-### The Slop Test
-
-Before delivering, apply this test: **Would a developer looking at this page immediately think "AI generated this"?** The telltale signs:
-
-1. Inter or Roboto font with purple/violet gradient accents
-2. Every heading has `background-clip: text` gradient
-3. Emoji icons leading every section
-4. Glowing cards with animated shadows
-5. Cyan-magenta-pink color scheme on dark background
-6. Perfectly uniform card grid with no visual hierarchy
-7. Three-dot code block chrome
-
-If two or more of these are present, the page is slop. Regenerate from the resolved DESIGN.md tokens.
+- Does the page answer what the user asked, with every fact checked?
+- Does it open without an error, and does every diagram draw?
+- Does the first screen say the main point?
