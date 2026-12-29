@@ -4,7 +4,7 @@ title: Muse components
 
 # Muse components
 
-25 parts, each rendered from its own `example.mdx`.
+26 parts, each rendered from its own `example.mdx`.
 
 <nav className="muse-explorer" aria-label="Parts" data-muse-explorer>
 
@@ -20,6 +20,7 @@ title: Muse components
 - [Figure](#part-Figure)
 - [FileTree](#part-FileTree)
 - [Mermaid](#part-Mermaid)
+- [Pending](#part-Pending)
 - [PlanSummary](#part-PlanSummary)
 - [RiskRegister](#part-RiskRegister)
 - [Stat](#part-Stat)
@@ -372,6 +373,25 @@ An offline diagram with source, zoom, pan and expand controls.
 <Mermaid caption="From draft to approval" source={`flowchart LR
   A[Draft] --> B[Review]
   B --> C[Approve]`} />
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Pending" data-example="Pending" data-kind="Muse" data-summary="Holds the place of a section that is not written yet, and blocks approval.">
+
+## Pending
+
+Holds the place of a section that is not written yet, and blocks approval.
+
+<Pending title="Rollout by region" />
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Pending title="Rollout by region" />
 ```
 
 </details>

@@ -65,6 +65,13 @@ describe("approval", () => {
     expect(sealed.approvalDigest).not.toBe(await digest());
   });
 
+  test("is refused while a section is not written", async () => {
+    const file = await reviewFile('# Plan\n\n<Pending title="Costs" />\n');
+    const before = await readFile(file, "utf8");
+    await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("Not written yet: Costs");
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
   test("collects scope, decisions, checks and risks from the plan's parts", async () => {
     const file = await reviewFile(await readFile(join(import.meta.dir, "fixtures/interactive-plans/minimal-plan/plan.mdx"), "utf8"));
     await saveReview(file, { action: "answer", targetId: "runtime", message: "Bun" });

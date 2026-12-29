@@ -61,3 +61,5 @@ Approval says you read this recap. It does not approve the merge.
 ```
 
 5. Run `muse open .agents/visual-recaps/<slug> --json` when someone should answer, or add `--no-watch` when it is only for reading.
+
+For a large change, open the recap early with one `<Pending title="..." />` for each section to come, then replace them one by one.

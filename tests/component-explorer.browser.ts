@@ -279,6 +279,7 @@ async function assertReview(folder: string, start: (folder: string) => Promise<E
   assert.equal((await saved("owner")).answers.owner, "Ann");
   await pointerClick('[data-answer="rollout"]');
   assert.equal((await saved("rollout")).answers.rollout, "One region first");
+  await browser("wait", "--fn", "document.querySelector('.muse-decisions')?.textContent.includes('One region first')");
   await browser("fill", "[data-message]", "Change the order");
   await pointerClick("[data-comment]");
   await browser("wait", "[data-review-summary]");

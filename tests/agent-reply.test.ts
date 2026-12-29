@@ -141,8 +141,16 @@ describe("the record of decisions", () => {
         await log("Which rollout? All regions");
         expect(await page.$eval('[data-why="rollout"]', (node) => (node as HTMLTextAreaElement).value)).toBe("");
 
+        // Pressing Comment saves the answer, and the record that appears must not move the button away.
         await page.type("[data-message]", "Check the date");
-        await page.click("[data-comment]");
+        await page.$eval("[data-comment]", (node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+        await page.evaluate(() => { (document.querySelector('[data-answer="owner"]') as HTMLElement).focus({ preventScroll: true }); });
+        await page.keyboard.type("Ann");
+        const button = await page.$eval("[data-comment]", (node) => { node.scrollIntoView({ block: "center", behavior: "instant" }); const { x, y, width, height } = node.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; });
+        await page.mouse.move(button.x, button.y);
+        await page.mouse.down();
+        await log("Ann");
+        await page.mouse.up();
         await page.waitForSelector("[data-review-summary]");
         await page.type("[data-reply-to]", "Checked with legal");
         await page.click("[data-review-summary] [data-resolve]");

@@ -101,7 +101,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const title = reviewTitle(pageTitle(body, frontmatter, input.title), view);
   const review: ReviewPage = {
     data: readReviewData(input.source),
-    parts: { questions: [], checks: [], scope: [], decisions: [], risks: [] },
+    parts: { questions: [], checks: [], pending: [], scope: [], decisions: [], risks: [] },
     live: Boolean(input.reviewVersion),
     plain: (text) => reviewTitle(text, view),
   };

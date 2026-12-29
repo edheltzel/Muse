@@ -46,6 +46,7 @@ describe("the example in every command", async () => {
       if (kinds[name]) expect(examples[0]).toContain(`kind: ${kinds[name]}\n`);
       // Only these ask for something before they can be approved.
       expect(readiness.blockers.length > 0).toBe(["generate-visual-plan.md", "pr-walkthrough.md"].includes(name));
+      expect(examples[0]).not.toContain("<Pending");
       expect(text.slice(text.lastIndexOf("```"))).toMatch(/`muse open \S+( --json| --no-watch)`/);
       expect(text).not.toMatch(/\.html|<style|css/i);
     });

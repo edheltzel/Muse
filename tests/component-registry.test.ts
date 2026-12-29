@@ -14,6 +14,7 @@ const MARKERS: Record<string, string> = {
   Callout: 'data-block="callout"',
   DecisionMatrix: 'data-block="table"',
   RiskRegister: 'data-block="table"',
+  Pending: 'class="muse-pending"',
   PlanSummary: 'data-block="callout"',
   Mermaid: 'class="muse-diagram"',
   Wireframe: 'class="muse-wireframe"',
