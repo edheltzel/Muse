@@ -27,6 +27,17 @@ Ask for the capability the same way on every host: `Use do-muse to <task>`. Nati
 | `plan-review`           | Compare a plan against the codebase with risk assessment             |
 | `project-recap`         | Mental model snapshot for context-switching back to a project        |
 
+## Choosing the output
+
+| The user wants | Make | Workflow |
+| --- | --- | --- |
+| To understand a system, process, comparison or table | An HTML page with a diagram or table | `generate-web-diagram` |
+| To agree on work before it is built, with questions, comments or approval | An interactive plan | `generate-visual-plan` |
+| To see what changed in a branch, commit or PR | An interactive recap, or a page when no review is needed | `generate-visual-recap` or `diff-review` |
+| To present to people | Slides, only when they ask for slides | any HTML-page workflow with `--slides` |
+
+When the user names no output, make one HTML page with the diagram or table that answers the question. Move to an interactive plan only when someone has to decide or approve something.
+
 ## Workflow
 
 ### 1. Think (5 seconds, not 5 minutes)
@@ -53,7 +64,7 @@ Never auto-create `~/.agents/DESIGN.md`. Never copy or auto-install DESIGN.md in
 
 The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text. The resolved DESIGN.md `colors.primary` maps onto the consumed `--accent` token on both the document and interactive renderers, in both themes.
 
-**Review surface.** If `plannotator` is on PATH, use it for interactive plan and recap review. Otherwise use Muse review (`runtime.mjs serve`). Never auto-install Plannotator. Do not write `~/.plannotator/config.json`. steer-chat is out of v1 — do not add it.
+**Review surface.** Use Muse review (`runtime.mjs serve`) for interactive plans and recaps. steer-chat is out of v1 — do not add it.
 
 **Theme.** Use Poncho light or dark. Follow the user’s choice, otherwise the OS, and provide a toggle.
 
@@ -170,15 +181,13 @@ Put your primary aesthetic in `:root` and the alternate in the media query:
 }
 ```
 
-**Surfaces whisper, they don't shout.** Build depth through subtle lightness shifts (2-4% between levels), not dramatic color changes. Borders should be low-opacity rgba (`rgba(255,255,255,0.08)` in dark mode, `rgba(0,0,0,0.08)` in light) — visible when you look, invisible when you don't.
+**Structure comes from lines.** Separate sections with 1px rules and give panels a soft border on `--surface`. Don't use shadows to show depth.
 
-**Backgrounds create atmosphere.** Don't use flat solid colors for the page background. Subtle gradients, faint grid patterns via CSS, or gentle radial glows behind focal areas. The background should feel like a space, not a void.
+**Backgrounds are flat.** Use `--bg` for the page. No gradients, glow, or grid patterns.
 
-**Visual weight signals importance.** Not every section deserves equal visual treatment. Executive summaries and key metrics should dominate the viewport on load (larger type, more padding, subtle accent-tinted background zone). Reference sections (file maps, dependency lists, decision logs) should be compact and stay out of the way. Use `<details>/<summary>` for sections that are useful but not primary — the collapsible pattern is in `./references/css-patterns.md`.
+**Visual weight signals importance.** Not every section deserves equal visual treatment. Executive summaries and key metrics should dominate the viewport on load (larger type, more space). Reference sections (file maps, dependency lists, decision logs) should be compact and stay out of the way. Use `<details>/<summary>` for sections that are useful but not primary — the collapsible pattern is in `./references/css-patterns.md`.
 
-**Surface depth creates hierarchy.** Vary card depth to signal what matters. Hero sections get elevated shadows and accent-tinted backgrounds (`ve-card--hero` pattern). Body content stays flat (default `.ve-card`). Code blocks and secondary content feel recessed (`ve-card--recessed`). See the depth tiers in `./references/css-patterns.md`. Don't make everything elevated — when everything pops, nothing does.
-
-**Animation earns its place.** Staggered fade-ins on page load are almost always worth it — they guide the eye through the diagram's hierarchy. Mix animation types by role: `fadeUp` for cards, `fadeScale` for KPIs and badges, `drawIn` for SVG connectors, `countUp` for hero numbers. Hover transitions on interactive-feeling elements make the diagram feel alive. Always respect `prefers-reduced-motion`. CSS transitions and keyframes handle most cases. For orchestrated multi-element sequences, anime.js via CDN is available (see `./references/libraries.md`).
+**Motion explains.** Animate only to show how something works or to answer an action such as hover. No staggered fade-ins on page load. Always respect `prefers-reduced-motion`.
 
 **Forbidden animations:**
 
@@ -186,7 +195,7 @@ Put your primary aesthetic in `:root` and the alternate in the media query:
 - Pulsing/breathing effects on static content
 - Continuous animations that run after page load (except for progress indicators)
 
-Keep animations purposeful: entrance reveals, hover feedback, and user-initiated interactions. Nothing should glow or pulse on its own.
+Nothing should glow or pulse on its own.
 
 ### 4. Deliver
 
@@ -344,7 +353,7 @@ An alternative output format for presenting content as a magazine-quality slide 
 
 **Slide types (10):** Title, Section Divider, Content, Split, Diagram, Dashboard, Table, Code, Quote, Full-Bleed. Each has a defined layout in `slide-patterns.md`. Content that exceeds a slide's density limit splits across multiple slides — never scrolls within a slide.
 
-**Visual richness:** Generate 2–4 images through impeccable when available (title slide background, full-bleed background, optional content illustrations) before writing HTML — see the Proactive Imagery section in `slide-patterns.md`. If image gen is missing, skip. Also use SVG decorative accents, per-slide background treatments from DESIGN.md tokens, inline sparklines, and small Mermaid diagrams. Visual-first, text-second.
+**Visual richness:** Generate 2–4 images through impeccable when available (title slide background, full-bleed background, optional content illustrations) before writing HTML — see the Proactive Imagery section in `slide-patterns.md`. If image gen is missing, skip. Also use SVG decorative accents, inline sparklines, and small Mermaid diagrams on flat backgrounds. Visual-first, text-second.
 
 **Compositional variety:** Consecutive slides must vary spatial approach — centered, left-heavy, right-heavy, split, edge-aligned, full-bleed. Three centered slides in a row means push one off-axis.
 
@@ -380,18 +389,18 @@ Every diagram is a single self-contained `.html` file. No external assets except
 
 Share visual explainer pages instantly via the Vercel CLI. Each share creates its own Vercel project and deploys to **production**, returning the project's public production URL — every other generated deployment URL (including previews) sits behind Vercel Deployment Protection (SSO) and returns 401 for anonymous visitors.
 
-**Usage with the installed skill path:**
+**Usage:** run the script from the `do-muse` skill directory you loaded. For a skill installed under `~/.agents/skills`:
 
 ```bash
-bash ~/.pi/agent/skills/Muse/scripts/share.sh <html-file>
+bash ~/.agents/skills/do-muse/scripts/share.sh <html-file>
 ```
 
-If the skill lives somewhere else, use that install path instead, such as `~/.codex/skills/Muse/skills/do-muse/scripts/share.sh`, or `./plugins/Muse/skills/do-muse/scripts/share.sh` from a repository checkout.
+From a repository checkout, run `bash ./plugins/Muse/skills/do-muse/scripts/share.sh <html-file>`.
 
 **Example:**
 
 ```bash
-bash ~/.pi/agent/skills/Muse/scripts/share.sh .agents/diagrams/my-diagram.html
+bash ~/.agents/skills/do-muse/scripts/share.sh .agents/diagrams/my-diagram.html
 
 # Output:
 # ✓ Shared successfully!
@@ -400,7 +409,7 @@ bash ~/.pi/agent/skills/Muse/scripts/share.sh .agents/diagrams/my-diagram.html
 
 **How it works:**
 
-1. Runs the `share.sh` script from the installed `Muse` skill directory
+1. Runs the sharing script from the installed `do-muse` skill directory
 2. Copies HTML file to a uniquely-named temp directory as `index.html`
 3. Runs `vercel deploy --prod --yes` from that directory — each share gets its own Vercel project
 4. Resolves the project's public production URL and verifies it with an anonymous request
@@ -478,7 +487,7 @@ These patterns are explicitly forbidden. They signal "AI-generated template" and
 - Every section getting equal visual treatment — no hero/primary vs. secondary distinction
 - Symmetric layouts where left and right halves mirror each other
 
-**Required:** Vary visual weight. Hero sections should dominate (larger type, more padding, accent-tinted background). Reference sections should feel compact. Use the depth tiers (hero → elevated → default → recessed). Asymmetric layouts create interest.
+**Required:** Vary visual weight. The main section should dominate (larger type, more space). Reference sections should feel compact. Asymmetric layouts create interest.
 
 ### Template Patterns
 

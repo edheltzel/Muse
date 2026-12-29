@@ -274,7 +274,6 @@ describe("coding-agent packaging", () => {
     expect(skill).toContain("plugins/Muse/DESIGN.md");
     expect(skill).toContain("~/.agents/DESIGN.md");
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");
-    expect(skill).toContain("If `plannotator` is on PATH");
     expect(skill).toContain("steer-chat is out of v1");
     expect(SHIPPED_DESIGN_MD).toBe(join(repoRoot, "plugins/Muse/DESIGN.md"));
     expect((await loadDesignColors({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).primary).toBe("#e94e1b");
@@ -294,5 +293,22 @@ describe("coding-agent packaging", () => {
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
     }
+  });
+
+  test("instructions route review through Muse, follow DESIGN.md and name real paths", async () => {
+    const pluginRoot = join(repoRoot, "plugins/Muse");
+    const offenders: string[] = [];
+    for await (const file of new Bun.Glob("**/*.{md,html,ts,tsx,json,sh,css}").scan(pluginRoot)) {
+      if (file.startsWith("vendor/")) continue;
+      const match = (await readFile(join(pluginRoot, file), "utf8")).match(/plannotator|vary fonts|red\/green/i);
+      if (match) offenders.push(`${file}: ${match[0]}`);
+    }
+    expect(offenders).toEqual([]);
+
+    const skill = await readFile(join(pluginRoot, "skills/do-muse/SKILL.md"), "utf8");
+    const sharePaths = skill.match(/[^\s`]*share\.sh/g) ?? [];
+    expect(sharePaths.length).toBeGreaterThan(0);
+    for (const path of sharePaths) expect(path).toEndWith("skills/do-muse/scripts/share.sh");
+    await access(join(pluginRoot, "skills/do-muse/scripts/share.sh"));
   });
 });

@@ -44,7 +44,7 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" render .agents/visual-r
 bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" serve .agents/visual-recaps/<slug>
 ```
 
-If `plannotator` is on PATH, open the review there instead of (or after) Muse serve. Never auto-install Plannotator. Do not write `~/.plannotator/config.json`. steer-chat is out of v1.
+Open the local review URL that `serve` prints. steer-chat is out of v1.
 
 ## When to skip
 
