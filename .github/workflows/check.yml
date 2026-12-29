@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  AGENT_BROWSER_ARGS: --no-sandbox,--disable-setuid-sandbox
+  AGENT_BROWSER_ARGS: --no-sandbox,--disable-setuid-sandbox,--force-prefers-reduced-motion
 
 jobs:
   check:
