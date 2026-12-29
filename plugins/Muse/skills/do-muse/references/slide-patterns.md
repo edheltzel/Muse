@@ -4,7 +4,7 @@ CSS patterns, JS engine, slide type layouts, transitions, and navigation chrome 
 
 **When to use slides:** Only when the user explicitly requests them — the `--slides` flag on an existing prompt or natural language like "as a slide deck." Never auto-select slide format.
 
-**Before generating**, read the resolved DESIGN.md, `../templates/slide-deck.html` for the working code (diagram, overflow, status marks) and `./libraries.md` for Mermaid theming and Chart.js.
+**Before generating**, read the resolved DESIGN.md, `../templates/slide-deck.html` for the working code (diagram, overflow, status marks) and `./libraries.md` for Mermaid theming.
 
 ## Planning a Deck from a Source Document
 
@@ -34,9 +34,9 @@ The deck is a scroll-snap container. Each slide is exactly one viewport tall.
 ```html
 <body>
 <div class="deck">
-  <section class="slide slide--title"> ... </section>
-  <section class="slide slide--content"> ... </section>
-  <section class="slide slide--diagram"> ... </section>
+  <section class="slide slide--title" id="slide-title"> ... </section>
+  <section class="slide slide--content" id="slide-current-state"> ... </section>
+  <section class="slide slide--diagram" id="slide-request-flow"> ... </section>
   <!-- one <section> per slide -->
 </div>
 </body>
@@ -148,278 +148,15 @@ IntersectionObserver adds `.visible` when a slide enters the viewport. Each slid
 }
 ```
 
-## Navigation Chrome
+## Navigation, Links and Print
 
-All navigation is `position: fixed` with high z-index, layered above slides. Styled to be visible on any background.
+The template holds the whole engine: `SlideEngine`, `autoFit()`, the progress bar, dots, counter and hints, and the print rules. Start from `../templates/slide-deck.html`, keep those parts as they are, and change only the slides and the tokens.
 
-### Progress Bar
-
-```css
-.deck-progress {
-  position: fixed;
-  top: 0;
-  left: 0;
-  height: 3px;
-  background: var(--accent);
-  z-index: 100;
-  transition: width 0.3s ease;
-  pointer-events: none;
-}
-```
-
-### Nav Dots
-
-```css
-.deck-dots {
-  position: fixed;
-  right: clamp(12px, 2vw, 24px);
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 100;
-}
-
-.deck-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-}
-
-.deck-dot:hover {
-  transform: scale(1.25);
-}
-
-.deck-dot.active {
-  transform: scale(1.5);
-  background: var(--accent);
-}
-```
-
-### Slide Counter
-
-```css
-.deck-counter {
-  position: fixed;
-  bottom: clamp(12px, 2vh, 24px);
-  right: clamp(12px, 2vw, 24px);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-dim);
-  z-index: 100;
-  font-variant-numeric: tabular-nums;
-}
-```
-
-### Keyboard Hints
-
-Auto-fade after first interaction or after 4 seconds.
-
-```css
-.deck-hints {
-  position: fixed;
-  bottom: clamp(12px, 2vh, 24px);
-  left: 50%;
-  transform: translateX(-50%);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-dim);
-  z-index: 100;
-  transition: opacity 0.5s ease;
-  white-space: nowrap;
-}
-
-.deck-hints.faded {
-  opacity: 0;
-  pointer-events: none;
-}
-```
-
-### Chrome Visibility on Mixed Backgrounds
-
-Nav chrome sits over light, dark and full-bleed slides. Give it a solid surface and a border so it stays readable on all of them. Don't use blur or text shadows.
-
-```css
-.deck-dots,
-.deck-counter,
-.deck-hints {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 2px 6px;
-}
-```
-
-## SlideEngine JavaScript
-
-Add once at the end of the page. Handles navigation, chrome updates, and the slide transition. Event delegation ensures slide-internal interactions (Mermaid zoom, scrollable code, overflow tables) don't trigger slide navigation.
-
-```javascript
-class SlideEngine {
-  constructor() {
-    this.deck = document.querySelector('.deck');
-    this.slides = [...document.querySelectorAll('.slide')];
-    this.current = 0;
-    this.total = this.slides.length;
-    this.buildChrome();
-    this.bindEvents();
-    this.observe();
-    this.update();
-  }
-
-  buildChrome() {
-    // Progress bar
-    var bar = document.createElement('div');
-    bar.className = 'deck-progress';
-    document.body.appendChild(bar);
-    this.bar = bar;
-
-    // Nav dots
-    var dots = document.createElement('div');
-    dots.className = 'deck-dots';
-    var self = this;
-    this.slides.forEach(function(_, i) {
-      var d = document.createElement('button');
-      d.className = 'deck-dot';
-      d.title = 'Slide ' + (i + 1);
-      d.onclick = function() { self.goTo(i); };
-      dots.appendChild(d);
-    });
-    document.body.appendChild(dots);
-    this.dots = [].slice.call(dots.children);
-
-    // Counter
-    var ctr = document.createElement('div');
-    ctr.className = 'deck-counter';
-    document.body.appendChild(ctr);
-    this.counter = ctr;
-
-    // Keyboard hints
-    var hints = document.createElement('div');
-    hints.className = 'deck-hints';
-    hints.textContent = '\u2190 \u2192 or scroll to navigate';
-    document.body.appendChild(hints);
-    this.hints = hints;
-    this.hintTimer = setTimeout(function() {
-      hints.classList.add('faded');
-    }, 4000);
-  }
-
-  bindEvents() {
-    var self = this;
-    // Keyboard — skip if focus is inside interactive content
-    document.addEventListener('keydown', function(e) {
-      // Keys on a drawing that has nothing to scroll would scroll the deck instead.
-      if (e.target.matches('.muse-diagram-view') && e.target.scrollHeight <= e.target.clientHeight &&
-        ['ArrowDown', 'ArrowUp', ' ', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) e.preventDefault();
-      if (e.target.closest('.muse-diagram, .table-scroll, .code-scroll, input, textarea, [contenteditable]')) return;
-      if (['ArrowDown', 'ArrowRight', ' ', 'PageDown'].includes(e.key)) {
-        e.preventDefault(); self.next();
-      } else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) {
-        e.preventDefault(); self.prev();
-      } else if (e.key === 'Home') {
-        e.preventDefault(); self.goTo(0);
-      } else if (e.key === 'End') {
-        e.preventDefault(); self.goTo(self.total - 1);
-      }
-      self.fadeHints();
-    });
-
-    // Touch swipe
-    var touchY;
-    this.deck.addEventListener('touchstart', function(e) {
-      touchY = e.touches[0].clientY;
-    }, { passive: true });
-    this.deck.addEventListener('touchend', function(e) {
-      var dy = touchY - e.changedTouches[0].clientY;
-      if (Math.abs(dy) > 50) { dy > 0 ? self.next() : self.prev(); }
-    });
-  }
-
-  observe() {
-    var self = this;
-    var obs = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('visible');
-          self.current = self.slides.indexOf(entry.target);
-          self.update();
-        }
-      });
-    }, { threshold: 0.5 });
-    this.slides.forEach(function(s) { obs.observe(s); });
-  }
-
-  goTo(i) {
-    this.slides[Math.max(0, Math.min(i, this.total - 1))]
-      .scrollIntoView({ behavior: 'smooth' });
-  }
-
-  next() { if (this.current < this.total - 1) this.goTo(this.current + 1); }
-  prev() { if (this.current > 0) this.goTo(this.current - 1); }
-
-  update() {
-    this.bar.style.width = ((this.current + 1) / this.total * 100) + '%';
-    var self = this;
-    this.dots.forEach(function(d, i) { d.classList.toggle('active', i === self.current); });
-    this.counter.textContent = (this.current + 1) + ' / ' + this.total;
-  }
-
-  fadeHints() {
-    clearTimeout(this.hintTimer);
-    this.hints.classList.add('faded');
-  }
-}
-```
-
-**Usage:** Instantiate after the DOM is ready and any libraries (Mermaid, Chart.js) have rendered. Always call `autoFit()` before `new SlideEngine()` so content is sized correctly before intersection observers fire.
-
-```html
-<script>
-  // After Mermaid/Chart.js initialization (if used), or at end of <body>:
-  document.addEventListener('DOMContentLoaded', function() {
-    autoFit();
-    new SlideEngine();
-  });
-</script>
-```
-
-## Auto-Fit
-
-A single post-render function that handles all known content overflow cases. Agents can't perfectly predict how text reflows at every viewport size, so `autoFit()` is a required safety net. Call it after Mermaid/Chart.js render but before SlideEngine init.
-
-```javascript
-function autoFit() {
-  // KPI values: visually scale down text that overflows card width
-  document.querySelectorAll('.slide__kpi-val').forEach(function(el) {
-    if (el.scrollWidth > el.clientWidth) {
-      var s = el.clientWidth / el.scrollWidth;
-      el.style.transform = 'scale(' + s + ')';
-      el.style.transformOrigin = 'left top';
-    }
-  });
-
-  // Blockquotes: reduce font proportionally for long text
-  document.querySelectorAll('.slide--quote blockquote').forEach(function(el) {
-    var len = el.textContent.trim().length;
-    if (len > 100) {
-      var scale = Math.max(0.5, 100 / len);
-      var fs = parseFloat(getComputedStyle(el).fontSize);
-      el.style.fontSize = Math.max(16, Math.round(fs * scale)) + 'px';
-    }
-  });
-}
-```
-
-Two cases, one function:
-- **KPI values:** Long text strings at hero scale overflow card boundaries — `transform: scale()` shrinks visually without reflow.
-- **Blockquotes:** Quotes longer than ~100 characters get proportionally smaller font. The 0.5 floor prevents unreadably small text; if it needs more than 50% shrink, it should have been a content slide.
+- **Give every slide an id**, as in `<section class="slide slide--content" id="slide-current-state">`. `#slide-current-state` opens that slide even after the deck is reordered. `#slide-3` opens whatever is third. The address bar follows the slide in view, so people can copy it.
+- **`#slide-current-state.only`** opens the slide without the controls, for a screenshot or an embedded frame.
+- **Print** puts one slide on each page, in the colors of the current theme. Nothing on a slide may depend on scrolling, because paper does not scroll.
+- **`autoFit()`** shrinks KPI values that are wider than their card and quotes longer than about 100 characters. A quote that needs less than half size should be a content slide.
+- **Nothing loads from the network.** `muse inline <file>` puts the fonts, Mermaid and the diagram viewer into the places marked `data-muse-inline`, and it stops when the deck still loads something remote. Embed pictures as data URIs. Run it again after you add the first diagram.
 
 ## Slide Type Layouts
 
@@ -608,17 +345,9 @@ Write the diagram like this. `muse inline` fills in the controls, which are the 
 </section>
 ```
 
-**Mermaid overrides for presentation scale** (add alongside the standard Mermaid CSS overrides from `libraries.md`):
+The start script in the template sets labels to 18px. These rules set the lines:
 
 ```css
-.slide--diagram .mermaid .nodeLabel {
-  font-size: 18px !important;
-}
-
-.slide--diagram .mermaid .edgeLabel {
-  font-size: 14px !important;
-}
-
 .slide--diagram .mermaid .node rect,
 .slide--diagram .mermaid .node circle,
 .slide--diagram .mermaid .node polygon {
@@ -726,7 +455,7 @@ Each `.pipeline__step` uses `flex: 1` to fill available width equally, and the p
 
 ### Dashboard Slide
 
-KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.js or SVG sparklines. Max 6 KPIs.
+KPI cards at presentation scale (48–64px hero numbers). Small charts as inline SVG. Max 6 KPIs.
 
 ```html
 <section class="slide slide--dashboard">
@@ -1016,7 +745,7 @@ Slides should reach for visuals before defaulting to text alone. If a slide coul
 
 **When image gen fails or isn't available:** Use the flat background and the SVG decorations above. The deck should stand on its own visually without generated images — they enhance, they don't carry.
 
-**Inline data visualizations:** Proactively add SVG sparklines next to numbers, mini-charts on dashboard slides, and small Mermaid diagrams on split slides even when not explicitly requested. A number with a sparkline next to it tells a better story than a number alone. Theme Chart.js from CSS variables.
+**Inline data visualizations:** Proactively add SVG sparklines next to numbers, mini-charts on dashboard slides, and small Mermaid diagrams on split slides even when not explicitly requested. A number with a sparkline next to it tells a better story than a number alone. Draw charts as inline SVG that uses the CSS variables, and print the values next to the marks.
 
 **When to skip images:** Pure structural or data-heavy decks (code reviews, table comparisons) may not need generated images. Never use surf-cli.
 

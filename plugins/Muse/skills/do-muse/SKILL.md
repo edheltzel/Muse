@@ -111,7 +111,7 @@ Only when the user passes `--slides` or asks for slides. Slides are the only out
 2. Collect the facts exactly as the command would for a page.
 3. List every section, decision and number in the source and give each one a slide. Add slides instead of cutting content.
 4. One slide is one screen, with no scrolling. Type is two to three times larger than on a page. Vary the layout from slide to slide.
-5. Write `.agents/diagrams/<name>.html`, keep its `data-muse-inline` places, run `muse inline <file>` to fill them, and open it in the browser.
+5. Write `.agents/diagrams/<name>.html`, give every slide an `id`, keep the `data-muse-inline` places, run `muse inline <file>` to fill them, and open it in the browser. `muse inline` stops when the deck loads anything from the network.
 
 ## Share
 

@@ -78,10 +78,8 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("Poncho Mermaid browser con
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 900" width="400" height="900"><rect width="400" height="900" fill="#ddd"/><circle cx="100" cy="700" r="6"/></svg>';
   const deck = async () => {
     const html = await readFile(join(import.meta.dir, "../plugins/Muse/skills/do-muse/templates/slide-deck.html"), "utf8");
-    return (await inlineDeck(html))
-      .replace(/<pre class="mermaid">[\s\S]*?<\/pre>/, `<div class="mermaid">${drawing}</div>`)
-      .replace(/<script type="module">[\s\S]*?<\/script>/, "<script>addEventListener('load', () => { window.engine = new SlideEngine(); });</script>")
-      .replace(/<link [^>]*googleapis[^>]*>|<link [^>]*gstatic[^>]*>/g, "");
+    // The engine leaves a drawing alone that Mermaid has already made.
+    return (await inlineDeck(html)).replace(/<pre class="mermaid">[\s\S]*?<\/pre>/, `<div class="mermaid" data-processed="true">${drawing}</div>`);
   };
   const document_ = async () => {
     const { staticExport } = await renderPages({ source: `# D\n\n<Mermaid caption="Tall" source={"flowchart TD\\n A --> B"} />\n\n${"Text.\n\n".repeat(60)}`, format: "mdx", path: "d.mdx" });
@@ -209,6 +207,7 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("Poncho Mermaid browser con
       await writeFile(file, await deck());
       await page.setViewport({ width: 1000, height: 800 });
       await page.goto("file://" + file);
+      await page.waitForFunction(() => (window as any).engine);
       await page.evaluate(() => (window as any).engine.slides[5].scrollIntoView({ behavior: "instant" }));
       await page.waitForFunction(() => (window as any).engine.current === 5);
       await new Promise((resolve) => setTimeout(resolve, 900));
