@@ -71,9 +71,14 @@ export async function serverStatus() {
   return found.state === "running" ? describe(found.record) : { running: false, stateFile: stateFile() };
 }
 
+const SANDBOX = `A sandbox blocks the Muse server. Run this command outside the sandbox, or allow network access and writing to ${stateDir()}.`;
+
 export async function startServer() {
-  await mkdir(stateDir(), { recursive: true, mode: 0o700 });
-  const lock = await acquirePlanLock(stateDir());
+  const running = await findServer();
+  if (running.state === "running") return { ...describe(running.record), reused: true, record: running.record };
+  const lock = await mkdir(stateDir(), { recursive: true, mode: 0o700 }).then(() => acquirePlanLock(stateDir())).catch((error) => {
+    throw ["EPERM", "EACCES", "EROFS"].includes(error.code) ? new Error(SANDBOX) : error;
+  });
   try {
     const found = await findServer();
     if (found.state === "running") return { ...describe(found.record), reused: true, record: found.record };
@@ -91,7 +96,8 @@ export async function startServer() {
       if (next.state === "running") return { ...describe(next.record), reused: false, record: next.record };
       await Bun.sleep(50);
     }
-    throw new Error("The Muse server did not start. " + (await readFile(join(stateDir(), "server.log"), "utf8")).trim());
+    const reason = (await readFile(join(stateDir(), "server.log"), "utf8")).trim();
+    throw new Error(/EPERM|EACCES/.test(reason) ? SANDBOX : "The Muse server did not start. " + reason);
   } finally {
     await lock.release();
   }

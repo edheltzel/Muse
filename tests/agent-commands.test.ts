@@ -23,6 +23,8 @@ test("reply and resolve work without a server and leave valid RFM", async () => 
       expect((await muse("reply", file, id, "--message", "Or Tuesday")).out).toBe(`Replied to ${id} in ${replied.json().path}`);
       const resolved = (await muse("resolve", file, id, "--json")).json();
       expect(resolved.item).toMatchObject({ status: "resolved", replies: [{ author: "Claude" }, { author: "Agent", text: "Or Tuesday" }] });
+      const { summary } = await saveReview(file, { action: "done", message: "" });
+      expect(summary).toMatchObject({ comments: 1, replies: 2, unresolved: 0 });
       expect(validateRoughdraftMarkdown(await readFile(file, "utf8")).errors).toEqual([]);
     }
     expect((await muse("status", "--json")).json().running).toBe(false);
@@ -37,7 +39,7 @@ test("replies stay in the order they were written, also in older files", async (
   expect(items[0].replies.map((reply) => reply.text)).toEqual(["one", "two", "three"]);
   expect(text.match(/\{>>(one|two|three)<<\}/g)).toEqual(["{>>one<<}", "{>>two<<}", "{>>three<<}"]);
   const marks = text.match(/\{>>(?:one|two|three)<<\}\{[^}]*\}/g)!;
-  await writeFile(file, text.replace(marks.join(""), marks.toReversed().join("")));
+  await writeFile(file, text.replace(marks.join(""), [...marks].reverse().join("")));
   const older = await saveReview(file, { action: "block", targetId: id, message: "", blocks: false });
   expect(older.items[0].replies.map((reply) => reply.text)).toEqual(["one", "two", "three"]);
 });

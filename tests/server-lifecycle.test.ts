@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
@@ -114,6 +114,24 @@ describe("background server", () => {
       await until(() => !alive(pid));
       expect((await muse("status", "--json")).json().running).toBe(false);
     }, { MUSE_IDLE_MS: "800" });
+  }, 30000);
+
+  test("says so when a sandbox or a read-only folder is in the way", async () => {
+    await withHome(async ({ dir, muse, write }) => {
+      const file = await write("a.md", "# A\n");
+      await mkdir(`${dir}/.muse`);
+      await chmod(`${dir}/.muse`, 0o500);
+      const blocked = await muse("open", file, "--no-open");
+      expect([blocked.code, blocked.err.startsWith("A sandbox blocks the Muse server.")]).toEqual([1, true]);
+      await chmod(`${dir}/.muse`, 0o700);
+      await mkdir(`${dir}/locked`);
+      const locked = await write("locked/b.md", "# B\n");
+      await chmod(`${dir}/locked`, 0o500);
+      const refused = await muse("open", locked, "--no-open");
+      await chmod(`${dir}/locked`, 0o700);
+      expect([refused.code, refused.err.includes("comments could not be saved")]).toEqual([1, true]);
+      expect((await muse("open", file, "--no-open", "--no-watch")).code).toBe(0);
+    });
   }, 30000);
 
   test("only the command line can control it", async () => {

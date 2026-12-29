@@ -1,3 +1,6 @@
+import { access, constants } from "node:fs/promises";
+import { dirname } from "node:path";
+
 import { createReview, reply, type Review, type ReviewEvent } from "./review-session";
 
 export interface Waited {
@@ -58,6 +61,10 @@ export function hostReviews(port: number, control: Control = async () => undefin
       return Date.now() - lastUse;
     },
     async open(file: string, cwd: string): Promise<Opened> {
+      // A server that was started inside a sandbox stays inside it, whoever uses it later.
+      await Promise.all([access(file, constants.W_OK), access(dirname(file), constants.W_OK)]).catch(() => {
+        throw new Error(`Muse cannot write to ${dirname(file)}, so comments could not be saved. If you can write there yourself, the server was started in a sandbox: run muse stop, then open the document again.`);
+      });
       const entry = entries.get(file) ?? { events: [], taken: 0, waiting: new Set() };
       entries.set(file, entry);
       const unread = !entry.review?.live && entry.events.length > entry.taken;

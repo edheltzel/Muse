@@ -204,7 +204,8 @@ export async function saveFeedback(file: string, input: Feedback, page: Reviewed
         if (!(await readFile(file)).equals(bytes)) throw new Error("File changed. Reload before submitting feedback.");
       });
     }
-    const saved: SavedFeedback = { fileVersion: version(next), summary: extractRoughdraftReviewIndex(next).summary, items, readiness: ready };
+    const saved: SavedFeedback = { fileVersion: version(next), // RFM counts replies here too, which reads as open work after everything is resolved.
+      summary: { ...extractRoughdraftReviewIndex(next).summary, unresolved: items.filter((item) => item.status === "open").length }, items, readiness: ready };
     if (previous) {
       const handoff = createHandoff(file, next, items, parts);
       try {
