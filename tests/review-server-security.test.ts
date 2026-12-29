@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { connect } from "node:net";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { renderBlock } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts";
-import { renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
+import { renderPlanFolder, renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
 import { requireMutationRequest, servePlan, servePlanPreferringPort } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts";
 import { startServerProcess, type LifecycleProcess } from "./support/process-lifecycle.ts";
 
@@ -117,7 +117,26 @@ function rawGet(port: number, path: string, host: string): Promise<number> {
 }
 
 describe("review server host validation (DNS rebinding)", () => {
-  const reads = ["/", "/plan-state.json", "/comments.json", "/agent-handoff.json", "/agent-handoff.md", "/api/wait?since=x"];
+  const reads = [
+    "/", "/index.html", "/static-export.html", "/plan-state.json", "/comments.json", "/agent-handoff.json", "/agent-handoff.md",
+    "/api/wait?since=x", "/api/events", "/design/patterns/tokens.css", "/assets/inter-tight-latin-400-normal.woff2", "/missing",
+  ];
+
+  test("refuses every write route when the Host header is not loopback", async () => {
+    await withServer(async (server) => {
+      const base = `http://127.0.0.1:${server.port}`;
+      for (const path of ["/api/state", "/api/comments", "/api/approve"]) {
+        for (const host of ["rebind.example.com", `rebind.example.com:${server.port}`, "127.0.0.1:1"]) {
+          const response = await fetch(base + path, {
+            method: "POST",
+            headers: { host, origin: base, "content-type": "application/json" },
+            body: "{}",
+          });
+          expect([path, response.status, await response.text()]).toEqual([path, 403, "Foreign host"]);
+        }
+      }
+    });
+  });
 
   test("refuses every read route when the Host header is not loopback", async () => {
     await withServer(async (server) => {
@@ -137,6 +156,113 @@ describe("review server host validation (DNS rebinding)", () => {
         expect(await rawGet(server.port!, "/plan-state.json", host)).toBe(200);
       }
     });
+  });
+});
+
+describe("review server response limits", () => {
+  test("sends the frame and referrer headers on pages, data, streams and errors", async () => {
+    await withServer(async (server) => {
+      const base = `http://127.0.0.1:${server.port}`;
+      const requests: Array<[string, RequestInit, number]> = [
+        ["/", {}, 200],
+        ["/static-export.html", {}, 200],
+        ["/plan-state.json", {}, 200],
+        ["/design/patterns/tokens.css", {}, 200],
+        ["/assets/inter-tight-latin-400-normal.woff2", {}, 200],
+        ["/api/events", {}, 200],
+        ["/missing", {}, 404],
+        ["/api/state", { method: "POST" }, 403],
+      ];
+      for (const [path, init, status] of requests) {
+        const abort = new AbortController();
+        const response = await fetch(base + path, { ...init, signal: abort.signal });
+        expect([path, response.status, response.headers.get("x-frame-options"), response.headers.get("referrer-policy")]).toEqual([path, status, "DENY", "no-referrer"]);
+        abort.abort();
+      }
+    });
+  });
+
+  test("refuses a body over 64 KB and stores nothing from it", async () => {
+    await withServer(async (server) => {
+      const base = `http://127.0.0.1:${server.port}`;
+      const post = (size: number) => {
+        const empty = JSON.stringify({ answers: { big: "" } });
+        const body = JSON.stringify({ answers: { big: "a".repeat(size - empty.length) } });
+        return fetch(`${base}/api/state`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body });
+      };
+      expect((await post(65_537)).status).toBe(413);
+      const state = await (await fetch(`${base}/plan-state.json`)).json() as { answers: Record<string, unknown> };
+      expect(state.answers.big).toBeUndefined();
+      expect((await post(65_536)).status).toBe(200);
+    });
+  });
+});
+
+describe("normal renders never write through a symbolic link", () => {
+  const plans = {
+    interactive: ["minimal-plan", ["dist", "dist/index.html", "dist/static-export.html", "dist/assets", "dist/assets/inter-tight-latin-400-normal.woff2", "dist/assets/notices"]],
+    document: [undefined, ["dist", "dist/index.html", "dist/static-export.html", "dist/design", "dist/design/muse.css"]],
+  } as const;
+
+  for (const [kind, [fixture, links]] of Object.entries(plans)) {
+    for (const link of links) {
+      test(`${kind} plan refuses a symlinked ${link}`, async () => {
+        const root = await mkdtemp(join(tmpdir(), "muse-symlink-"));
+        try {
+          const planDir = join(root, "plan");
+          const outside = join(root, "outside");
+          if (fixture) await cp(join(fixtures, fixture), planDir, { recursive: true });
+          else {
+            await mkdir(planDir);
+            await writeFile(join(planDir, "plan.md"), "# Title\n\nText.\n");
+          }
+          await rm(join(planDir, "dist"), { recursive: true, force: true });
+          const isFile = /\.[a-z0-9]+$/.test(link);
+          if (isFile) await writeFile(outside, "untouched");
+          else await mkdir(outside);
+          await mkdir(join(planDir, link, ".."), { recursive: true });
+          await symlink(outside, join(planDir, link));
+
+          await expect(renderPlanFolder(planDir)).rejects.toThrow(/symbolic link/);
+          if (isFile) expect(await readFile(outside, "utf8")).toBe("untouched");
+          else expect(await readdir(outside)).toEqual([]);
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      });
+    }
+  }
+
+  test("a single file refuses a symlinked dist beside it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "muse-symlink-"));
+    try {
+      await mkdir(join(root, "plan"));
+      await mkdir(join(root, "outside"));
+      const file = join(root, "plan", "notes.md");
+      await writeFile(file, "# Title\n");
+      await symlink(join(root, "outside"), join(root, "plan", "dist"));
+      await expect(renderPlanFolder(file)).rejects.toThrow(/symbolic link/);
+      expect(await readdir(join(root, "outside"))).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a custom manifest dist refuses a symlinked parent folder", async () => {
+    const root = await mkdtemp(join(tmpdir(), "muse-symlink-"));
+    try {
+      const planDir = join(root, "plan");
+      await cp(join(fixtures, "minimal-plan"), planDir, { recursive: true });
+      await mkdir(join(root, "outside"));
+      const manifestPath = join(planDir, "visual-explainer.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, dist: "output/site" }));
+      await symlink(join(root, "outside"), join(planDir, "output"));
+      await expect(renderPlanFolder(planDir)).rejects.toThrow(/symbolic link/);
+      expect(await readdir(join(root, "outside"))).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
