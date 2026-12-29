@@ -168,7 +168,14 @@ describe("waiting for feedback", () => {
       expect(seen.events[0]).toMatchObject({ type: "review.completed", sequence: 1, path: file, overallComment: "Looks fine" });
       expect((await muse("watch", file, "--json", "--timeout", "0.2")).json()).toEqual({ events: [], timedOut: true, nextSequence: 2 });
       expect((await muse("watch", file, "--json", "--from", "1", "--timeout", "0.2")).json().events).toHaveLength(1);
-      expect((await fetch(url)).status).toBe(410);
+      expect((await fetch(url)).status).toBe(200);
+      expect((await muse("open", file, "--no-open", "--no-watch")).err).toBe(url);
+      await muse("resolve", file, seen.events[0].items[0].id);
+      const text = await readFile(file, "utf8");
+      expect((await postReview(url, { action: "approve", message: "", version: version(text) })).status).toBe(200);
+      expect((await postReview(url, { action: "comment", message: "Late", version: version(await readFile(file, "utf8")) })).status).toBe(410);
+      expect((await muse("watch", file, "--json", "--timeout", "2")).json().events[0]).toMatchObject({ sequence: 2, outcome: "approved" });
+      expect((await muse("open", file, "--no-open", "--no-watch")).err).not.toBe(url);
     });
   }, 30000);
 
@@ -181,8 +188,7 @@ describe("waiting for feedback", () => {
       expect(next.json().events[0]).toMatchObject({ sequence: 1, overallComment: "Too long" });
       expect(next.err).toBe("");
       const again = await muse("open", file, "--no-open", "--no-watch");
-      expect(again.err).toStartWith("http://127.0.0.1:");
-      expect(again.err).not.toBe(url);
+      expect(again.err).toBe(url);
     });
   }, 30000);
 

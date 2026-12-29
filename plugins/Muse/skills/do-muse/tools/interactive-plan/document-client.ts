@@ -15,7 +15,14 @@ ${kindFields}
 <label>Overall feedback (optional)<textarea rows="3" data-overall></textarea></label>
 <div data-ready-state aria-live="polite"><p data-ready-text></p><ul data-blockers></ul></div>
 <button class="btn-primary" data-approve disabled>Approve</button> <button class="btn" data-done>Done Reviewing</button>
-<p class="muse-part__note">Done Reviewing sends your feedback without approving.</p>
+<p class="muse-part__note">Done Reviewing sends your feedback without approving. The page stays open for the next round.</p>
+<div class="muse-delivery" data-delivery hidden>
+<h3>Agent</h3>
+<p data-listening role="status"></p>
+<div data-no-agent hidden><p>To let one pick up your feedback, give it this command:</p><pre><code data-watch-command></code></pre></div>
+<button type="button" class="btn" data-copy-feedback>Copy open comments as a prompt</button> <span role="status" data-copied></span>
+<ol data-sends></ol>
+</div>
 <p role="status" data-result></p>
 </section>
 <div class="muse-passage muse-feedback" popover="manual" role="dialog" aria-label="Comment on the selected passage">
@@ -49,6 +56,11 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-feedback button, .muse-review-actions button { margin-block: .5rem; min-height: 44px; }
 .muse-live-notice { position: sticky; top: 0; z-index: 10; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--stop); border-radius: var(--r); background: var(--panel); color: var(--ink); overflow-wrap: anywhere; }
 .muse-live-notice[hidden] { display: none; }
+.muse-delivery { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.muse-delivery h3 { margin: 0 0 8px; }
+.muse-delivery pre { overflow-x: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
+.muse-delivery ol { margin: 12px 0 0; padding-left: 1.4em; }
+.muse-delivery [hidden] { display: none; }
 .muse-feedback blockquote:empty, .muse-feedback ul:empty { display: none; }`;
 
 export const feedbackScript = `(() => {
@@ -225,8 +237,42 @@ export const feedbackScript = `(() => {
     showReadiness(JSON.parse(next.body.dataset.readiness));
   });
   const updates = new EventSource(location.pathname + '/events');
+  const OUTCOMES = { approved: 'Approved', approved_with_notes: 'Approved with notes', changes_requested: 'Changes requested' };
+  const STATES = { waiting: 'waiting for an agent', taken: 'an agent has it', done: 'the agent is done', stopped: 'the agent stopped', failed: 'the agent could not do it' };
+  function showAgent({ listening, approved, sends }) {
+    find('delivery').hidden = false;
+    find('listening').textContent = listening ? 'An agent is waiting for your feedback.'
+      : sends.at(-1)?.state === 'taken' ? 'An agent is working on your feedback.' : 'No agent is listening right now.';
+    find('no-agent').hidden = listening || approved || sends.at(-1)?.state === 'taken';
+    find('sends').replaceChildren(...sends.map(({ sentAt, outcome, state, note }) => {
+      const item = document.createElement('li');
+      item.dataset.state = state;
+      item.textContent = (OUTCOMES[outcome] ?? 'Feedback sent') + ' at ' + new Date(sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ': ' + STATES[state] + '.' + (note ? ' ' + note : '');
+      return item;
+    }));
+    if (approved) endReview();
+  }
+  function endReview() {
+    if (ended) return;
+    ended = true;
+    result.textContent = 'Approved. You can close this page.';
+    document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea, input, select)').forEach(control => { if (!control.matches('[data-copy-feedback]')) control.disabled = true; });
+  }
+  let lost;
+  updates.onopen = () => { clearTimeout(lost); lost = undefined; if (notice.dataset.lost) { notice.hidden = true; delete notice.dataset.lost; } };
+  // The browser connects again by itself, so only a server that stays away is worth a word.
+  updates.onerror = () => {
+    if (ended) return updates.close();
+    lost ??= setTimeout(() => {
+      notice.dataset.lost = 'true';
+      notice.hidden = false;
+      notice.textContent = 'This page is not connected to Muse any more. What you sent is in the file. Open the document again to continue.';
+    }, 3000);
+  };
   updates.onmessage = event => {
-    const { version, error } = JSON.parse(event.data);
+    const { version, error, agent } = JSON.parse(event.data);
+    if (agent) showAgent(agent);
+    if (!version && !error) return;
     notice.hidden = !error;
     notice.textContent = error ? 'The file cannot be shown right now, so this is the last version that worked. ' + error : '';
     if (version && !ended) queue(() => {}).then(() => { if (version !== document.body.dataset.version) return refresh(true); }).catch(problem => { result.textContent = problem.message; });
@@ -245,10 +291,14 @@ export const feedbackScript = `(() => {
         busy = false;
         return true;
       }
-      ended = true;
-      updates.close();
-      result.textContent = (body.action === 'approve' ? 'Approved.' : 'Review sent.') + ' You can close this page.';
-      document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea, input, select)').forEach(control => control.disabled = true);
+      if (body.action === 'approve') endReview();
+      else {
+        busy = false;
+        result.textContent = 'Review sent.';
+        find('overall').value = '';
+        await refresh();
+      }
+      return true;
     } catch (error) {
       result.textContent = error.message;
       busy = false;
@@ -533,6 +583,18 @@ export const feedbackScript = `(() => {
   for (const box of [panel, popover]) {
     box.querySelector('[data-intent]').onchange = event => { box.querySelector('[data-nonblocking]').checked = ['nitpick', 'praise'].includes(event.target.value); };
   }
+  find('watch-command').textContent = document.body.dataset.watch;
+  find('copy-feedback').onclick = async () => {
+    const say = text => { find('copied').textContent = text; };
+    try {
+      const response = await fetch(location.pathname + '/prompt');
+      if (!response.ok) throw new Error(await response.text());
+      await navigator.clipboard.writeText(await response.text());
+      say('Copied.');
+    } catch (problem) {
+      say('Not copied. ' + problem.message);
+    }
+  };
   find('done').onclick = () => send({ action: 'done', message: find('overall').value });
   approve.onclick = () => send({ action: 'approve', message: find('overall').value });
   restoreAfterReload();

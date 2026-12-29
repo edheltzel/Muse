@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import { pageFormat, refuseRetiredFiles, resolveSource } from "./render-page";
+import { isReported } from "./delivery";
 import { hostReviews, type Waited } from "./review-host";
 import { findServer, remoteHost, startServer } from "./server-lifecycle";
 
@@ -23,7 +24,7 @@ function readSeconds(value: string | undefined): number {
 function readCount(name: string, value: string | undefined, max: number): number | undefined {
   if (value === undefined) return undefined;
   const count = Number(value);
-  if (!/^\d+$/.test(value) || count > max) throw new Error(`--${name} takes a whole number up to ${max}.`);
+  if (!/^\d+$/.test(value) || count > max) throw new Error(`${name === "sequence" ? "The sequence" : "--" + name} takes a whole number up to ${max}.`);
   return count;
 }
 
@@ -55,11 +56,11 @@ export async function openReview(args: string[]): Promise<void> {
   const host = own ?? remoteHost((await startServer()).record);
   let ended = false;
   try {
-    const { url, nextSequence, unread } = await host.open(file, process.cwd());
+    const { url, nextSequence, unread, pageOpen } = await host.open(file, process.cwd());
     if (unread) {
       if (!values.json) console.error("This is feedback from the last review. Run muse open again for a new one.");
     } else if (values["print-url"] || values["no-open"]) console.error(url);
-    if (!unread && !values["no-open"]) openBrowser(url);
+    if (!unread && !pageOpen && !values["no-open"]) openBrowser(url);
     if (values["no-watch"] && !unread) {
       console.log(values.json ? JSON.stringify({ path: file, nextSequence }) : `Opened ${file}`);
       return;
@@ -86,4 +87,17 @@ export async function watchReview(args: string[]): Promise<void> {
   const from = readCount("from", values.from, Number.MAX_SAFE_INTEGER);
   const file = await resolveDocument(positionals[0]);
   report(file, await waitForReview(file, from, ms), Boolean(values.json), true);
+}
+
+/** `muse report`: what became of feedback the agent took. The page shows it. */
+export async function reportDelivery(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, json: { type: "boolean" } } });
+  const [path, number, state] = positionals;
+  if (positionals.length !== 3 || !isReported(state)) throw new Error("Usage: muse report <file> <sequence> <done|stopped|failed> [--note text] [--json]");
+  const sequence = readCount("sequence", number, Number.MAX_SAFE_INTEGER)!;
+  const file = await resolveDocument(path);
+  const found = await findServer();
+  if (found.state !== "running") throw new Error(`No review is open for ${file}, so nobody would see this.`);
+  const send = await remoteHost(found.record).report(file, sequence, state, values.note);
+  console.log(values.json ? JSON.stringify({ path: file, ...send }) : `Feedback ${sequence} on ${file}: ${state}`);
 }

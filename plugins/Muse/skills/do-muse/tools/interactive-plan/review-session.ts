@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
+import { feedbackPrompt, type AgentState } from "./delivery";
 import { saveFeedback, version, type Feedback, type ReviewedPage, type SavedFeedback } from "./document-review";
 import { eventStreams, watchFile } from "./live-file";
 import { planParseError } from "./mdx-loader";
 import { pageFormat, renderPages } from "./render-page";
+import type { ReviewItem } from "./review-readiness";
 
 const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
 
@@ -22,22 +24,30 @@ export interface ReviewEvent extends Omit<SavedFeedback, "readiness"> {
 export interface Review {
   /** Secret address of the page on its server. */
   path: string;
+  /** False once the document is approved or the page was closed. */
   readonly live: boolean;
   openPages(): number;
+  /** Tells the page what the agent is doing. */
+  showAgent(): void;
   fetch(request: Request, host: Bun.Server<undefined>): Promise<Response>;
   close(): void;
 }
 
-/** One document under review, from opening the page until Done Reviewing or Approve. */
-export async function createReview(file: string, cwd: string, finish: (event: Omit<ReviewEvent, "sequence">) => void): Promise<Review> {
+export interface ReviewHooks {
+  send(event: Omit<ReviewEvent, "sequence">): void;
+  agent(): Omit<AgentState, "approved">;
+}
+
+/** One document under review, over any number of rounds, until it is approved. */
+export async function createReview(file: string, cwd: string, { send, agent }: ReviewHooks): Promise<Review> {
   const format = pageFormat(file);
-  let cached: ({ source: string; html: string; version: string } & ReviewedPage) | undefined;
+  let cached: ({ source: string; html: string; version: string; items: ReviewItem[] } & ReviewedPage) | undefined;
   const page = async () => {
     const source = await readFile(file, "utf8");
     if (cached?.source === source) return cached;
     const fileVersion = version(source);
-    const { staticExport, parts, content } = await renderPages({ source, format, path: file, reviewVersion: fileVersion, design: { cwd } });
-    return cached = { source, html: staticExport, version: fileVersion, parts, content };
+    const { staticExport, parts, content, items } = await renderPages({ source, format, path: file, reviewVersion: fileVersion, design: { cwd } });
+    return cached = { source, html: staticExport, version: fileVersion, parts, content, items };
   };
   await page();
   const streams = eventStreams(HEADERS);
@@ -47,7 +57,9 @@ export async function createReview(file: string, cwd: string, finish: (event: Om
   );
   const path = "/review/" + randomUUID();
   let writing = false;
-  let finished = false;
+  let approved = false;
+  let closed = false;
+  const agentState = (): AgentState => ({ ...agent(), approved });
   let told = JSON.stringify(await state());
   const unwatch = watchFile(file, async () => {
     const event = await state();
@@ -56,38 +68,41 @@ export async function createReview(file: string, cwd: string, finish: (event: Om
     told = text;
   });
   const close = () => {
-    finished = true;
+    closed = true;
     unwatch();
     streams.close();
   };
   return {
     path,
-    get live() { return !finished; },
+    get live() { return !approved && !closed; },
+    showAgent: () => streams.send({ agent: agentState() }),
     openPages: streams.count,
     close,
     async fetch(request, host) {
       const { pathname } = new URL(request.url);
-      if (pathname !== path && pathname !== path + "/events") return reply(null, 404);
+      const route = pathname.slice(path.length);
+      if (!pathname.startsWith(path) || !["", "/events", "/prompt"].includes(route)) return reply(null, 404);
       try {
-        if (finished) return reply("This review has ended. Ask for the document to be opened again.", 410);
-        if (pathname !== path) {
+        if (route) {
           if (request.method !== "GET") return reply(null, 404);
+          if (route === "/prompt") return reply(feedbackPrompt(file, (await page()).items), 200);
           host.timeout(request, 0);
-          return streams.open(await state());
+          return streams.open({ ...(await state()), agent: agentState() });
         }
         // While the file does not parse, a reload keeps the last page that did.
         if (request.method === "GET") return reply((await page().catch((error) => cached ?? Promise.reject(error))).html, 200, "text/html; charset=utf-8");
         if (request.method !== "POST" || request.headers.get("origin") !== "http://" + request.headers.get("host") ||
             request.headers.get("content-type") !== "application/json") return reply(null, 403);
         const input = await request.json() as Feedback;
+        if (approved || closed) return reply("This review has ended. Ask for the document to be opened again.", 410);
         if (writing) return reply("Save in progress.", 409);
         writing = true;
         try {
           const snapshot = await saveFeedback(file, input, await page());
           if (input.action === "done" || input.action === "approve") {
             const { readiness: _, ...review } = snapshot;
-            close();
-            finish({ type: "review.completed", path: file, ...review, overallComment: input.message.trim() || undefined });
+            approved = input.action === "approve";
+            send({ type: "review.completed", path: file, ...review, overallComment: input.message.trim() || undefined });
           }
           return reply(JSON.stringify(snapshot), 200, "application/json");
         } finally {
