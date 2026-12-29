@@ -494,10 +494,12 @@ ${jc(K)}`:$}function bc($){let{parsed:K}=sD($);return{answers:Pg0(K?.answers,(L)
     document.dispatchEvent(new Event('muse:updated'));
     putAnchor(seen);
   }
-  const refresh = () => queue(async () => {
+  const refresh = (news = false) => queue(async () => {
     const response = await fetch(location.pathname);
     if (!response.ok) throw new Error(await response.text());
     const next = new DOMParser().parseFromString(await response.text(), 'text/html');
+    // News of a save made here can arrive after the next save. Then nothing is new.
+    if (news && next.body.dataset.version === document.body.dataset.version) return;
     if (assetsOf(next) !== assets || article.querySelector('[data-muse-explorer]')) return reloadInPlace();
     swapBlocks(next.querySelector('.muse-page__doc > article'));
     document.body.dataset.version = next.body.dataset.version;
@@ -508,7 +510,7 @@ ${jc(K)}`:$}function bc($){let{parsed:K}=sD($);return{answers:Pg0(K?.answers,(L)
     const { version, error } = JSON.parse(event.data);
     notice.hidden = !error;
     notice.textContent = error ? 'The file cannot be shown right now, so this is the last version that worked. ' + error : '';
-    if (version && !ended) queue(() => {}).then(() => { if (version !== document.body.dataset.version) return refresh(); }).catch(problem => { result.textContent = problem.message; });
+    if (version && !ended) queue(() => {}).then(() => { if (version !== document.body.dataset.version) return refresh(true); }).catch(problem => { result.textContent = problem.message; });
   };
 
   async function send(body) {

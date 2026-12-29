@@ -111,6 +111,31 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     });
   }, 25000);
 
+  test("late news about an earlier save of this page changes nothing", async () => {
+    await withPage(async (page, file) => {
+      await page.evaluate(() => {
+        const swaps = { count: 0 };
+        (window as any).swaps = swaps;
+        document.addEventListener("muse:updated", () => { swaps.count += 1; });
+      });
+      for (const [text, saved] of [["Ann", "Ann"], [" B", "Ann B"], [" C", "Ann B C"]]) {
+        await page.focus('[data-answer="owner"]');
+        await page.keyboard.press("End");
+        await page.keyboard.type(text);
+        await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+        await page.waitForFunction((value) => (document.querySelector('[data-answer="owner"]') as HTMLTextAreaElement).defaultValue === value, {}, saved);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(await page.evaluate(() => (window as any).swaps.count)).toBe(0);
+      expect(await page.$eval('[data-saved="owner"]', (node) => node.textContent)).toBe("Saved");
+
+      // Going back to a state this page saved before is a change like any other.
+      const now = await readFile(file, "utf8");
+      await writeFile(file, now.replace("owner: Ann B C", "owner: Ann B"));
+      await page.waitForFunction(() => (document.querySelector('[data-answer="owner"]') as HTMLTextAreaElement).value === "Ann B");
+    });
+  }, 25000);
+
   test("text for a question that was removed moves to the comment box", async () => {
     await withPage(async (page, file) => {
       await page.type('[data-answer="owner"]', "Ann");
