@@ -29,8 +29,8 @@ export async function removeReviewFiles(): Promise<void> {
 /** Save one piece of feedback the way the page does, without a server. */
 export async function saveReview(file: string, input: Omit<Feedback, "version">) {
   const source = await readFile(file, "utf8");
-  const { parts } = await renderPages({ source, format: extname(file) === ".md" ? "md" : "mdx", path: file });
-  const saved = await saveFeedback(file, { ...input, version: version(source) }, parts);
+  const page = await renderPages({ source, format: extname(file) === ".md" ? "md" : "mdx", path: file });
+  const saved = await saveFeedback(file, { ...input, version: version(source) }, page);
   return { ...saved, text: await readFile(file, "utf8") };
 }
 

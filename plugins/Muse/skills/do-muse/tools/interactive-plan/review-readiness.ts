@@ -1,4 +1,5 @@
 import type { ReviewData, ReviewParts } from "../../../../components/review-context";
+import { describeTarget, type Target } from "./anchoring";
 import { type CommentMeta, type Intent } from "./review-data";
 import type { ReviewThread } from "./review-render";
 
@@ -14,6 +15,8 @@ const ACTIONS: Record<Intent, string> = {
 export interface ReviewItem {
   id: string;
   anchor: string | null;
+  /** Set when the comment is about a table cell, diagram part or line that is built from data. */
+  target?: Target;
   intent: Intent;
   blocks: boolean;
   requiredAction: string;
@@ -33,7 +36,8 @@ export function reviewItems(threads: ReviewThread[], meta: Record<string, Commen
     const last = replies.at(-1);
     return {
       id: root.id,
-      anchor: root.anchorText ?? root.originalText ?? null,
+      anchor: root.anchorText ?? root.originalText ?? (saved.target ? describeTarget(saved.target) : null),
+      ...(saved.target ? { target: saved.target } : {}),
       intent,
       blocks: saved.blocks ?? true,
       requiredAction: ACTIONS[intent],

@@ -90,11 +90,11 @@ describe("marks written into formatted text", () => {
     expect(staticExport).not.toContain("\uE000");
   });
 
-  test("a second comment on a marked passage and delimiters in a message are refused", async () => {
+  test("a replacement across a marked passage and delimiters in a message are refused", async () => {
     const file = await reviewFile("One two three.\n", "plan.md");
     await saveReview(file, { action: "comment", message: "x", place: passage("two", "One two three.") });
     const before = await readFile(file, "utf8");
-    await expect(saveReview(file, { action: "comment", message: "y", place: passage("two three", "One two three.") })).rejects.toThrow("Select it again");
+    await expect(saveReview(file, { action: "suggest", message: "y", place: passage("two three", "One two three.") })).rejects.toThrow("Write a comment on it instead");
     for (const message of ["a <<} b", "{>>nested<<}", "a ~> b", '{id="x"} {#c1}']) {
       await expect(saveReview(file, { action: "comment", message, place: passage("three", "One two three.") })).rejects.toThrow("without review marks");
     }
