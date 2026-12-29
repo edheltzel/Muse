@@ -106,8 +106,10 @@ try {
   await changeThread({ action: "resolve", path: askFile, id: "c1", message: "Answered.", author: "Claude" });
   const askUrl = (await roughdraft(["open", askFile, "--print-url", "--no-watch"])).split("\n").map((line) => line.trim()).filter((line) => line.startsWith("http")).at(-1);
   assert.ok(askUrl, "no URL for the file with an agent reply");
-  await page.goto(askUrl, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => document.body.textContent?.includes("We launch in") && document.body.textContent.includes("The contract ends in July."), { timeout: 30000 });
+  // Roughdraft sometimes shows nothing when one tab opens a third document.
+  const askPage = await browser.newPage();
+  await askPage.goto(askUrl, { waitUntil: "domcontentloaded" });
+  await askPage.waitForFunction(() => document.body.textContent?.includes("We launch in") && document.body.textContent.includes("The contract ends in July."), { timeout: 30000 });
 
   const after = await readFile(file, "utf8");
   assert.equal(after, await readFile(golden, "utf8"), "Roughdraft rewrote the golden file on open");
