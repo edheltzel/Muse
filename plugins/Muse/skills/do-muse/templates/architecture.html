@@ -36,7 +36,7 @@
     --border: #d8d4c8;
     --border-bright: #b9b4a5;
     --text: #121210;
-    --text-dim: color-mix(in srgb, #121210 10%, transparent);
+    --text-dim: #6d6a60;
     --accent: #e94e1b;
     --accent-dim: color-mix(in srgb, #e94e1b 10%, transparent);
     --primary: #121210;
@@ -72,7 +72,7 @@
       --border: #2a2926;
       --border-bright: #46443e;
       --text: #eceadf;
-      --text-dim: color-mix(in srgb, #eceadf 10%, transparent);
+      --text-dim: #8f8c82;
       --accent: #ff7043;
       --accent-dim: color-mix(in srgb, #ff7043 10%, transparent);
       --primary: #eceadf;
@@ -197,27 +197,21 @@
 
   /* Color variants */
   .section--accent { border-color: var(--accent-dim); }
-  .section--accent .section-label { color: var(--accent); }
   .section--accent .section-label .dot { background: var(--accent); }
 
   .section--green { border-color: var(--green-dim); }
-  .section--green .section-label { color: var(--green); }
   .section--green .section-label .dot { background: var(--green); }
 
   .section--orange { border-color: var(--orange-dim); }
-  .section--orange .section-label { color: var(--orange); }
   .section--orange .section-label .dot { background: var(--orange); }
 
   .section--sage { border-color: var(--sage-dim); }
-  .section--sage .section-label { color: var(--sage); }
   .section--sage .section-label .dot { background: var(--sage); }
 
   .section--teal { border-color: var(--teal-dim); }
-  .section--teal .section-label { color: var(--teal); }
   .section--teal .section-label .dot { background: var(--teal); }
 
   .section--plum { border-color: var(--plum-dim); }
-  .section--plum .section-label { color: var(--plum); }
   .section--plum .section-label .dot { background: var(--plum); }
 
   /* ============ INNER GRID ============ */
@@ -250,7 +244,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--text);
     padding: 1px 5px;
     border-radius: 3px;
   }
@@ -317,22 +311,18 @@
 
   /* Step color variants */
   .pipeline-step--teal { border-color: var(--teal-dim); }
-  .pipeline-step--teal .step-num { color: var(--teal); }
 
   .pipeline-step--sage { border-color: var(--sage-dim); }
-  .pipeline-step--sage .step-num { color: var(--sage); }
 
   .pipeline-step--orange { border-color: var(--orange-dim); }
-  .pipeline-step--orange .step-num { color: var(--orange); }
 
   .pipeline-step--green { border-color: var(--green-dim); }
-  .pipeline-step--green .step-num { color: var(--green); }
 
   .pipeline-arrow {
     display: flex;
     align-items: center;
     padding: 0 2px;
-    color: var(--border-bright);
+    color: var(--text-dim);
     font-size: 16px;
     flex-shrink: 0;
   }
@@ -374,7 +364,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--text);
     padding: 1px 5px;
     border-radius: 3px;
   }
@@ -397,7 +387,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--text);
     padding: 1px 5px;
     border-radius: 3px;
   }

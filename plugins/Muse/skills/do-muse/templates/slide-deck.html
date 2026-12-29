@@ -10,15 +10,15 @@
   Key patterns demonstrated:
   - All 10 slide types in a cohesive narrative
   - SlideEngine JS: keyboard/touch/wheel nav, progress bar, dots, counter, hints
-  - Cinematic transitions: fade + translateY + scale, staggered child reveals
-  - Per-slide background variation (gradient direction, accent glow position)
+  - One transition per slide: fade + translateY + scale, with no staggered children
+  - Flat Poncho backgrounds: no gradients, glow, blur or text shadows
   - Decorative SVG accents (corner marks, quote mark, divider)
   - Typography scale: 120px display → 48px heading → 22px body → 14px label
   - Compositional variety: centered, left-heavy, split, full-bleed
   - Mermaid at presentation scale (18px labels, 2px edges, 8 nodes)
   - Dark-first with light mode via prefers-color-scheme
   - Responsive height breakpoints for projection and small viewports
-  - Nav chrome with backdrop blur for mixed-background visibility
+  - Nav chrome on a solid surface so it stays readable over any slide
   - Event delegation: Mermaid zoom and table scroll don't trigger slide nav
   - prefers-reduced-motion respected
 -->
@@ -35,7 +35,7 @@
     --border: #2a2926;
     --border-bright: #46443e;
     --text: #eceadf;
-    --text-dim: color-mix(in srgb, #eceadf 10%, transparent);
+    --text-dim: #8f8c82;
     --accent: #ff7043;
     --accent-dim: color-mix(in srgb, #ff7043 10%, transparent);
     --primary: #eceadf;
@@ -78,7 +78,7 @@
       --border: #d8d4c8;
       --border-bright: #b9b4a5;
       --text: #121210;
-      --text-dim: color-mix(in srgb, #121210 10%, transparent);
+      --text-dim: #6d6a60;
       --accent: #e94e1b;
       --accent-dim: color-mix(in srgb, #e94e1b 10%, transparent);
       --primary: #121210;
@@ -146,24 +146,8 @@
     transform: none;
   }
 
-  .slide .reveal {
-    opacity: 0;
-    transform: translateY(20px);
-    transition:
-      opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-      transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .slide.visible .reveal { opacity: 1; transform: none; }
-  .slide.visible .reveal:nth-child(1) { transition-delay: 0.1s; }
-  .slide.visible .reveal:nth-child(2) { transition-delay: 0.2s; }
-  .slide.visible .reveal:nth-child(3) { transition-delay: 0.3s; }
-  .slide.visible .reveal:nth-child(4) { transition-delay: 0.4s; }
-  .slide.visible .reveal:nth-child(5) { transition-delay: 0.5s; }
-  .slide.visible .reveal:nth-child(6) { transition-delay: 0.6s; }
-
   @media (prefers-reduced-motion: reduce) {
-    .slide, .slide .reveal {
+    .slide {
       opacity: 1 !important;
       transform: none !important;
       transition: none !important;
@@ -181,32 +165,33 @@
     position: fixed; right: clamp(12px, 2vw, 24px); top: 50%;
     transform: translateY(-50%); display: flex; flex-direction: column;
     gap: 8px; z-index: 100; padding: 8px;
-    background: color-mix(in srgb, var(--bg) 60%, transparent 40%);
-    border-radius: 20px;
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px;
   }
 
   .deck-dot {
     width: 8px; height: 8px; border-radius: 50%;
-    background: var(--text-dim); opacity: 0.3; border: none; padding: 0;
-    cursor: pointer; transition: opacity 0.2s ease, transform 0.2s ease;
+    background: var(--text-dim); border: none; padding: 0;
+    cursor: pointer; transition: transform 0.2s ease;
   }
-  .deck-dot:hover { opacity: 0.6; }
-  .deck-dot.active { opacity: 1; transform: scale(1.5); background: var(--accent); }
+  .deck-dot:hover { transform: scale(1.25); }
+  .deck-dot.active { transform: scale(1.5); background: var(--accent); }
 
   .deck-counter {
     position: fixed; bottom: clamp(12px, 2vh, 24px); right: clamp(12px, 2vw, 24px);
     font-family: var(--font-mono); font-size: 12px; color: var(--text-dim);
     z-index: 100; font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px 6px;
   }
 
   .deck-hints {
     position: fixed; bottom: clamp(12px, 2vh, 24px); left: 50%;
     transform: translateX(-50%); font-family: var(--font-mono);
-    font-size: 11px; color: var(--text-dim); opacity: 0.6; z-index: 100;
+    font-size: 11px; color: var(--text-dim); z-index: 100;
     transition: opacity 0.5s ease; white-space: nowrap;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px 6px;
   }
   .deck-hints.faded { opacity: 0; pointer-events: none; }
 
@@ -250,7 +235,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 1.5px;
-    color: var(--accent);
+    color: var(--text-dim);
     margin-bottom: 12px;
   }
 
@@ -268,7 +253,7 @@
     text-align: center;
   }
 
-  .slide--title .slide__display { color: var(--accent); }
+  .slide--title .slide__display { color: var(--text); }
 
   /* ============ SLIDE TYPE: DIVIDER ============ */
   .slide--divider { justify-content: center; }
@@ -283,7 +268,7 @@
     transform: translate(-50%, -55%);
     pointer-events: none;
     font-variant-numeric: tabular-nums;
-    color: var(--accent);
+    color: var(--text);
   }
 
   /* ============ SLIDE TYPE: CONTENT ============ */
@@ -489,7 +474,7 @@
   .data-table tbody tr:hover { background: var(--accent-dim); }
   .data-table code {
     font-family: var(--font-mono); font-size: 0.85em;
-    background: var(--accent-dim); color: var(--accent);
+    background: var(--surface2); color: var(--text);
     padding: 1px 5px; border-radius: 3px;
   }
 
@@ -497,7 +482,7 @@
   .slide--code { align-items: center; }
 
   .slide__code-block {
-    background: var(--code-bg);
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: clamp(24px, 4vh, 48px) clamp(24px, 4vw, 48px);
@@ -512,7 +497,7 @@
     font-family: var(--font-mono);
     font-size: 11px; font-weight: 600;
     padding: 4px 12px; border-radius: 4px;
-    background: var(--accent); color: var(--bg);
+    background: var(--surface2); color: var(--text); border: 1px solid var(--border);
   }
 
   .slide__code-block pre { margin: 0; overflow-x: auto; }
@@ -522,7 +507,7 @@
     line-height: 1.7;
     color: var(--code-text);
   }
-  .slide__code-block .hl { color: var(--accent); }
+  .slide__code-block .hl { color: var(--text); font-weight: 600; }
   .slide__code-block .cm { color: var(--text-dim); }
 
   /* ============ SLIDE TYPE: QUOTE ============ */
@@ -537,10 +522,10 @@
     font-size: clamp(80px, 14vw, 180px);
     line-height: 0.5;
     opacity: 0.06;
-    font-family: Georgia, serif;
+    font-family: var(--font-headline);
     pointer-events: none;
     margin-bottom: -20px;
-    color: var(--accent);
+    color: var(--text);
   }
 
   .slide--quote blockquote {
@@ -567,29 +552,9 @@
     justify-content: flex-end;
   }
 
-  .slide__bg {
-    position: absolute; inset: 0;
-    background-size: cover; background-position: center;
-    z-index: 0;
-  }
-
-  .slide__bg--gradient {
-    background: var(--bg);
-  }
-
-  .slide__scrim {
-    position: absolute; inset: 0;
-    background: linear-gradient(to top, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.2) 40%, transparent 100%);
-    z-index: 1;
-  }
-
   .slide--bleed .slide__content {
-    position: relative; z-index: 2;
     padding: clamp(40px, 6vh, 80px) clamp(40px, 8vw, 120px);
-    color: #ffffff;
   }
-  .slide--bleed .slide__heading { color: #ffffff; }
-  .slide--bleed .slide__subtitle { color: rgba(255,255,255,0.7); }
 
   /* ============ RESPONSIVE ============ */
   @media (max-height: 700px) {
@@ -611,6 +576,7 @@
   }
 
   @media (max-width: 768px) {
+    .deck-dots { display: none; }
     .slide--content .slide__inner { grid-template-columns: 1fr; }
     .slide--content .slide__aside { display: none; }
     .slide--split .slide__panels { grid-template-columns: 1fr; }
@@ -632,11 +598,11 @@
       <line x1="0" y1="80" x2="0" y2="120" stroke="var(--accent)" stroke-width="2" opacity="0.15"/>
       <line x1="0" y1="120" x2="40" y2="120" stroke="var(--accent)" stroke-width="2" opacity="0.15"/>
     </svg>
-    <div class="reveal">
+    <div>
       <p class="slide__subtitle" style="margin-bottom:clamp(16px,2vh,32px);">Engineering Review &mdash; Q1 2026</p>
     </div>
-    <h1 class="slide__display reveal">API Gateway Redesign</h1>
-    <div class="reveal">
+    <h1 class="slide__display">API Gateway Redesign</h1>
+    <div>
       <p class="slide__subtitle" style="margin-top:clamp(16px,2vh,32px);">From monolith proxy to edge-native routing</p>
     </div>
   </section>
@@ -645,8 +611,8 @@
   <section class="slide slide--divider">
     <span class="slide__number">01</span>
     <div>
-      <h2 class="slide__heading reveal">The Problem</h2>
-      <p class="slide__subtitle reveal" style="margin-top:12px;">Why the current gateway can't scale</p>
+      <h2 class="slide__heading">The Problem</h2>
+      <p class="slide__subtitle" style="margin-top:12px;">Why the current gateway can't scale</p>
     </div>
   </section>
 
@@ -654,16 +620,16 @@
   <section class="slide slide--content">
     <div class="slide__inner">
       <div>
-        <p class="slide__label reveal">Current State</p>
-        <h2 class="slide__heading reveal">Single Point of Failure</h2>
+        <p class="slide__label">Current State</p>
+        <h2 class="slide__heading">Single Point of Failure</h2>
         <ul class="slide__bullets">
-          <li class="reveal">All traffic routes through one Node.js process</li>
-          <li class="reveal">Rate limiting is per-instance, not distributed</li>
-          <li class="reveal">Auth validation adds 40ms per request</li>
-          <li class="reveal">No circuit breaking &mdash; cascade failures hit everything</li>
+          <li>All traffic routes through one Node.js process</li>
+          <li>Rate limiting is per-instance, not distributed</li>
+          <li>Auth validation adds 40ms per request</li>
+          <li>No circuit breaking &mdash; cascade failures hit everything</li>
         </ul>
       </div>
-      <div class="slide__aside reveal">
+      <div class="slide__aside">
         <svg viewBox="0 0 160 160" width="160" height="160">
           <circle cx="80" cy="80" r="60" fill="none" stroke="var(--red)" stroke-width="2" opacity="0.3"/>
           <circle cx="80" cy="80" r="40" fill="none" stroke="var(--red)" stroke-width="1.5" opacity="0.2" stroke-dasharray="4 4"/>
@@ -678,23 +644,23 @@
   <section class="slide slide--split">
     <div class="slide__panels">
       <div class="slide__panel slide__panel--primary">
-        <p class="slide__label reveal" style="color:var(--red);">Before</p>
-        <h2 class="slide__heading reveal" style="font-size:clamp(22px,3.5vw,36px);">Monolith Proxy</h2>
+        <p class="slide__label">Before</p>
+        <h2 class="slide__heading" style="font-size:clamp(22px,3.5vw,36px);">Monolith Proxy</h2>
         <ul class="slide__bullets" style="margin-top:16px;">
-          <li class="reveal">Express.js middleware chain</li>
-          <li class="reveal">In-memory rate limit counters</li>
-          <li class="reveal">Synchronous JWT validation</li>
-          <li class="reveal">Manual upstream health checks</li>
+          <li>Express.js middleware chain</li>
+          <li>In-memory rate limit counters</li>
+          <li>Synchronous JWT validation</li>
+          <li>Manual upstream health checks</li>
         </ul>
       </div>
       <div class="slide__panel slide__panel--secondary">
-        <p class="slide__label reveal" style="color:var(--green);">After</p>
-        <h2 class="slide__heading reveal" style="font-size:clamp(22px,3.5vw,36px);">Edge-Native</h2>
+        <p class="slide__label">After</p>
+        <h2 class="slide__heading" style="font-size:clamp(22px,3.5vw,36px);">Edge-Native</h2>
         <ul class="slide__bullets" style="margin-top:16px;">
-          <li class="reveal">Cloudflare Workers at the edge</li>
-          <li class="reveal">Durable Objects for distributed state</li>
-          <li class="reveal">Async JWT with key caching</li>
-          <li class="reveal">Automatic circuit breakers</li>
+          <li>Cloudflare Workers at the edge</li>
+          <li>Durable Objects for distributed state</li>
+          <li>Async JWT with key caching</li>
+          <li>Automatic circuit breakers</li>
         </ul>
       </div>
     </div>
@@ -704,15 +670,15 @@
   <section class="slide slide--divider">
     <span class="slide__number">02</span>
     <div>
-      <h2 class="slide__heading reveal">Architecture</h2>
-      <p class="slide__subtitle reveal" style="margin-top:12px;">How the new system works</p>
+      <h2 class="slide__heading">Architecture</h2>
+      <p class="slide__subtitle" style="margin-top:12px;">How the new system works</p>
     </div>
   </section>
 
   <!-- SLIDE 6: DIAGRAM -->
   <section class="slide slide--diagram">
-    <h2 class="slide__heading reveal">Request Flow</h2>
-    <div class="mermaid-wrap reveal">
+    <h2 class="slide__heading">Request Flow</h2>
+    <div class="mermaid-wrap">
       <div class="zoom-controls">
         <button onclick="zoomDiagram(this,1.2)" title="Zoom in">+</button>
         <button onclick="zoomDiagram(this,0.8)" title="Zoom out">&minus;</button>
@@ -742,44 +708,44 @@ graph LR
 
   <!-- SLIDE 7: DASHBOARD -->
   <section class="slide slide--dashboard">
-    <h2 class="slide__heading reveal">Performance Impact</h2>
+    <h2 class="slide__heading">Performance Impact</h2>
     <div class="slide__kpis">
-      <div class="slide__kpi reveal">
-        <div class="slide__kpi-val" style="color:var(--accent);">12ms</div>
+      <div class="slide__kpi">
+        <div class="slide__kpi-val">12ms</div>
         <div class="slide__kpi-label">P99 Latency</div>
-        <div class="slide__kpi-trend" style="color:var(--green);">&darr; from 142ms</div>
+        <div class="slide__kpi-trend">&darr; from 142ms</div>
       </div>
-      <div class="slide__kpi reveal">
-        <div class="slide__kpi-val" style="color:var(--green);">99.97%</div>
+      <div class="slide__kpi">
+        <div class="slide__kpi-val">99.97%</div>
         <div class="slide__kpi-label">Uptime</div>
-        <div class="slide__kpi-trend" style="color:var(--green);">&uarr; from 99.2%</div>
+        <div class="slide__kpi-trend">&uarr; from 99.2%</div>
       </div>
-      <div class="slide__kpi reveal">
-        <div class="slide__kpi-val" style="color:var(--blue);">340</div>
+      <div class="slide__kpi">
+        <div class="slide__kpi-val">340</div>
         <div class="slide__kpi-label">Edge Locations</div>
-        <div class="slide__kpi-trend" style="color:var(--text-dim);">global coverage</div>
+        <div class="slide__kpi-trend">global coverage</div>
       </div>
-      <div class="slide__kpi reveal">
-        <div class="slide__kpi-val" style="color:var(--accent);">$0.02</div>
+      <div class="slide__kpi">
+        <div class="slide__kpi-val">$0.02</div>
         <div class="slide__kpi-label">Per 10K Requests</div>
-        <div class="slide__kpi-trend" style="color:var(--green);">&darr; 68% cost reduction</div>
+        <div class="slide__kpi-trend">&darr; 68% cost reduction</div>
       </div>
     </div>
   </section>
 
   <!-- SLIDE 8: TABLE -->
   <section class="slide slide--table">
-    <h2 class="slide__heading reveal">Migration Phases</h2>
-    <div class="table-wrap reveal" style="flex:1; min-height:0; margin-top:clamp(8px,1.5vh,20px);">
+    <h2 class="slide__heading">Migration Phases</h2>
+    <div class="table-wrap" style="flex:1; min-height:0; margin-top:clamp(8px,1.5vh,20px);">
       <div class="table-scroll">
         <table class="data-table">
           <thead><tr><th>Phase</th><th>Scope</th><th>Timeline</th><th>Risk</th></tr></thead>
           <tbody>
-            <tr><td>1. Shadow mode</td><td>Mirror traffic to edge, compare responses</td><td>Week 1&ndash;2</td><td style="color:var(--green);">Low</td></tr>
-            <tr><td>2. Canary rollout</td><td>5% traffic to edge, monitor errors</td><td>Week 3</td><td style="color:var(--green);">Low</td></tr>
-            <tr><td>3. Gradual shift</td><td>25% &rarr; 50% &rarr; 75% traffic</td><td>Week 4&ndash;5</td><td style="color:var(--accent);">Medium</td></tr>
-            <tr><td>4. Full cutover</td><td>100% traffic, decommission old proxy</td><td>Week 6</td><td style="color:var(--accent);">Medium</td></tr>
-            <tr><td>5. Cleanup</td><td>Remove feature flags, archive old code</td><td>Week 7</td><td style="color:var(--green);">Low</td></tr>
+            <tr><td>1. Shadow mode</td><td>Mirror traffic to edge, compare responses</td><td>Week 1&ndash;2</td><td>Low</td></tr>
+            <tr><td>2. Canary rollout</td><td>5% traffic to edge, monitor errors</td><td>Week 3</td><td>Low</td></tr>
+            <tr><td>3. Gradual shift</td><td>25% &rarr; 50% &rarr; 75% traffic</td><td>Week 4&ndash;5</td><td>Medium</td></tr>
+            <tr><td>4. Full cutover</td><td>100% traffic, decommission old proxy</td><td>Week 6</td><td>Medium</td></tr>
+            <tr><td>5. Cleanup</td><td>Remove feature flags, archive old code</td><td>Week 7</td><td>Low</td></tr>
           </tbody>
         </table>
       </div>
@@ -788,8 +754,8 @@ graph LR
 
   <!-- SLIDE 9: CODE -->
   <section class="slide slide--code">
-    <h2 class="slide__heading reveal" style="text-align:center;">Edge Worker Entry Point</h2>
-    <div class="slide__code-block reveal" style="margin-top:clamp(12px,2vh,24px);">
+    <h2 class="slide__heading" style="text-align:center;">Edge Worker Entry Point</h2>
+    <div class="slide__code-block" style="margin-top:clamp(12px,2vh,24px);">
       <span class="slide__code-filename">gateway.ts</span>
       <pre><code><span class="hl">export default</span> {
   <span class="hl">async fetch</span>(req: Request, env: Env) {
@@ -807,21 +773,19 @@ graph LR
 
   <!-- SLIDE 10: QUOTE -->
   <section class="slide slide--quote">
-    <div class="slide__quote-mark reveal">&ldquo;</div>
-    <blockquote class="reveal">
+    <div class="slide__quote-mark">&ldquo;</div>
+    <blockquote>
       The fastest request is the one that never leaves the edge.
     </blockquote>
-    <cite class="reveal">&mdash; Edge Computing Principle</cite>
+    <cite>&mdash; Edge Computing Principle</cite>
   </section>
 
   <!-- SLIDE 11: FULL-BLEED -->
   <section class="slide slide--bleed">
-    <div class="slide__bg slide__bg--gradient"></div>
-    <div class="slide__scrim"></div>
     <div class="slide__content">
-      <p class="slide__label reveal" style="color:rgba(255,255,255,0.6);">Next Steps</p>
-      <h2 class="slide__heading reveal">Ship Shadow Mode This Week</h2>
-      <p class="slide__subtitle reveal" style="color:rgba(255,255,255,0.6); margin-top:12px;">Full cutover targeted for end of Q1</p>
+      <p class="slide__label">Next Steps</p>
+      <h2 class="slide__heading">Ship Shadow Mode This Week</h2>
+      <p class="slide__subtitle" style="margin-top:12px;">Full cutover targeted for end of Q1</p>
     </div>
   </section>
 
