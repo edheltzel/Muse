@@ -83,3 +83,30 @@ legend.muse-part__title + * { clear: both; }
 .muse-example summary { min-height: 40px; align-content: center; cursor: pointer; }
 .muse-example details pre { margin: 12px 0 0; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
 .muse-example details pre code { padding: 0; background: none; }
+
+.doc :is(p, li, dd) { overflow-wrap: anywhere; }
+.muse-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; left: 0; padding: 8px 12px; font-size: 13px; }
+.muse-table-tools button { min-height: 32px; padding: 2px 10px; color: var(--ink); border: 1px solid var(--edge); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+
+/* The edge fades only while there is more on that side. Without scroll timelines the scrollbar says it. */
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes muse-fade { from { --fade-start: 0px; --fade-end: 28px; } 5%, 95% { --fade-start: 28px; --fade-end: 28px; } to { --fade-start: 28px; --fade-end: 0px; } }
+@supports (animation-timeline: scroll(self inline)) {
+  .doc-table, .doc-code__pre, .muse-diagram-view {
+    animation: muse-fade linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  }
+}
+@media print { .doc-table, .doc-code__pre, .muse-diagram-view { mask-image: none; animation: none; overflow: visible; } .muse-table-tools { display: none; } }
+
+.muse-source { box-sizing: border-box; position: fixed; inset: 0 0 0 auto; width: min(52rem, 100vw); height: 100dvh; max-height: none; margin: 0; padding: 16px; border: 0; border-left: 1px solid var(--ink); background: var(--page); color: var(--ink); }
+.muse-source:popover-open { display: flex; flex-direction: column; gap: 12px; }
+.muse-source header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.muse-source h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font: 600 14px var(--font-mono); letter-spacing: 0; }
+.muse-source > pre { flex: 1; min-height: 0; margin: 0; padding: 12px 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; line-height: 1.6; tab-size: 2; counter-reset: line; }
+.muse-source__line { display: block; padding-inline: 12px; }
+.muse-source__line::before { content: counter(line) / ""; counter-increment: line; display: inline-block; width: 4ch; margin-right: 16px; color: var(--muted); text-align: right; user-select: none; }
+.muse-source__line.is-target { background: var(--soft); box-shadow: inset 3px 0 0 var(--ink); }
+.muse-source__open { padding: 0; font: inherit; color: inherit; background: none; border: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

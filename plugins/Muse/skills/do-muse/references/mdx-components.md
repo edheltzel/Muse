@@ -95,6 +95,8 @@ rehearsed | Rollback was rehearsed | required
 
 ## Writing rules
 
+When a page links to a repository file (`[retry.ts](../../../src/retry.ts#L10)`), or names one in `Code`, `Diff` or `FileTree`, the file's text is put into the page so readers can open it. Only files that git tracks, up to 200 KB. Remember this before you share a page.
+
 Table cells and other pipe rows are plain text. Backticks and bold show as typed there.
 
 If a common plan element has a part, use the part. Raw HTML is for rare one-off visuals inside `Wireframe`.

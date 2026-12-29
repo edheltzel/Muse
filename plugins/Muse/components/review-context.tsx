@@ -42,6 +42,8 @@ export interface ReviewData {
 export interface ReviewPage {
   data: ReviewData;
   parts: ReviewParts;
+  /** Repository files the document names, for the source drawer. */
+  files: string[];
   /** Only `muse open` can save, so controls are disabled everywhere else. */
   live: boolean;
   /** Text without the private anchors that stand in for review marks. */

@@ -268,6 +268,8 @@ export const feedbackScript = `(() => {
     putDrafts(drafts);
     const contents = next.ownerDocument.querySelector('.muse-outline ol');
     document.querySelector('.muse-outline ol')?.replaceChildren(...[...(contents?.children ?? [])].map(entry => document.importNode(entry, true)));
+    const sources = next.ownerDocument.querySelector('.muse-sources');
+    if (sources) document.querySelector('.muse-sources')?.replaceWith(document.importNode(sources, true));
     document.dispatchEvent(new Event('muse:updated'));
     putAnchor(seen);
   }
@@ -480,7 +482,7 @@ ${chatScript}
   // A passage is one block of text, described so the server can find it in the source.
   const LEAF = 'p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, caption, figcaption, legend, label';
   // Keep both in step with anchoring.ts.
-  const NOT_TEXT = '.muse-review-spot, .muse-review-badge, .muse-review-thread, .muse-review-summary, .muse-review-actions, button, textarea, script, style';
+  const NOT_TEXT = '.muse-table-tools, .muse-review-spot, .muse-review-badge, .muse-review-thread, .muse-review-summary, .muse-review-actions, button:not(.muse-source__open), textarea, script, style';
   const tidy = text => text.replace(/\\s+/g, ' ');
   function textNodes(leaf) {
     const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
