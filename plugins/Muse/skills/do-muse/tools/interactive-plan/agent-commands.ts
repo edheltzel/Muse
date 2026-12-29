@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
-import { saveFeedback, version } from "./document-review";
+import { saveFeedback, version, type Feedback } from "./document-review";
 import { pageFormat, renderPages, resolveSource } from "./render-page";
 import { listVersions, restoreVersion, saveVersion } from "./revisions";
 
@@ -14,19 +14,33 @@ export interface ThreadChange {
 }
 
 /** The same save the page uses, so an open page shows the change. */
-export async function changeThread({ action, path, id, message = "", author }: ThreadChange) {
+async function save(path: string, change: Omit<Feedback, "version">, author: string) {
   const file = await realpath(await resolveSource(path));
   for (let attempt = 1; ; attempt += 1) {
     const source = await readFile(file, "utf8");
     try {
       const page = await renderPages({ source, format: pageFormat(file), path: file });
-      const { items } = await saveFeedback(file, { action, targetId: id, message, version: version(source) }, page, author?.trim() || "Agent");
-      return { path: file, item: items.find((item) => item.id === id) };
+      return { file, saved: await saveFeedback(file, { ...change, version: version(source) }, page, author) };
     } catch (error) {
       // A reviewer may save at the same moment. The change is applied again to what they saved.
       if (attempt === 5 || !(error instanceof Error && error.message.includes("File changed"))) throw error;
     }
   }
+}
+
+export async function changeThread({ action, path, id, message = "", author }: ThreadChange) {
+  const { file, saved } = await save(path, { action, targetId: id, message }, author?.trim() || "Agent");
+  return { path: file, item: saved.items.find((item) => item.id === id) };
+}
+
+/** `muse record`: what the reviewer said outside the page. It cannot approve; that needs the page. */
+export async function recordFeedback(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { message: { type: "string" }, question: { type: "string" }, author: { type: "string" }, json: { type: "boolean" } } });
+  if (positionals.length !== 1 || !values.message?.trim()) throw new Error("Usage: muse record <file> --message <text> [--question <id>] [--author name] [--json]");
+  const { file, saved } = await save(positionals[0], values.question === undefined
+    ? { action: "comment", message: values.message }
+    : { action: "answer", targetId: values.question, message: values.message }, values.author?.trim() || "Reviewer");
+  console.log(values.json ? JSON.stringify({ path: file, ...saved }) : `Recorded in ${file}`);
 }
 
 /** What the file says now, read without a server. */

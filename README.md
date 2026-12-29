@@ -44,6 +44,7 @@ For a headless session, add `--no-open`. The private loopback URL goes to stderr
 | `muse watch <file>` | Waits for the next feedback |
 | `muse reply <file> <id> --message <text>` | Answers a comment; an open page shows it |
 | `muse resolve <file> <id>` | Marks a comment as resolved |
+| `muse record <file> --message <text>` | Saves feedback someone gave outside the page. `--question <id>` saves it as an answer. It cannot approve |
 | `muse say <file> --message <text>` | Writes to the reader in the page's chat |
 | `muse report <file> <number> done` | Tells the reviewer the feedback is handled; also `stopped` and `failed` |
 | `muse checkpoint <file> --summary <text>` | Saves a version. Sending and approving a review save one too |
@@ -211,7 +212,7 @@ gap add edheltzel/Muse
 gap sync
 ```
 
-`gap add` pins this repo and copies `do-muse` into `~/.agents/skills`. Start a new Empryo tab and use the shared request above. Empryo has no slash commands, so the files under `plugins/Muse/commands/` stay reference material. For a small inline visual, Empryo's native `show` tool is the better fit; `do-muse` is for durable pages, decks, and reviews with approval and handoff files.
+`gap add` pins this repo and copies `do-muse` into `~/.agents/skills`. Start a new Empryo tab and use the shared request above. Empryo has no slash commands, so the files under `plugins/Muse/commands/` stay reference material. For a small inline visual, Empryo's native `show` tool is the better fit; `do-muse` is for durable pages, decks, and reviews with approval and handoff files. A plan can also show as a card in the chat, open in the browser panel, and appear on a canvas board of all plans by status. Ask `Use do-muse to add the board of plans`.
 
 ### Cursor and OpenClaw
 

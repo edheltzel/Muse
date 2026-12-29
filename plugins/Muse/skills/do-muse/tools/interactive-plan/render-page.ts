@@ -90,6 +90,7 @@ function recordForHandoff({ parts, files, plain }: ReviewPage, name: string, pro
 }
 
 export interface RenderedPages {
+  title: string;
   index: string;
   staticExport: string;
   /** The document as rendered, without the page around it. */
@@ -175,7 +176,7 @@ ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </html>
 `;
   };
-  return { index: shell(false), staticExport: shell(true), content, parts: review.parts, items, readiness: ready };
+  return { title, index: shell(false), staticExport: shell(true), content, parts: review.parts, items, readiness: ready };
 }
 
 export async function renderPage(input: PageInput): Promise<string> {

@@ -142,6 +142,11 @@ function applyFeedback(text: string, file: string, input: Feedback, { parts, con
   return setMeta(next, id, { target, intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
 }
 
+/** Boards read `status:` from the frontmatter. It changes only where the author wrote one of these words. */
+function setStatus(text: string, status: "approved" | "review") {
+  return text.replace(/^---\r?\n[\s\S]*?\r?\n---/, (block) => block.replace(/^(status:[ \t]*)(?:draft|review|approved)(?=[ \t]*\r?$)/m, `$1${status}`));
+}
+
 /** `plan.md` and `plan.mdx` own `agent-handoff.*`; other files get their own name. */
 export function handoffPaths(file: string) {
   const stem = basename(file, extname(file));
@@ -202,7 +207,8 @@ export async function saveFeedback(file: string, input: Feedback, page: Reviewed
     const bytes = await readFile(file);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (version(text) !== input.version) throw new Error("File changed. Reload before submitting feedback.");
-    const next = applyFeedback(text, file, input, page, author);
+    let next = applyFeedback(text, file, input, page, author);
+    if (input.action === "approve" || input.action === "done") next = setStatus(next, input.action === "approve" ? "approved" : "review");
     const validation = validateRoughdraftMarkdown(next);
     if (!validation.ok) throw new Error(validation.errors[0].message);
     liftReviewLayer(next, file);

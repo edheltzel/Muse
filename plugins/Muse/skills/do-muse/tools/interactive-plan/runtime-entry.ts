@@ -1,12 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-import { runThreadCommand, runVersionCommand } from "./agent-commands";
+import { recordFeedback, runThreadCommand, runVersionCommand } from "./agent-commands";
 import { checkFile } from "./check";
 import { inlineDeck } from "./inline-assets";
 import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
 import { openReview, reportDelivery, sayInChat, watchReview } from "./open-review";
 import { renderPageFile } from "./render-page";
+import { showView } from "./show-view";
 import { runServer, serverStatus, startServer, stopServer } from "./server-lifecycle";
 
 const USAGE = `Usage:
@@ -14,6 +15,7 @@ const USAGE = `Usage:
   muse watch <file or folder>           Wait for the next feedback on an open document
   muse reply <file> <id> --message ...  Answer a comment
   muse resolve <file> <id>              Mark a comment as resolved
+  muse record <file> --message ...      Save what the reviewer said outside the page
   muse say <file> --message ...         Write to the reviewer in the chat
   muse report <file> <number> <state>   Say that feedback is done, stopped or failed
   muse render <file or folder>          Write the page to dist/
@@ -21,6 +23,7 @@ const USAGE = `Usage:
   muse versions <file>                  List the saved versions
   muse restore <file> <version>         Put a version back; the current text is saved first
   muse check <file, folder or deck>     Report problems, and text that is cut off, covered or too faint
+  muse show-view <file or folder>       Print a review card for Empryo's show tool
   muse inline <deck.html>               Put all assets of a slide deck into its file
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
@@ -41,6 +44,11 @@ async function run(): Promise<void> {
     case "watch": return watchReview(args);
     case "say": return sayInChat(args);
     case "report": return reportDelivery(args);
+    case "record": return recordFeedback(args);
+    case "show-view": {
+      if (args.length !== 1) throw new Error(USAGE);
+      return console.log(JSON.stringify(await showView(args[0]), null, 2));
+    }
     case "reply":
     case "resolve": return runThreadCommand(command, args);
     case "checkpoint":
