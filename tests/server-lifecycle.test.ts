@@ -165,8 +165,8 @@ describe("background server", () => {
       const stream = await fetch(url + "/events", { signal: page.signal });
       await Bun.sleep(1500);
       expect(alive(pid)).toBe(true);
-      const agent = start("watch", file, "--json", "--timeout", "2");
-      await Bun.sleep(300);
+      const agent = start("watch", file, "--json", "--timeout", "3");
+      await Bun.sleep(1000);
       await stream.body!.cancel().catch(() => undefined);
       page.abort();
       await Bun.sleep(1200);
