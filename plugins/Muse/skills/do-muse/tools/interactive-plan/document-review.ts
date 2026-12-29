@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
-import type { ReviewParts } from "../../../../components/review-context";
+import { savedAnswer, type ReviewParts } from "../../../../components/review-context";
 import { findSpot, readSpots, type Picked, type Target } from "./anchoring";
 import { formatAgentHandoffMarkdown } from "./handoff";
 import { parseFrontmatter } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
 import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setReviewValue, type CommentMeta } from "./review-data";
-import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
+import { frontmatterLength, liftReviewLayer, reviewSourceFormat } from "./review-layer";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { saveVersion } from "./revisions";
 import { findPassage } from "./passage";
@@ -45,12 +45,17 @@ export interface SavedFeedback {
   readiness: Readiness;
   outcome?: Outcome;
   handoff?: { json: string; markdown: string };
+  /** Said to the reviewer when the review is saved but something beside it is not. */
+  warning?: string;
 }
 
 function applyValue(text: string, { action, targetId, message }: Feedback, parts: ReviewParts, author: string) {
   if (action === "check") {
-    if (!parts.checks.some((item) => item.id === targetId)) throw new Error("This checklist item is not in the document.");
-    return setReviewValue(text, "checklist", targetId!, message === "true" ? true : undefined);
+    const item = parts.checks.find(({ id }) => id === targetId);
+    if (!item) throw new Error("This checklist item is not in the document.");
+    const checked = message === "true";
+    const next = setReviewValue(text, "checklist", item.id, checked ? true : undefined);
+    return setReviewValue(next, "decisions", item.id, checked ? { by: author, at: new Date().toISOString(), asked: item.label } : undefined);
   }
   const question = parts.questions.find((item) => item.id === targetId);
   if (!question) throw new Error("This question is not in the document.");
@@ -61,13 +66,12 @@ function applyValue(text: string, { action, targetId, message }: Feedback, parts
   if (action === "why") {
     const decision = Object.hasOwn(data.decisions, question.id) ? data.decisions[question.id] : undefined;
     if (!decision) throw new Error("Answer the question first.");
-    return setReviewValue(text, "decisions", question.id, { by: decision.by, at: decision.at, ...(answer ? { why: answer } : {}) });
+    return setReviewValue(text, "decisions", question.id, { by: decision.by, at: decision.at, ...(answer ? { why: answer } : {}), ...(decision.asked === undefined ? {} : { asked: decision.asked }) });
   }
-  const before = Object.hasOwn(data.answers, question.id) ? data.answers[question.id] : undefined;
-  if (before === (answer || undefined)) return text;
+  if (answer ? savedAnswer(data, question) === answer : !Object.hasOwn(data.answers, question.id)) return text;
   // A reason belongs to one answer, so it goes when the answer changes.
   const next = setReviewValue(text, "answers", question.id, answer || undefined);
-  return setReviewValue(next, "decisions", question.id, answer ? { by: author, at: new Date().toISOString() } : undefined);
+  return setReviewValue(next, "decisions", question.id, answer ? { by: author, at: new Date().toISOString(), asked: question.prompt } : undefined);
 }
 
 function setMeta(text: string, id: string, change: CommentMeta) {
@@ -115,8 +119,10 @@ function applyMark(text: string, file: string, input: Feedback, id: string, auth
 
 /** Text the page builds from data has no place in the source for a mark, so its comment stores where it was. */
 function builtTarget(text: string, file: string, { action, place, part, lines }: Feedback, content: string): Target | undefined {
-  if (!part && !lines && (!place || findPassage(text, reviewSourceFormat(file), place))) return undefined;
-  const spot = findSpot(readSpots(content), { place, part, lines });
+  if (!part && !lines && !place) return undefined;
+  const spots = readSpots(content);
+  if (place && findPassage(text, reviewSourceFormat(file), place, spots.flatMap((spot) => spot.text ?? []))) return undefined;
+  const spot = findSpot(spots, { place, part, lines });
   if (!spot) throw new Error("That passage changed or is not part of the text. Select it again.");
   if (action === "suggest") throw new Error("This cannot be replaced from here. Write a comment on it instead.");
   return spot.target;
@@ -144,7 +150,8 @@ function applyFeedback(text: string, file: string, input: Feedback, { parts, con
 
 /** Boards read `status:` from the frontmatter. It changes only where the author wrote one of these words. */
 function setStatus(text: string, status: "approved" | "review") {
-  return text.replace(/^---\r?\n[\s\S]*?\r?\n---/, (block) => block.replace(/^(status:[ \t]*)(?:draft|review|approved)(?=[ \t]*\r?$)/m, `$1${status}`));
+  const end = frontmatterLength(text);
+  return text.slice(0, end).replace(/^(status:[ \t]*)(?:draft|review|approved)(?=[ \t]*\r?$)/m, `$1${status}`) + text.slice(end);
 }
 
 /** `plan.md` and `plan.mdx` own `agent-handoff.*`; other files get their own name. */
@@ -166,14 +173,15 @@ async function existing(path: string): Promise<string | undefined> {
 
 function createHandoff(file: string, text: string, items: ReviewItem[], parts: ReviewParts): AgentHandoff {
   const { frontmatter } = parseFrontmatter(text);
+  const data = readReviewData(text);
   const handoff: AgentHandoff = {
     status: "approved",
     planSlug: frontmatter.slug || basename(file, extname(file)),
     planPath: file,
     approvedAt: new Date().toISOString(),
     approvedScope: parts.scope,
-    decisions: [...parts.decisions, ...decisionLog(parts, readReviewData(text)).map(describeDecision)],
-    answers: readReviewData(text).answers,
+    decisions: [...parts.decisions, ...decisionLog(parts, data).map(describeDecision)],
+    answers: Object.fromEntries(parts.questions.flatMap((question) => { const answer = savedAnswer(data, question); return answer === undefined ? [] : [[question.id, answer]]; })),
     implementationEntry: file,
     approvalDigest: version(text),
     verification: parts.checks.map((item) => item.label),
@@ -217,32 +225,36 @@ export async function saveFeedback(file: string, input: Feedback, page: Reviewed
     if (input.action === "approve" && ready.blockers.length) throw new Error("Cannot approve yet. " + ready.blockers.join(". ") + ".");
     const mode = stat.mode & 0o777;
     const paths = handoffPaths(file);
-    const previous = input.action === "approve" ? { json: await existing(paths.json), markdown: await existing(paths.markdown) } : undefined;
+    // Built before anything is written: a handoff that is not valid must leave no trace of an approval.
+    const handoff = input.action === "approve" ? createHandoff(file, next, items, parts) : undefined;
+    const previous = handoff && { json: await existing(paths.json), markdown: await existing(paths.markdown) };
     if (text !== next) {
       await replace(file, next, mode, async () => {
         if (!(await readFile(file)).equals(bytes)) throw new Error("File changed. Reload before submitting feedback.");
       });
+    }
+    if (handoff && previous) {
+      try {
+        await replace(paths.json, JSON.stringify(handoff, null, 2) + "\n", mode);
+        await replace(paths.markdown, formatAgentHandoffMarkdown(handoff), mode);
+      } catch (error) {
+        // One handoff file without the other, or a document that calls itself approved, would read as an approval.
+        for (const key of ["json", "markdown"] as const) {
+          if (previous[key] === undefined) await rm(paths[key], { force: true });
+          else await replace(paths[key], previous[key], mode);
+        }
+        if (text !== next && (await readFile(file, "utf8")) === next) await replace(file, text, mode);
+        throw error;
+      }
     }
     const saved: SavedFeedback = { fileVersion: version(next), // RFM counts replies here too, which reads as open work after everything is resolved.
       summary: { ...extractRoughdraftReviewIndex(next).summary, unresolved: items.filter((item) => item.status === "open").length }, items, readiness: ready };
     if (input.action === "done" || input.action === "approve") {
       // The review is in the file already. A folder that cannot hold versions must not fail it.
       await saveVersion(file, next, { author, summary: input.action === "approve" ? "Approved" : "Review sent" })
-        .catch((error: Error) => console.error(`Muse could not save a version: ${error.message}`));
+        .catch((error: Error) => { saved.warning = `Muse could not save a version of this text: ${error.message}`; });
     }
-    if (previous) {
-      const handoff = createHandoff(file, next, items, parts);
-      try {
-        await replace(paths.json, JSON.stringify(handoff, null, 2) + "\n", mode);
-        await replace(paths.markdown, formatAgentHandoffMarkdown(handoff), mode);
-      } catch (error) {
-        // One handoff file without the other would read as an approval.
-        for (const key of ["json", "markdown"] as const) {
-          if (previous[key] === undefined) await rm(paths[key], { force: true });
-          else await replace(paths[key], previous[key], mode);
-        }
-        throw error;
-      }
+    if (handoff) {
       saved.outcome = ready.notes ? "approved_with_notes" : "approved";
       saved.handoff = paths;
     } else if (input.action === "done" && items.some((item) => item.status === "open" && item.blocks)) {

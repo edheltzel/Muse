@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import { blockSeed, resolveId } from "../../design/patterns/document";
-import { claimReviewId, Policy, useReviewPage } from "../review-context";
+import { claimReviewId, isChecked, Policy, useReviewPage } from "../review-context";
 import type spec from "./schema";
 
 export default function Checklist({ id, label, items }: z.infer<typeof spec.props>) {
@@ -12,8 +12,9 @@ export default function Checklist({ id, label, items }: z.infer<typeof spec.prop
       <legend className="muse-part__title">{label}</legend>
       {items.map((item) => {
         claimReviewId(page, item.id);
-        page.parts.checks.push({ id: item.id, label: page.plain(item.label), required: item.required });
-        const checked = Object.hasOwn(page.data.checklist, item.id) && page.data.checklist[item.id];
+        const check = { id: item.id, label: page.plain(item.label), required: item.required };
+        page.parts.checks.push(check);
+        const checked = isChecked(page.data, check);
         return (
           <div className="muse-part__row" key={item.id}>
             <label className="muse-part__choice">

@@ -100,6 +100,29 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("slide decks", () => {
     });
   }, 30000);
 
+  test("a slide id with special characters survives a reload, and a broken link does not stop the deck", async () => {
+    const odd = deck.replace('id="slide-phases"', 'id="slide-50% done"');
+    for (const hash of ["#slide-50%25%20done", "#slide-50%"]) {
+      await withDeck(odd, hash, async (page) => {
+        await page.reload();
+        await page.waitForFunction(() => (window as any).engine);
+        expect((await shown(page))[1]).toBe(hash.includes("done") ? "8 / 11" : "1 / 11");
+      });
+    }
+  }, 30000);
+
+  test("keys on a control belong to the control", async () => {
+    await withDeck(deck.replace("<h1 ", '<select id="pick"><option>One<option>Two</select><button id="press">Go</button><h1 '), "", async (page) => {
+      await page.evaluate(() => { document.querySelector<HTMLElement>("#press")!.onclick = () => { document.title = "pressed"; }; });
+      await page.focus("#pick");
+      await page.keyboard.press("ArrowDown");
+      await page.focus("#press");
+      await page.keyboard.press("Space");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect([await page.title(), (await shown(page))[1]]).toEqual(["pressed", "1 / 11"]);
+    });
+  }, 20000);
+
   test(".only shows the slide without the controls", async () => {
     await withDeck(deck, "#slide-request-flow.only", async (page) => {
       expect((await shown(page))[0]).toBe("slide-request-flow");
@@ -122,6 +145,7 @@ test("a deck without a diagram does not carry Mermaid, and the licenses travel w
   const withDiagram = await inlineDeck(html);
   const without = await inlineDeck(html.replace(/<pre class="mermaid">[\s\S]*?<\/pre>/, ""));
   expect(withDiagram.length).toBeGreaterThan(2_000_000);
+  expect((await inlineDeck(html.replace('<pre class="mermaid">', "<pre class = 'big mermaid'>"))).length).toBeGreaterThan(2_000_000);
   expect(without.length).toBeLessThan(400_000);
   expect(withDiagram).toContain("Knut Sveidqvist");
   expect(without).toContain("SIL OPEN FONT LICENSE");
@@ -139,8 +163,10 @@ test("finds everything a deck would load, and leaves links and shown code alone"
     '<section style="background-image:url(\'https://a.test/11.png\')"></section>',
     '<svg><image href="https://a.test/12.png"/></svg>',
     '<iframe src="https://a.test/13"></iframe>',
+    '<img src="https&#58;//a.test/14.png">',
+    '<template><img src="https://a.test/15.png"></template>',
   ].join("\n");
-  expect(remoteAssets(loads).map((address) => address.replace(/^.*a\.test\//, "").replace(/\..*$/, "")).sort((a, b) => Number(a) - Number(b))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]);
+  expect(remoteAssets(loads).map((address) => address.replace(/^.*a\.test\//, "").replace(/\..*$/, "")).sort((a, b) => Number(a) - Number(b))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]);
   expect(remoteAssets('<a href="https://a.test">x</a><link rel="canonical" href="https://a.test"><!-- <script src="https://a.test/x.js"></script> --><pre><code>import x from "https://a.test/y.js"; &lt;img src="https://a.test"&gt;</code></pre><svg xmlns="http://www.w3.org/2000/svg"></svg><script>// see https://a.test\nconst home = "https://a.test";</script>')).toEqual([]);
   await expect(inlineDeck((await readFile(template, "utf8")).replace("</head>", '<script src="https://a.test/z.js"></script></head>'))).rejects.toThrow("https://a.test/z.js");
 });

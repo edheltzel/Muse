@@ -2,8 +2,8 @@ import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** Muse-shipped default. Do not copy this file into the user's project or home. */
-export const SHIPPED_DESIGN_MD = join(import.meta.dir, "../../../../DESIGN.md");
+import { shipped } from "./shipped";
+
 
 export type DesignResolveOptions = {
   cwd?: string;
@@ -18,13 +18,13 @@ export type DesignColors = {
 const HEX_COLOR = /^#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 
 /**
- * Resolve DESIGN.md: project cwd, then ~/.agents/DESIGN.md, then the Muse-shipped default.
+ * The first DESIGN.md of: project cwd, ~/.agents/DESIGN.md. Without one, Muse uses its own.
  * Never creates those files.
  */
-export async function resolveDesignMdPath(options: DesignResolveOptions = {}): Promise<string> {
+export async function resolveDesignMdPath(options: DesignResolveOptions = {}): Promise<string | undefined> {
   const cwd = options.cwd ?? process.cwd();
   const home = options.home ?? homedir();
-  const candidates = [join(cwd, "DESIGN.md"), join(home, ".agents", "DESIGN.md"), SHIPPED_DESIGN_MD];
+  const candidates = [join(cwd, "DESIGN.md"), join(home, ".agents", "DESIGN.md")];
   for (const candidate of candidates) {
     try {
       await access(candidate);
@@ -33,13 +33,12 @@ export async function resolveDesignMdPath(options: DesignResolveOptions = {}): P
       // keep looking
     }
   }
-  throw new Error(
-    "DESIGN.md not found: project, ~/.agents/DESIGN.md, and the Muse-shipped default are all missing",
-  );
+  return undefined;
 }
 
 export async function loadDesignColors(options: DesignResolveOptions = {}): Promise<DesignColors> {
-  return parseDesignColors(await readFile(await resolveDesignMdPath(options), "utf8"));
+  const path = await resolveDesignMdPath(options);
+  return parseDesignColors(path ? await readFile(path, "utf8") : shipped("DESIGN.md"));
 }
 
 export function parseDesignColors(markdown: string): DesignColors {

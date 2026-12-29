@@ -49,6 +49,38 @@ describe("background server", () => {
     });
   }, 30000);
 
+  test("a program that took over the port learns no key and is not believed", async () => {
+    await withHome(async (home) => {
+      const heard: string[] = [];
+      const other = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+        heard.push(JSON.stringify([...request.headers]) + await request.text());
+        return new Response(request.url.endsWith("/hello") ? "0".repeat(64) : "{}");
+      } });
+      try {
+        await fakeRecord(home, { pid: 1, port: other.port, startedAt: new Date().toISOString(), key: "secret-key" });
+        expect((await home.muse("status", "--json")).json().running).toBe(false);
+        expect((await home.muse("start", "--json")).json()).toMatchObject({ reused: false });
+        expect(heard.length).toBeGreaterThan(0);
+        expect(heard.join()).not.toContain("secret-key");
+      } finally {
+        await other.stop(true);
+      }
+    });
+  }, 20000);
+
+  test("a server of another version is named, not used", async () => {
+    await withHome(async (home) => {
+      const { muse, record, write } = home;
+      const file = await write("plan.md", "# Plan\n");
+      await muse("start");
+      await writeFile(record, JSON.stringify({ ...JSON.parse(await readFile(record, "utf8")), version: "0.0.1" }));
+      const opened = await muse("open", file, "--no-watch", "--no-open");
+      expect([opened.code, opened.err]).toEqual([1, expect.stringContaining("is version 0.0.1")]);
+      expect((await muse("stop", "--json")).json().stopped).toBe(true);
+      expect((await muse("open", file, "--no-watch", "--no-open")).code).toBe(0);
+    });
+  }, 20000);
+
   test("a stale record never ends another process, and is replaced", async () => {
     await withHome(async (home) => {
       const { muse } = home;

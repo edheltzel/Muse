@@ -46,7 +46,7 @@ export function readReviewData(text: string): ReviewData {
     checklist: readValues(parsed?.checklist, (entry) => (typeof entry === "boolean" ? entry : undefined)),
     decisions: readValues(parsed?.decisions, (entry): Decision | undefined =>
       isPlainObject(entry) && typeof entry.by === "string" && typeof entry.at === "string"
-        ? { by: entry.by, at: entry.at, ...(typeof entry.why === "string" ? { why: entry.why } : {}) }
+        ? { by: entry.by, at: entry.at, ...(typeof entry.why === "string" ? { why: entry.why } : {}), ...(typeof entry.asked === "string" ? { asked: entry.asked } : {}) }
         : undefined),
   };
 }

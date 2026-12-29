@@ -19,7 +19,7 @@ export type VersionInfo = Omit<Version, "text">;
 const folderOf = (file: string) => join(dirname(file), ".muse-review", basename(file));
 
 async function realFolder(path: string): Promise<void> {
-  await mkdir(path, { recursive: true });
+  await mkdir(path, { recursive: true, mode: 0o700 });
   if (!(await lstat(path)).isDirectory()) throw new Error(`${path} must be a plain folder.`);
 }
 
@@ -58,7 +58,7 @@ export async function saveVersion(file: string, text: string, info: { author: st
   const saved = { savedAt: new Date().toISOString(), author: info.author, summary: info.summary, ...(info.note ? { note: info.note } : {}) };
   const temp = join(folder, `.${randomUUID()}`);
   try {
-    await writeFile(temp, JSON.stringify({ ...saved, text }), { flag: "wx" });
+    await writeFile(temp, JSON.stringify({ ...saved, text }), { flag: "wx", mode: 0o600 });
     for (let number = ((await numbers(file)).at(-1) ?? 0) + 1; ; number += 1) {
       try {
         // A link fails when the number is taken, so two writers never share one.

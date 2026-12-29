@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -206,7 +206,9 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
   }
 
   test("assets checked out with CRLF line endings keep their CSP hashes", async () => {
-    const copyRoot = await mkdtemp(join(root, "node_modules", ".muse-crlf-"));
+    // Inside the repository, so the copy finds its dependencies, but not in node_modules, where Bun runs no macros.
+    await mkdir(join(root, ".empryo/tmp"), { recursive: true });
+    const copyRoot = await mkdtemp(join(root, ".empryo/tmp/muse-crlf-"));
     try {
       await cp(join(root, "plugins/Muse"), join(copyRoot, "Muse"), { recursive: true });
       for (const file of ["design/patterns/tabs.js", "design/patterns/document.css"]) {

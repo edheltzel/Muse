@@ -7,6 +7,7 @@ import puppeteer from "puppeteer";
 
 import { handoffPaths, version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
 import { parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff";
+import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
 import { passage, postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
 
@@ -144,6 +145,51 @@ describe("approval", () => {
       if (before) for (const path of Object.values(paths)) expect(await readFile(path, "utf8")).toBe(before);
     });
   }
+
+  const board = (slug: string) => `---\nslug: ${slug}\nstatus: review\n---\n\n# Plan\n`;
+  test("a failed approval leaves no document that calls itself approved", async () => {
+    const file = await reviewFile(board("plan"), "plan.md");
+    const paths = handoffPaths(file);
+    const rename = fs.rename;
+    let failed = false;
+    const spy = spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === paths.markdown && !failed) {
+        failed = true;
+        throw new Error("disk full");
+      }
+      return rename(from, to);
+    });
+    try {
+      await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("disk full");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await readFile(file, "utf8")).toBe(board("plan"));
+    expect(await handoffs(file)).toEqual([]);
+
+    const invalid = await reviewFile(board('" "'), "plan.md");
+    await expect(saveReview(invalid, { action: "approve", message: "" })).rejects.toThrow();
+    expect(await readFile(invalid, "utf8")).toBe(board('" "'));
+    expect((await readdir(dirname(invalid))).filter((name) => name !== ".muse-review.lock")).toEqual(["plan.md"]);
+  });
+
+  test("an answer or a tick does not carry over to other words", async () => {
+    const parts = (prompt: string, item: string, options = "Yes; No") => `# P\n\n<Ask label="Q">\nrelease | ${prompt} | required | ${options}\n</Ask>\n\n<Checklist label="C">\ntested | ${item} | required\n</Checklist>\n`;
+    const file = await reviewFile(parts("Deploy to staging?", "Tested on staging"));
+    await saveReview(file, { action: "answer", targetId: "release", message: "Yes" });
+    const { text, readiness } = await saveReview(file, { action: "check", targetId: "tested", message: "true" });
+    expect(readiness.blockers).toEqual([]);
+    const later = text.replaceAll("staging? |", "production? |").replace("tested | Tested on staging", "tested | Tested on production");
+    await writeFile(file, later);
+    await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("Not answered: Deploy to production?. Not checked: Tested on production");
+    const { staticExport, content } = await renderPages({ source: later, format: "mdx" });
+    expect(staticExport).toContain("The question changed after this answer: Yes");
+    expect(content).not.toContain("muse-decisions-title");
+    await saveReview(file, { action: "answer", targetId: "release", message: "Yes" });
+    await saveReview(file, { action: "check", targetId: "tested", message: "true" });
+    const { handoff } = await saveReview(file, { action: "approve", message: "" });
+    expect(JSON.parse(await readFile(handoff!.json, "utf8")).answers).toEqual({ release: "Yes" });
+  });
 
   test("a stale version cannot approve", async () => {
     const file = await reviewFile(plain, "plan.md");

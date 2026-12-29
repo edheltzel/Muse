@@ -88,10 +88,19 @@ describe.skipIf(!existsSync(chrome) && !process.env.CI)("muse check on the layou
     expect(problems).toEqual([{ at: `${pathToFileURL(path).href}#costs`, message: expect.stringMatching(/^text outside the page "Wide words .*\(375 px dark\)$/) }]);
   }, 30000);
 
+  test("a deck that does not start is an error, not a pass", async () => {
+    const file = join(folder, "dead.html");
+    await writeFile(file, (await inlineDeck(template)).replace("window.engine = new SlideEngine();", ""));
+    await expect(checkFile(file)).rejects.toThrow("The slides did not start");
+  }, 30000);
+
   test("leaves no Chrome profile behind", async () => {
     const profiles = async () => (await readdir(tmpdir())).filter((name) => name.startsWith("muse-chrome-") || name.startsWith("muse-check-")).length;
     const start = await profiles();
     await deck("<p>Fine</p>");
+    process.env.MUSE_CHROME = join(folder, "deck.html");
+    await expect(checkFile(join(folder, "deck.html"))).rejects.toThrow();
+    process.env.MUSE_CHROME = chrome;
     expect(await profiles()).toBe(start);
   }, 30000);
 });

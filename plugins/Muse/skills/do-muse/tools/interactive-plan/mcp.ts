@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { changeThread, readReview } from "./agent-commands";
@@ -8,6 +6,7 @@ import { openBrowser, resolveDocument, waitForReview } from "./open-review";
 import { isPlainObject } from "./review-layer";
 import { renderPageFile } from "./render-page";
 import { openDocuments, remoteHost, startServer } from "./server-lifecycle";
+import { VERSION } from "./shipped";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /** Below the 60 seconds after which many clients give up on a tool. */
@@ -18,7 +17,7 @@ interface Tool {
   description: string;
   properties: Record<string, { type: "string" | "number" | "boolean"; description: string }>;
   required: string[];
-  run(args: Args): Promise<unknown>;
+  run(args: Args, signal: AbortSignal): Promise<unknown>;
 }
 
 const path = { type: "string", description: "The .md or .mdx file, or a folder with plan.mdx or plan.md." } as const;
@@ -65,10 +64,10 @@ const TOOLS: Record<string, Tool> = {
       fromSequence: { type: "number", description: "First event to return. Leave it out to get feedback that was not returned yet." },
     },
     required: ["documentPath"],
-    async run({ documentPath, timeoutSeconds = DEFAULT_WAIT_SECONDS, fromSequence }) {
+    async run({ documentPath, timeoutSeconds = DEFAULT_WAIT_SECONDS, fromSequence }, signal) {
       if (!(Number(timeoutSeconds) >= 0 && Number(timeoutSeconds) <= 86400)) throw new Error("timeoutSeconds must be between 0 and 86400.");
       if (fromSequence !== undefined && !Number.isInteger(fromSequence)) throw new Error("fromSequence must be a whole number.");
-      return waitForReview(await resolveDocument(String(documentPath)), fromSequence as number | undefined, Number(timeoutSeconds) * 1000);
+      return waitForReview(await resolveDocument(String(documentPath)), fromSequence as number | undefined, Number(timeoutSeconds) * 1000, signal);
     },
   },
   muse_reply_to_comment: {
@@ -135,14 +134,13 @@ function readArgs(tool: Tool, value: unknown): Args {
   return args as Args;
 }
 
-async function answer(method: string, params: Record<string, unknown>): Promise<object> {
+async function answer(method: string, params: Record<string, unknown>, signal: AbortSignal): Promise<object> {
   switch (method) {
     case "initialize": {
-      const { version } = JSON.parse(await readFile(join(import.meta.dir, "../../../../plugin.json"), "utf8")) as { version: string };
       return {
         protocolVersion: PROTOCOLS.find((known) => known === params.protocolVersion) ?? PROTOCOLS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: "muse", version },
+        serverInfo: { name: "muse", version: VERSION },
       };
     }
     case "ping": return {};
@@ -153,7 +151,7 @@ async function answer(method: string, params: Record<string, unknown>): Promise<
       if (!Object.hasOwn(TOOLS, name)) throw new RpcError(-32602, `Unknown tool ${name}`);
       const args = readArgs(TOOLS[name], params.arguments);
       const text = (content: string, isError = false) => ({ content: [{ type: "text", text: content }], isError });
-      return TOOLS[name].run(args).then((result) => text(JSON.stringify(result)), (error: Error) => text(error.message, true));
+      return TOOLS[name].run(args, signal).then((result) => text(JSON.stringify(result)), (error: Error) => text(error.message, true));
     }
     default: throw new RpcError(-32601, `Unknown method ${method}`);
   }
@@ -162,6 +160,8 @@ async function answer(method: string, params: Record<string, unknown>): Promise<
 /** JSON-RPC over standard input and output, one message per line. A waiting tool does not hold up the others. */
 export async function runMcp(): Promise<void> {
   const send = (message: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+  /** Requests that are still being worked on, by their id. */
+  const running = new Map<unknown, AbortController>();
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     let message: unknown;
@@ -177,11 +177,20 @@ export async function runMcp(): Promise<void> {
       continue;
     }
     const { id, method, params } = message;
-    if (id === undefined) continue;
-    answer(method, isPlainObject(params) ? params : {}).then(
-      (result) => send({ id, result }),
-      (error: Error) => send({ id, error: { code: error instanceof RpcError ? error.code : -32603, message: error.message } }),
-    );
+    if (id === undefined) {
+      // A wait nobody listens to any more must not take the feedback.
+      if (method === "notifications/cancelled" && isPlainObject(params)) running.get(params.requestId)?.abort();
+      continue;
+    }
+    const controller = new AbortController();
+    running.set(id, controller);
+    answer(method, isPlainObject(params) ? params : {}, controller.signal).then(
+      (result) => ({ id, result }),
+      (error: Error) => ({ id, error: { code: error instanceof RpcError ? error.code : -32603, message: error.message } }),
+    ).then((message) => {
+      if (running.get(id) === controller) running.delete(id);
+      if (!controller.signal.aborted) send(message);
+    });
   }
   process.exit(0);
 }

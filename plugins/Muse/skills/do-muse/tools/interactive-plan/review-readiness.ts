@@ -1,4 +1,4 @@
-import type { ReviewData, ReviewParts } from "../../../../components/review-context";
+import { isChecked, savedAnswer, type ReviewData, type ReviewParts } from "../../../../components/review-context";
 import { describeTarget, type Target } from "./anchoring";
 import { type CommentMeta, type Intent, type Resolution } from "./review-data";
 import type { ReviewThread } from "./review-render";
@@ -64,14 +64,12 @@ export interface Readiness {
 
 export function readiness(items: ReviewItem[], parts: ReviewParts, data: ReviewData): Readiness {
   const open = items.filter((item) => item.status === "open");
-  const answered = ({ id, options }: ReviewParts["questions"][number]) =>
-    Object.hasOwn(data.answers, id) && data.answers[id].trim() !== "" && (!options || options.includes(data.answers[id]));
   return {
     blockers: [
       ...parts.pending.map((title) => `Not written yet: ${title}`),
       ...open.filter((item) => item.blocks).map((item) => `Open comment: ${item.text || item.anchor || item.id}`),
-      ...parts.questions.filter((item) => item.required && !answered(item)).map((item) => `Not answered: ${item.prompt}`),
-      ...parts.checks.filter((item) => item.required && !(Object.hasOwn(data.checklist, item.id) && data.checklist[item.id])).map((item) => `Not checked: ${item.label}`),
+      ...parts.questions.filter((item) => item.required && savedAnswer(data, item) === undefined).map((item) => `Not answered: ${item.prompt}`),
+      ...parts.checks.filter((item) => item.required && !isChecked(data, item)).map((item) => `Not checked: ${item.label}`),
     ],
     notes: open.filter((item) => !item.blocks).length,
   };

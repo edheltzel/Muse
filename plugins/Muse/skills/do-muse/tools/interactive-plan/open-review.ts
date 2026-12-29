@@ -77,10 +77,10 @@ export async function openReview(args: string[]): Promise<void> {
   }
 }
 
-export async function waitForReview(file: string, from: number | undefined, ms: number): Promise<Waited> {
+export async function waitForReview(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited> {
   const found = await findServer();
   if (found.state !== "running") throw new Error(`No review is open for ${file}. Start one with muse open.`);
-  return remoteHost(found.record).wait(file, from, ms);
+  return remoteHost(found.record).wait(file, from, ms, signal);
 }
 
 export async function watchReview(args: string[]): Promise<void> {

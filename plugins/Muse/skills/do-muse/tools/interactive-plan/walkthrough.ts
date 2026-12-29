@@ -13,6 +13,7 @@ interface Node {
   depth?: number;
   value?: string;
   url?: string;
+  identifier?: string;
   children?: Node[];
   position?: { start: { line: number } };
 }
@@ -54,8 +55,12 @@ export async function checkWalkthrough(source: string, file: string): Promise<Pr
   if (!/Made from commit [0-9a-f]{7,40}\b/.test(intro)) report(blocks[0], 'Say "Made from commit <sha>" before the first section');
   if (!/not merge authority/i.test(intro)) report(blocks[0], "Say before the first section that this is a review map, not merge authority");
 
-  for (const link of find(tree, ({ type }) => type === "link")) {
-    const url = link.url!;
+  const definitions = new Map(find(tree, ({ type }) => type === "definition").map(({ identifier, url }) => [identifier, url]));
+  /** Where a link goes, also when it is written as `[text][name]`. */
+  const target = ({ type, url, identifier }: Node) => (type === "link" ? url : type === "linkReference" ? definitions.get(identifier) : undefined);
+
+  for (const link of find(tree, (node) => target(node) !== undefined)) {
+    const url = target(link)!;
     if (/^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(url)) continue;
     const path = resolve(dirname(file), decodeURIComponent(url.split("#")[0]));
     if (!(await access(path).then(() => true, () => false))) report(link, `The linked file does not exist: ${url}`);
@@ -69,7 +74,7 @@ export async function checkWalkthrough(source: string, file: string): Promise<Pr
     const statements = content.flatMap((node) => (node.type === "list" ? node.children ?? [] : node.type === "paragraph" ? [node] : []));
     if (CLAIMS.has(name)) {
       for (const node of statements) {
-        const linked = find(node, ({ type, url }) => type === "link" && !/^[a-z][a-z0-9+.-]*:|^#/i.test(url ?? "")).length > 0;
+        const linked = find(node, (child) => { const url = target(child); return url !== undefined && !/^[a-z][a-z0-9+.-]*:|^#/i.test(url); }).length > 0;
         if (!linked && !NONE.test(textOf(node))) report(node, `This claim in "${name}" links to no file`);
       }
       if (!statements.length && content.length) report(heading, `"${name}" needs at least one sentence that links to a file`);

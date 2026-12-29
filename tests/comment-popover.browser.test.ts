@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import puppeteer, { type Page } from "puppeteer";
 
-import { removeReviewFiles, reviewFile, withLiveReview } from "./support/live-review";
+import { passage, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
 
 const executablePath = await puppeteer.executablePath();
 const source = `# Launch
@@ -315,6 +315,49 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
     });
   }, 25000);
 
+  test("a passage that moved while the reader wrote is not sent to another one that reads the same", async () => {
+    await withPage(async (page, file) => {
+      await drag(page, "A repeated", "line", 0);
+      await quote(page, "A repeated line");
+      await page.type("[data-passage-message]", "About the first");
+      const changed = source.replace("A repeated line.\n\n", "");
+      await writeFile(file, changed);
+      await page.waitForFunction(() => document.querySelector("article")!.textContent!.split("A repeated line.").length === 2);
+      await page.click("[data-passage-comment]");
+      await page.waitForFunction(() => !(document.querySelector("[data-conflict]") as HTMLElement).hidden);
+      expect(await readFile(file, "utf8")).toBe(changed);
+      expect(await page.$eval("[data-passage-message]", (node) => (node as HTMLTextAreaElement).value)).toBe("About the first");
+    });
+  }, 25000);
+
+  test("text typed while a comment is saved stays, and leaving with an unsaved answer asks first", async () => {
+    await withPage(async (page, file) => {
+      await page.setRequestInterception(true);
+      let release: (() => void) | undefined;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && !release) release = () => void request.continue();
+        else if (request.method() === "POST" && request.postData()?.includes('"answer"')) void request.abort();
+        else void request.continue();
+      });
+      await page.type("[data-message]", "First");
+      await page.click("[data-comment]");
+      await page.waitForFunction(() => document.querySelector("[data-result]")!.textContent === "Saving…");
+      await page.type("[data-message]", " and second");
+      release!();
+      await threads(page, 1);
+      expect(await page.$eval("[data-message]", (node) => (node as HTMLTextAreaElement).value)).toBe("First and second");
+
+      await writeFile(file, (await readFile(file, "utf8")).replace("<Callout", '<Ask label="Q">\nowner | Who?\n</Ask>\n\n<Callout'));
+      await page.waitForSelector('[data-answer="owner"]');
+      await page.$eval("[data-message]", (node) => { (node as HTMLTextAreaElement).value = ""; });
+      await page.type('[data-answer="owner"]', "Ann");
+      await page.keyboard.press("Tab");
+      await page.waitForFunction(() => document.querySelector('[data-saved="owner"]')!.textContent!.startsWith("Not saved."));
+      const asks = await page.evaluate(() => { const event = new Event("beforeunload", { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; });
+      expect(asks).toBe(true);
+    });
+  }, 25000);
+
   test("fits a phone screen", async () => {
     await withPage(async (page) => {
       await drag(page, "Inside", "part");
@@ -326,4 +369,25 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }, 375);
   }, 25000);
+});
+
+describe("text that is both in a table and in the prose", () => {
+  const cells = '<Table id="prices" caption="Prices" columns={["Item", "Cost"]} rows={[["Tea", "$9"], ["Cake", "Costs $4"]]} />';
+
+  test("a comment on the cell stays on the cell, and it cannot be replaced from the page", async () => {
+    for (const prose of ["$9", "It costs $9 now."]) {
+      const file = await reviewFile(`# P\n\n${cells}\n\n${prose}\n`);
+      await expect(saveReview(file, { action: "suggest", message: "$10", place: passage("$9") })).rejects.toThrow("cannot be replaced from here");
+      const { text, items } = await saveReview(file, { action: "comment", message: "Too much", place: passage("$9") });
+      expect(text).toContain(`\n\n${prose}\n`);
+      expect(items[0].target).toMatchObject({ row: "Tea", column: "Cost", quote: "$9" });
+    }
+  });
+
+  test("a comment on the paragraph is not put on the cell", async () => {
+    const file = await reviewFile(`# P\n\n${cells}\n\n$9\n`);
+    const { items } = await saveReview(file, { action: "comment", message: "Why?", place: passage("$9", "$9", 1) });
+    expect(items[0].target?.row).toBeUndefined();
+    expect(items[0].anchor).toBe("$9");
+  });
 });

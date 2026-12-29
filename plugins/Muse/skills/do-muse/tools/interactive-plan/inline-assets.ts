@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 
 import { MERMAID_VERSION, fontFaceCss, readFontNotices } from "./assets";
 import { diagramScript, diagramTools } from "./diagram-client";
+import { shipped } from "./shipped";
 
-const DESIGN_DIR = join(import.meta.dir, "../../../../design");
 const ASSETS = join(import.meta.dir, "assets");
 const comment = (text: string) => `/*\n${text.trim().replaceAll("*/", "* /")}\n*/\n`;
 
@@ -17,25 +18,31 @@ function fill(html: string, tag: "style" | "script", name: string, content: stri
   return html.replace(place, () => `<${tag} data-muse-inline="${name}">\n${content}\n</${tag}>`);
 }
 
+type Element = DefaultTreeAdapterTypes.Element;
+
+/** Every element, those in a `<template>` included. */
+function elementsOf(node: DefaultTreeAdapterTypes.Node): Element[] {
+  const inside = "content" in node ? elementsOf(node.content) : "childNodes" in node ? node.childNodes.flatMap(elementsOf) : [];
+  return "tagName" in node ? [node, ...inside] : inside;
+}
+
+const attribute = (node: Element, name: string) => node.attrs.find((item) => item.name === name)?.value;
+const IN_STYLE = /(?:@import\s+|url\(\s*)(?:url\(\s*)?["']?((?:https?:)?\/\/[^"')\s;]+)/gi;
+const IN_SCRIPT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\bfetch\s*\(\s*|\bimportScripts\s*\(\s*|\.src\s*=\s*)["'`]((?:https?:)?\/\/[^"'`\s]+)/gi;
+const IN_ATTRIBUTE = /(?:^|[\s,])((?:https?:)?\/\/[^\s,]+)/gi;
+const LOADING = new Set(["src", "srcset", "poster", "data", "background"]);
+
 /** The addresses a deck would load from the network. Links that a reader clicks do not count, and neither does code shown on a slide. */
 export function remoteAssets(html: string): string[] {
-  const own = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(style|script) data-muse-inline="[^"]*">[\s\S]*?<\/\1>/g, "");
   const found: string[] = [];
-  const outside = own.replace(/<(style|script)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (_, tag: string, attributes: string, body: string) => {
-    const loads = tag.toLowerCase() === "style"
-      ? /(?:@import\s+|url\(\s*)(?:url\(\s*)?["']?((?:https?:)?\/\/[^"')\s;]+)/gi
-      : /(?:\bfrom\s*|\bimport\s*\(?\s*|\bfetch\s*\(\s*|\bimportScripts\s*\(\s*|\.src\s*=\s*)["'`]((?:https?:)?\/\/[^"'`\s]+)/gi;
-    found.push(...[...body.matchAll(loads)].map((match) => match[1]));
-    return `<${tag}${attributes}>`;
-  });
-  for (const [element, tag] of outside.matchAll(/<([a-z][\w-]*)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi)) {
-    const name = tag.toLowerCase();
-    if (name === "link" && /\brel\s*=\s*["']?(?:canonical|author|license)\b/i.test(element)) continue;
-    const attributes = name === "a" ? "style" : name === "link" || name === "image" || name === "use" ? "(?:xlink:)?href|style" : "src|srcset|poster|data|style|background";
-    for (const [, double, single, bare] of element.matchAll(new RegExp(`\\s(?:${attributes})\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "gi"))) {
-      found.push(...[...(double ?? single ?? bare).matchAll(/(?:^|[\s,("'])((?:https?:)?\/\/[^\s,"')]+)/gi)].map((match) => match[1]));
+  const read = (text: string, pattern: RegExp) => { for (const match of text.trim().matchAll(pattern)) found.push(match[1]); };
+  for (const node of elementsOf(parse(html))) {
+    const text = node.tagName === "style" || node.tagName === "script" ? node.childNodes.map((child) => ("value" in child ? child.value : "")).join("") : "";
+    if (text && attribute(node, "data-muse-inline") === undefined) read(text, node.tagName === "style" ? IN_STYLE : IN_SCRIPT);
+    const linked = ["link", "image", "use"].includes(node.tagName) && !/\b(?:canonical|author|license)\b/i.test(attribute(node, "rel") ?? "");
+    for (const { name, value } of node.attrs) {
+      if (name === "style") read(value, IN_STYLE);
+      else if (LOADING.has(name) || (name === "href" && linked)) read(value, IN_ATTRIBUTE);
     }
   }
   return [...new Set(found)];
@@ -51,10 +58,10 @@ async function mermaid(): Promise<string> {
 export async function inlineDeck(html: string): Promise<string> {
   const remote = remoteAssets(html);
   if (remote.length) throw new Error(`The deck still loads from the network:\n${remote.map((address) => `  ${address}`).join("\n")}\nPut the content into the file, for example a picture as a data URI, and run this again.`);
-  const [viewer, faces, notices] = await Promise.all([readFile(join(DESIGN_DIR, "diagram-viewer.css"), "utf8"), fontFaceCss(), readFontNotices()]);
-  const drawn = /<[^>]+\bclass="[^"]*\bmermaid\b/.test(html);
+  const [faces, notices] = await Promise.all([fontFaceCss(), readFontNotices()]);
+  const drawn = elementsOf(parse(html)).some((node) => (attribute(node, "class") ?? "").split(/\s+/).includes("mermaid"));
   let filled = fill(html, "style", "fonts", notices.map(({ text }) => comment(text)).join("") + faces);
-  filled = fill(filled, "style", "diagram-viewer", viewer.trim());
+  filled = fill(filled, "style", "diagram-viewer", shipped("design/diagram-viewer.css").trim());
   filled = fill(filled, "script", "diagram-viewer", diagramScript);
   filled = fill(filled, "script", "mermaid", drawn ? await mermaid() : "");
   return filled.replace(/<div class="muse-diagram-tools"[^>]*>[\s\S]*?<\/div>/g, () => tools);

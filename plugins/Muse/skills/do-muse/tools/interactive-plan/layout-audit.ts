@@ -43,13 +43,15 @@ async function withTab<T>(run: (send: Send) => Promise<T>): Promise<T> {
   const chrome = findChrome();
   const profile = await mkdtemp(join(tmpdir(), "muse-chrome-"));
   const root = process.getuid?.() === 0 || Boolean(process.env.CI);
-  const child = Bun.spawn([chrome, "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", ...(root ? ["--no-sandbox"] : []), "about:blank"], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  let child: Bun.Subprocess<"ignore", "ignore", "pipe"> | undefined;
   let socket: WebSocket | undefined;
   try {
-    const late = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    child = Bun.spawn([chrome, "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", ...(root ? ["--no-sandbox"] : []), "about:blank"], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+    const running = child;
+    const late = setTimeout(() => running.kill("SIGKILL"), 20_000);
     let log = "";
     let address: string | undefined;
-    for await (const chunk of child.stderr) {
+    for await (const chunk of running.stderr) {
       log += new TextDecoder().decode(chunk);
       address = /DevTools listening on (ws:\/\/\S+)/.exec(log)?.[1];
       if (address) break;
@@ -81,8 +83,8 @@ async function withTab<T>(run: (send: Send) => Promise<T>): Promise<T> {
   } finally {
     socket?.close();
     // The profile is thrown away, so there is nothing to save, and some builds never end on a polite signal.
-    child.kill("SIGKILL");
-    await child.exited;
+    child?.kill("SIGKILL");
+    await child?.exited;
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
@@ -255,6 +257,7 @@ export async function auditLayout(html: string, sheet?: string): Promise<LayoutP
       await evaluate(`(async () => {
         while (document.readyState !== "complete") await new Promise(done => setTimeout(done, 20));
         for (let i = 0; i < 500 && document.querySelector(".deck") && window.SlideEngine && !window.engine; i += 1) await new Promise(done => setTimeout(done, 20));
+        if (document.querySelector(".deck") && window.SlideEngine && !window.engine) throw new Error("The slides did not start. Look at the start script at the end of the deck.");
         await document.fonts.ready;
         document.documentElement.style.scrollBehavior = "auto";
         const still = document.createElement("style");

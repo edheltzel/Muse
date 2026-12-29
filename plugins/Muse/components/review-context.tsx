@@ -30,6 +30,8 @@ export interface Decision {
   by: string;
   at: string;
   why?: string;
+  /** The question or checklist item as it read then. */
+  asked?: string;
 }
 
 /** Values the reviewer saved in the file's endmatter. */
@@ -37,6 +39,22 @@ export interface ReviewData {
   answers: Record<string, string>;
   checklist: Record<string, boolean>;
   decisions: Record<string, Decision>;
+}
+
+/** The saved answer, if it still fits: the question reads the same and the option is still there. */
+export function savedAnswer({ answers, decisions }: ReviewData, { id, prompt, options }: ReviewQuestion): string | undefined {
+  const answer = Object.hasOwn(answers, id) ? answers[id].trim() : "";
+  if (!answer || (options && !options.includes(answer)) || !sameWords(decisions, id, prompt)) return undefined;
+  return answer;
+}
+
+export function isChecked({ checklist, decisions }: ReviewData, { id, label }: ReviewCheck): boolean {
+  return Object.hasOwn(checklist, id) && checklist[id] && sameWords(decisions, id, label);
+}
+
+function sameWords(decisions: ReviewData["decisions"], id: string, now: string): boolean {
+  const asked = Object.hasOwn(decisions, id) ? decisions[id].asked : undefined;
+  return asked === undefined || asked === now;
 }
 
 export interface ReviewPage {

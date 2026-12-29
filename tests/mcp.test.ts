@@ -28,6 +28,7 @@ async function withMcp(run: (client: Client, home: Home) => Promise<void>): Prom
         }
       }
     })();
+    const notify = (method: string, params: object) => { child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); child.stdin.flush(); };
     const raw = (line: string, id: unknown) => new Promise<any>((resolve) => {
       replies.set(id, resolve);
       child.stdin.write(line + "\n");
@@ -40,7 +41,7 @@ async function withMcp(run: (client: Client, home: Home) => Promise<void>): Prom
       return result.isError ? { error: result.content[0].text } : JSON.parse(result.content[0].text);
     };
     try {
-      await run({ raw, request, call }, home);
+      await run({ raw, request, call, notify, lastId: () => last }, home);
       child.stdin.end();
       expect(await child.exited).toBe(0);
       await listen;
@@ -54,6 +55,8 @@ interface Client {
   raw(line: string, id: unknown): Promise<any>;
   request(method: string, params?: object): Promise<any>;
   call(name: string, args?: object): Promise<any>;
+  notify(method: string, params: object): void;
+  lastId(): number;
 }
 
 test("initialize and the tool list", async () => {
@@ -75,6 +78,22 @@ test("initialize and the tool list", async () => {
   });
 }, 20000);
 
+test("a cancelled wait does not take the feedback", async () => {
+  await withMcp(async ({ call, notify, lastId }) => {
+    const file = await reviewFile("# Plan\n");
+    const { url } = await call("muse_open_document", { documentPath: file, openBrowser: false });
+    let answered = false;
+    void call("muse_watch_review_events", { documentPath: file, timeoutSeconds: 30 }).then(() => { answered = true; });
+    await Bun.sleep(300);
+    notify("notifications/cancelled", { requestId: lastId() });
+    await Bun.sleep(300);
+    expect((await call("muse_get_open_documents")).documents[0].agentsWaiting).toBe(0);
+    await postReview(url, { action: "done", message: "Fix it", version: version(await readFile(file, "utf8")) });
+    expect((await call("muse_watch_review_events", { documentPath: file, timeoutSeconds: 5 })).events).toMatchObject([{ sequence: 1, overallComment: "Fix it" }]);
+    expect(answered).toBe(false);
+  });
+}, 20000);
+
 test("the whole review loop, with other calls while one waits", async () => {
   await withMcp(async ({ call }) => {
     const file = await reviewFile("# Plan\n\nA careful launch.\n");
@@ -88,7 +107,7 @@ test("the whole review loop, with other calls while one waits", async () => {
     expect((await call("muse_get_open_documents")).documents).toEqual([
       { path: opened.path, pagesOpen: 0, agentsWaiting: 1, unreadFeedback: false, nextSequence: 1 },
     ]);
-    const { items: [{ id }], text } = await saveReview(file, { action: "comment", message: "When?", place: passage("careful") });
+    const { items: [{ id }], text } = await saveReview(file, { action: "comment", message: "When?", place: passage("careful", "A careful launch.") });
     expect((await postReview(opened.url, { action: "done", message: "", version: version(text) })).status).toBe(200);
     const { events: [event] } = await waiting;
     expect(event).toMatchObject({ sequence: 1, outcome: "changes_requested", items: [{ id, anchor: "careful" }] });

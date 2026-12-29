@@ -1,4 +1,4 @@
-import type { Decision, ReviewData, ReviewParts } from "../../../../components/review-context";
+import { savedAnswer, type Decision, type ReviewData, type ReviewParts } from "../../../../components/review-context";
 import { escapeHtml } from "./shared";
 
 export interface LoggedDecision extends Decision {
@@ -9,12 +9,13 @@ export interface LoggedDecision extends Decision {
 }
 
 /** Answered questions, the oldest decision first. */
-export function decisionLog({ questions }: ReviewParts, { answers, decisions }: ReviewData): LoggedDecision[] {
-  return questions.flatMap(({ id, prompt, options = [] }) =>
-    Object.hasOwn(answers, id) && Object.hasOwn(decisions, id)
-      ? [{ ...decisions[id], question: prompt, answer: answers[id], notChosen: options.filter((option) => option !== answers[id]) }]
-      : [],
-  ).sort((a, b) => a.at.localeCompare(b.at));
+export function decisionLog({ questions }: ReviewParts, data: ReviewData): LoggedDecision[] {
+  return questions.flatMap((question) => {
+    const answer = savedAnswer(data, question);
+    if (answer === undefined || !Object.hasOwn(data.decisions, question.id)) return [];
+    const { asked: _, ...decision } = data.decisions[question.id];
+    return [{ ...decision, question: question.prompt, answer, notChosen: (question.options ?? []).filter((option) => option !== answer) }];
+  }).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 export const dayAndTime = (at: string) => at.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)?.slice(1).join(" ") ?? at;
