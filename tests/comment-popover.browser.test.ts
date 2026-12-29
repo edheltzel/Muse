@@ -121,6 +121,8 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
   test("a reviewer can do it all with only the keyboard", async () => {
     await withPage(async (page, file) => {
       for (let i = 0; i < 60 && !(await page.evaluate(() => document.activeElement?.matches("[data-pick]"))); i += 1) await page.keyboard.press("Tab");
+      // Picking starts at the first passage in view.
+      await page.evaluate(() => scrollTo(0, 0));
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => !(document.querySelector(".muse-pick-hint") as HTMLElement).hidden);
       await quote(page, "Launch");
@@ -145,6 +147,8 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
   test("arrow keys tell equal lines apart", async () => {
     await withPage(async (page, file) => {
       await page.focus("[data-pick]");
+      // Picking starts at the first passage in view.
+      await page.evaluate(() => scrollTo(0, 0));
       await page.keyboard.press("Enter");
       await quote(page, "Launch");
       await page.keyboard.press("ArrowDown");
