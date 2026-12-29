@@ -65,6 +65,21 @@ describe("approval", () => {
     expect(sealed.approvalDigest).not.toBe(await digest());
   });
 
+  test("collects scope, decisions, checks and risks from the plan's parts", async () => {
+    const file = await reviewFile(await readFile(join(import.meta.dir, "fixtures/interactive-plans/minimal-plan/plan.mdx"), "utf8"));
+    await saveReview(file, { action: "answer", targetId: "runtime", message: "Bun" });
+    await saveReview(file, { action: "check", targetId: "schema", message: "true" });
+    const { handoff } = await saveReview(file, { action: "approve", message: "" });
+    expect(JSON.parse(await readFile(handoff!.json, "utf8"))).toMatchObject({
+      planSlug: "minimal-plan",
+      approvedScope: ["Write the plan (done)", "Review it (current)"],
+      decisions: ["Plan format: Local MDX"],
+      answers: { runtime: "Bun" },
+      verification: ["Schema validates", "Page renders"],
+      openRisks: ["Review stalls: Name one reviewer (likelihood Medium, impact High)"],
+    });
+  });
+
   test("with open notes copies them into the handoff", async () => {
     const file = await reviewFile(plain, "notes.md");
     await saveReview(file, comment("A careful launch.", "Shorten this", { intent: "nitpick", blocks: false }));

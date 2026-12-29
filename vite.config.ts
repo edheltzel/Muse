@@ -7,11 +7,4 @@ export default defineConfig({
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
     options: { typeAware: true, typeCheck: true },
   },
-  appType: "mpa",
-  build: {
-    emptyOutDir: false,
-    rollupOptions: {
-      input: "plugins/Muse/skills/do-muse/templates/interactive-plan-shell.html",
-    },
-  },
 });

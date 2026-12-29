@@ -15,12 +15,12 @@ import { ReviewContext, type ReviewPage, type ReviewParts } from "../../../../co
 import { bindComponents, remarkValidateComponents, type MusePayload } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
 import { fontFaceCss, readFontNotices } from "./assets";
-import { escapeHtml } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
 import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
 import { readCommentMeta, readReviewData } from "./review-data";
 import { readiness, reviewItems } from "./review-readiness";
+import { escapeHtml } from "./shared";
 
 export type PageFormat = "md" | "mdx";
 
@@ -63,14 +63,27 @@ async function renderContent(
   path: string,
   offset: number,
   review: ReviewPage,
-  prepared?: PreparedPageRender,
 ): Promise<string> {
-  const payloads = prepared?.payloads ?? new Map<string, MusePayload>();
-  const components = bindComponents(registry, payloads);
+  const payloads = new Map<string, MusePayload>();
+  const components = bindComponents(registry, payloads, (name, props) => recordForHandoff(review, name, props));
   const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, payloads, path, lineOffset: offset }] as const] : [];
-  const code = prepared?.code ?? String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
+  const code = String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
   const { default: Content } = (await run(code, { ...runtime, baseUrl: pathToFileURL(resolve(path)).href })) as { default: ComponentType<{ components: typeof components }> };
   return renderToStaticMarkup(createElement(ReviewContext.Provider, { value: review }, createElement(Content, { components })));
+}
+
+function recordForHandoff({ parts, plain }: ReviewPage, name: string, props: Record<string, unknown>): void {
+  if (name === "Step") {
+    const { title, status } = props as { title: string; status?: string };
+    parts.scope.push(plain(status ? `${title} (${status})` : title));
+  } else if (name === "DecisionMatrix") {
+    const { caption, chosen } = props as { caption: string; chosen?: string };
+    parts.decisions.push(plain(`${caption}: ${chosen ?? "no choice recorded"}`));
+  } else if (name === "RiskRegister") {
+    for (const risk of (props as { risks: { name: string; likelihood: { label: string }; impact: { label: string }; mitigation: string }[] }).risks) {
+      parts.risks.push(plain(`${risk.name}: ${risk.mitigation} (likelihood ${risk.likelihood.label}, impact ${risk.impact.label})`));
+    }
+  }
 }
 
 export interface RenderedPages {
@@ -79,19 +92,19 @@ export interface RenderedPages {
   parts: ReviewParts;
 }
 
-export async function renderPages(input: Omit<PageInput, "staticMode">, prepared?: PreparedPageRender): Promise<RenderedPages> {
+export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
   const { source, view } = prepareReview(input.source, input.format);
   const { frontmatter, body } = parseFrontmatter(source);
   const title = reviewTitle(pageTitle(body, frontmatter, input.title), view);
   const review: ReviewPage = {
     data: readReviewData(input.source),
-    parts: { questions: [], checks: [] },
+    parts: { questions: [], checks: [], scope: [], decisions: [], risks: [] },
     live: Boolean(input.reviewVersion),
     plain: (text) => reviewTitle(text, view),
   };
   const items = view ? reviewItems(view.threads, readCommentMeta(input.source)) : [];
   if (view) view.items = items;
-  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), review, prepared), view);
+  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), review), view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
@@ -101,7 +114,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">, prepared
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
   const colors = await loadDesignColors(input.design);
   const accentOverride = `${input.reviewVersion ? feedbackStyles : ""}${view ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
-  const fonts = await fontFaceCss(true);
+  const fonts = await fontFaceCss();
   const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
     const styles = staticMode
@@ -149,13 +162,29 @@ export async function renderPage(input: PageInput): Promise<string> {
   return input.staticMode ? pages.staticExport : pages.index;
 }
 
-async function resolveSource(inputPath: string): Promise<{ file: string; outDir: string }> {
-  if ((await stat(inputPath)).isFile()) return { file: inputPath, outDir: join(inputPath, "..", "dist") };
+/** The document itself, or the plan inside a folder. */
+export async function resolveSource(inputPath: string): Promise<string> {
+  if ((await stat(inputPath)).isFile()) return inputPath;
   for (const name of ["plan.mdx", "plan.md"]) {
     const file = join(inputPath, name);
-    if (await stat(file).then((s) => s.isFile(), () => false)) return { file, outDir: join(inputPath, "dist") };
+    if (await isFile(file)) return file;
   }
   throw new Error(`No plan.mdx or plan.md in ${inputPath}`);
+}
+
+const isFile = (path: string) => stat(path).then((found) => found.isFile(), () => false);
+
+const RETIRED_FILES = {
+  "canvas.mdx": "Move its parts into plan.mdx, which can hold every part, then delete canvas.mdx.",
+  "visual-explainer.json": "Move title, slug and kind to the frontmatter of plan.mdx, then delete visual-explainer.json.",
+};
+
+/** Older plans had companion files. Ignoring them would silently drop content. */
+export async function refuseRetiredFiles(file: string): Promise<void> {
+  if (basename(file) !== "plan.mdx") return;
+  for (const [name, fix] of Object.entries(RETIRED_FILES)) {
+    if (await isFile(join(dirname(file), name))) throw new PlanParseError(name, 1, 1, `${name} is no longer read. ${fix}`);
+  }
 }
 
 export function pageFormat(file: string): PageFormat {
@@ -166,23 +195,19 @@ export function pageFormat(file: string): PageFormat {
 
 export async function renderPageFile(
   inputPath: string,
-  design?: DesignResolveOptions, prepared?: PreparedPageRender
+  design?: DesignResolveOptions,
 ): Promise<{ indexPath: string; staticExportPath: string; parseError?: PlanParseError }> {
-  const source = await resolveSource(inputPath);
-  const dist = source.outDir;
-  const format = pageFormat(source.file);
-  const text = prepared?.source ?? await readFile(source.file, "utf8");
-  const fallback = basename(source.file, extname(source.file));
-  const frontmatterOffset = frontmatterLineCount(text, parseFrontmatter(text).body);
+  const file = await resolveSource(inputPath);
+  const dist = join(dirname(file), "dist");
+  const format = pageFormat(file);
+  const source = await readFile(file, "utf8");
+  const path = relative(process.cwd(), file) || file;
   let pages: RenderedPages;
   try {
-    pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file, design }, prepared);
+    await refuseRetiredFiles(file);
+    pages = await renderPages({ source, format, title: basename(file, extname(file)), path, design });
   } catch (error) {
-    const parseError = planParseError(error, relative(process.cwd(), source.file) || source.file, frontmatterOffset);
-    if (resolve(inputPath) !== resolve(source.file)) {
-      return writeParseErrorPage(dirname(source.file), parseError);
-    }
-    return writeParseErrorPage(dirname(resolve(dist)), parseError, [basename(resolve(dist))]);
+    return writeParseErrorPage(dist, planParseError(error, path, frontmatterLineCount(source, parseFrontmatter(source).body)));
   }
 
   const indexPath = join(dist, "index.html");
@@ -190,19 +215,11 @@ export async function renderPageFile(
   await assertNoSymlinkOutputs(dirname(resolve(dist)), [
     indexPath,
     staticExportPath,
-    ...PAGE_STYLESHEETS.map((file) => join(dist, "design", file)),
+    ...PAGE_STYLESHEETS.map((name) => join(dist, "design", name)),
   ]);
-  await mkdir(join(dist, "design"), { recursive: true });
-  await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
-    await mkdir(join(dist, "design", file, ".."), { recursive: true });
-    await cp(join(DESIGN_DIR, file), join(dist, "design", file));
-  }));
+  await mkdir(join(dist, "design", "patterns"), { recursive: true });
+  await Promise.all(PAGE_STYLESHEETS.map((name) => cp(join(DESIGN_DIR, name), join(dist, "design", name))));
   await writeFile(indexPath, pages.index);
   await writeFile(staticExportPath, pages.staticExport);
   return { indexPath, staticExportPath };
-}
-export interface PreparedPageRender {
-  source: string;
-  code: string;
-  payloads: Map<string, MusePayload>;
 }

@@ -5,8 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer";
 
 import { version, type Feedback } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
-import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
-import { renderPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render";
+import { renderPageFile, renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { readReviewData } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-data";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
 import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
@@ -45,7 +44,7 @@ const endmatterBlocks = (text: string) => text.match(/\n---\n/g)?.length ?? 0;
 describe("Ask, Checklist and Approve in a document", () => {
   test("render next to other document parts through the plan route", async () => {
     const file = await planFile();
-    const { staticExportPath, parseError } = await renderPlanFolder(join(file, ".."));
+    const { staticExportPath, parseError } = await renderPageFile(join(file, ".."));
     expect(parseError).toBeUndefined();
     const html = await readFile(staticExportPath, "utf8");
     for (const block of ["stats", "ask", "checklist", "approve"]) expect(html).toContain(`data-block="${block}"`);
@@ -60,12 +59,6 @@ describe("Ask, Checklist and Approve in a document", () => {
     expect(live).toHaveLength(4);
     expect(still.every((tag) => tag.includes("disabled"))).toBe(true);
     expect(live.some((tag) => tag.includes("disabled"))).toBe(false);
-  });
-
-  test("the old form still goes to the plan route", async () => {
-    const file = await planFile('---\ntitle: Old\nslug: old\n---\n\n<Checklist id="checks" title="Readiness">\ntested | Browser verified | required\n</Checklist>\n');
-    const { indexPath } = await renderPlanFolder(join(file, ".."));
-    expect(await readFile(indexPath, "utf8")).toContain("data-plan-checklist");
   });
 
   for (const [name, text, message] of [

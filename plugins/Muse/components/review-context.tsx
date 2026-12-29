@@ -17,6 +17,10 @@ export interface ReviewCheck {
 export interface ReviewParts {
   questions: ReviewQuestion[];
   checks: ReviewCheck[];
+  /** Copied into the handoff when the document is approved. */
+  scope: string[];
+  decisions: string[];
+  risks: string[];
 }
 
 /** Values the reviewer saved in the file's endmatter. */

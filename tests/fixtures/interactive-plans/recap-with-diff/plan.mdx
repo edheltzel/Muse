@@ -1,25 +1,27 @@
 ---
-title: Recap With Diff
+title: Recap with diff
 kind: recap
 slug: recap-with-diff
 ---
 
-<PlanSummary id="summary" title="Recap With Diff" status="Draft">
-A visual recap fixture with file tree and diff tabs.
+<PlanSummary label="Recap with diff" items={[{ label: "Files", value: "2" }]}>
+Two commands changed.
 </PlanSummary>
 
-<FileTree id="files" title="Changed files">
-M plugins/Muse/commands/generate-visual-plan.md
-A plugins/Muse/commands/generate-visual-recap.md
-</FileTree>
+<FileTree label="Changed files" entries={[{ name: "plugins/Muse/commands", children: [{ name: "generate-visual-plan.md", note: "changed" }, { name: "generate-visual-recap.md", note: "new" }] }]} />
 
-<DiffTabs id="diffs" title="Key changes">
-file: generate-visual-plan.md
-- static HTML only
-+ interactive MDX plan
----
-file: generate-visual-recap.md
-+ new recap command
-</DiffTabs>
+<Tabs label="Key changes">
+<Tab label="generate-visual-plan.md">
+<Diff file="generate-visual-plan.md" patch={`-static HTML only
++interactive MDX plan`} />
+</Tab>
+<Tab label="generate-visual-recap.md">
+<Diff file="generate-visual-recap.md" patch={`+new recap command`} />
+</Tab>
+</Tabs>
 
-<ApprovalGate id="approval" title="Acknowledge recap" />
+<Wireframe caption="Review screen" html={`<h1>Review plan</h1><p>Approve when nothing blocks.</p><button>Approve</button>`} />
+
+<Approve label="Acknowledge the recap">
+You have read what changed.
+</Approve>

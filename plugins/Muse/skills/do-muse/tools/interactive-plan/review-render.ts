@@ -1,8 +1,8 @@
 import { collectHtmlIds } from "./schema";
 import { extractRoughdraftReviewIndex, type RfmReviewItem } from "../../../../vendor/rfm/src/index";
-import { escapeHtml } from "./components";
 import type { Intent } from "./review-data";
 import type { ReviewItem } from "./review-readiness";
+import { escapeHtml } from "./shared";
 import { liftReviewLayer, type LiftedReviewLayer, type ReviewSpan } from "./review-layer";
 
 export const reviewStyles = `
@@ -161,9 +161,9 @@ export function reviewTitle(title: string, view?: ReviewLayerView): string {
   return title.replace(new RegExp(view.token + "(\\d+)\uE001", "gu"), (_, n) => plainText(view.marks[Number(n)].span));
 }
 
-export function renderReview(html: string, view?: ReviewLayerView, base = "muse-review", ids: string[] = []): string {
+export function renderReview(html: string, view?: ReviewLayerView): string {
   if (!view) return html;
-  const prefix = reviewIdPrefix(base, [...ids, ...collectHtmlIds(html)]);
+  const prefix = reviewIdPrefix("muse-review", collectHtmlIds(html));
   const content = resolveReviewMarks(html, view, prefix);
   return content + reviewSummaryHtml(view, prefix, "Review notes", content);
 }
@@ -198,12 +198,12 @@ function plainText(span: ReviewSpan): string {
   return text.lead + (text.highlighted ?? text.added ?? "");
 }
 
-function insideRawContext(html: string, at: number): "tag" | "diagram" | "code" | undefined {
+function insideRawContext(html: string, at: number): "tag" | "code" | undefined {
   if (html.lastIndexOf("<", at) > html.lastIndexOf(">", at)) return "tag";
   for (const name of RAW_TEXT_ELEMENTS) {
     const open = html.lastIndexOf("<" + name, at);
     if (open !== -1 && open > html.lastIndexOf("</" + name, at) && /[\s>]/.test(html[open + name.length + 1] ?? "")) {
-      return name === "pre" && /^<pre[^>]*class="[^"]*\bmermaid-source\b/.test(html.slice(open, html.indexOf(">", open) + 1)) ? "diagram" : "code";
+      return "code";
     }
   }
   return undefined;
@@ -273,7 +273,6 @@ export function resolveReviewMarks(html: string, view: ReviewLayerView | undefin
     const mark = view.marks[Number(digits)];
     if (!mark) return "";
     const context = insideRawContext(html, at);
-    if (context === "diagram") return escapeHtml(plainText(mark.span));
     if (context) return escapeHtml(mark.span.raw);
     if (placed.has(Number(digits))) return escapeHtml(plainText(mark.span));
     placed.add(Number(digits));
@@ -311,8 +310,8 @@ export function reviewSummaryHtml(view: ReviewLayerView | undefined, prefix: str
   }).join("");
   const suggestions = view.threads.filter((thread) => thread.root.kind === "suggestion").length;
   const counts = [plural(view.threads.length - suggestions, "comment", "comments"), plural(suggestions, "suggestion", "suggestions")].filter(Boolean).join(", ");
-  const lead = counts ? `<p class="ve-ip-muted">${counts} in the source file.</p>` : "";
+  const lead = counts ? `<p>${counts} in the source file.</p>` : "";
   const warnings = view.warnings.length ? `<div class="muse-review-warnings">${warningsHtml(view.warnings)}</div>` : "";
   const list = rows ? `<ol class="muse-review-summary-list">${rows}</ol>` : "";
-  return `<section class="ve-ip-block ve-ip-card muse-review-summary" id="${prefix}-summary" aria-labelledby="${prefix}-summary-title"><div class="ve-ip-label">Review</div><h2 id="${prefix}-summary-title">${escapeHtml(title)}</h2><div class="ve-ip-body">${lead}${warnings}${list}</div></section>`;
+  return `<section class="doc muse-review-summary" id="${prefix}-summary" aria-labelledby="${prefix}-summary-title"><h2 id="${prefix}-summary-title">${escapeHtml(title)}</h2>${lead}${warnings}${list}</section>`;
 }

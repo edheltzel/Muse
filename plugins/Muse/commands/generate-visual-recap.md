@@ -28,23 +28,23 @@ Default scope: compare the current branch against its merge base with the defaul
    - API/schema/data model changes
    - UI state changes when applicable
    - risky or surprising changes
-4. Create `.agents/visual-recaps/<slug>/` with `plan.mdx`, `visual-explainer.json`, and review state files.
-5. Use MDX components for recap sections:
-   - `PlanSummary` for outcome narrative
+4. Write `.agents/visual-recaps/<slug>/plan.mdx`. Put `title`, `slug` and `kind: recap` in its frontmatter.
+5. Use the documented parts:
+   - `PlanSummary` for the outcome
    - `FileTree` for changed files
-   - `DiffTabs` for key changed hunks
-   - `ApiSurface` / `DataModel` for contract changes
-   - `Wireframe`, `BeforeAfter`, or `StateGallery` for UI impact
+   - `Tabs` with one `Diff` each for the key hunks
+   - `Table` for API, schema or data model changes
+   - `Wireframe` or before and after `Tabs` for UI impact
    - `RiskRegister` for review concerns
-   - `ApprovalGate` or acknowledgement gate
-6. Resolve `MUSE_SKILL_DIR` as the directory containing the `do-muse` `SKILL.md` you loaded, then render and serve locally with the installed bundled runtime:
+   - `Approve` to acknowledge the recap
+6. Resolve `MUSE_SKILL_DIR` as the directory containing the `do-muse` `SKILL.md` you loaded, then render and open it:
 
 ```bash
 bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" render .agents/visual-recaps/<slug>
-bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" serve .agents/visual-recaps/<slug>
+bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs" open .agents/visual-recaps/<slug> --json
 ```
 
-Open the local review URL that `serve` prints. steer-chat is out of v1.
+`open` waits until the reader is done and prints their comments as JSON.
 
 ## When to skip
 
@@ -53,5 +53,5 @@ Skip the recap for tiny diffs that are faster to review directly unless the user
 ## Boundaries
 
 - No Agent Native or hosted Plan MCP connector.
-- No React or React-dependent MDX tooling.
+- No React in the page. Muse uses it only while rendering.
 - The recap is a companion to raw diff review, not a replacement for line-level review when code correctness matters.

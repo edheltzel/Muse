@@ -1,24 +1,18 @@
 import { appendRoughdraftDocumentComment } from "../plugins/Muse/vendor/rfm/src/index";
-import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
+import { renderPageFile, renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderPlanFolder, renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render";
-import { loadPlanFolder, loadPlanFolderFromSources } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader";
 
 const text = 'Ship {==after QA==}{>>Who owns QA?<<}{id="c1" by="Ed"}{>>Mara.<<}{id="c2" re="c1" by="AI"} {++today++}.';
-for (const mode of ["md", "mdx", "interactive"]) {
+for (const mode of ["md", "mdx"]) {
   test("review marks in both exports: " + mode, async () => {
     const root = await mkdtemp(join(tmpdir(), "poncho-marks-"));
-    const source = mode === "interactive" ? `<Callout id="ship" title="Ship" tone="decision">
-${text}
-</Callout>` : "# {==Release==}\n\n" + text;
-    const path = join(root, mode === "md" ? "plan.md" : "plan.mdx");
-    await writeFile(path, source);
-    const result = await renderPlanFolder(mode === "md" ? path : root);
+    const path = join(root, "plan." + mode);
+    await writeFile(path, "# {==Release==}\n\n" + text);
+    const result = await renderPageFile(mode === "md" ? path : root);
     expect(result.parseError).toBeUndefined();
-    if (mode === "interactive") expect((await loadPlanFolder(root)).plan.raw).toBe(source);
     for (const file of [result.indexPath, result.staticExportPath]) {
       const html = await readFile(file, "utf8");
       expect(html.includes("\uE000mr")).toBe(false);
@@ -31,20 +25,20 @@ ${text}
   });
 }
 
-test("R3-01 shell ids from expanded slots are reserved", async () => {
-  const plan = await loadPlanFolderFromSources("/tmp/muse-review-r3", {
-    plan: ["---", "title: muse-review-2-summary", "---", '<Callout id="a" title="A" tone="decision">', "{>>ok<<}{#c}", "</Callout>", ""].join("\n"),
-  });
-  const html = await renderPlanHtml(plan, false, "<div id='muse-review-other'></div><div id='{{TITLE}}'></div>{{CONTENT}}");
-  expect(html.includes('id="muse-review-3-summary"')).toBe(true);
+test("review ids avoid ids the document already uses", async () => {
+  const { index } = await renderPages({ source: '<div id="muse-review-other">x</div>\n\n' + text, format: "mdx" });
+  expect(index).toContain('id="muse-review-2-summary"');
+  expect(index).not.toContain('id="muse-review-summary"');
 });
 
-test("checklist handoffs retain the original review text, not private anchors", async () => {
-  const body = 'qa | {==Ship==}{>>Ready?<<}{#c1} | required';
-  const { plan } = await loadPlanFolderFromSources("/tmp/muse-review", {
-    plan: '<Checklist id="checks">\n' + body + '\n</Checklist>',
-  });
-  expect(plan.blocks[0].body).toBe(body);
+test("a marked checklist item reaches the page and the handoff as plain text", async () => {
+  const { index, parts } = await renderPages({ source: '<Checklist label="Checks">\nqa | {==Ship==}{>>Ready?<<}{id="c1" by="Ed" at="2026-12-23T12:00:00Z"} | required\n</Checklist>\n', format: "mdx" });
+  expect(parts.checks).toEqual([{ id: "qa", label: "Ship", required: true }]);
+  expect(index).toContain("<mark");
+});
+
+test("a mark on a checklist id is refused", async () => {
+  await expect(renderPages({ source: '<Checklist label="Checks">\n{==qa==} | Ship | required\n</Checklist>\n', format: "mdx" })).rejects.toThrow("must start with a letter");
 });
 
 test("document-only comments appear as notes without exposing YAML", async () => {
@@ -59,12 +53,6 @@ test("document-only comments appear as notes without exposing YAML", async () =>
       expect(html.includes("comments:")).toBe(false);
     }
   }
-});
-
-test("checklist keys cannot contain private review anchors", async () => {
-  await expect(loadPlanFolderFromSources("/tmp/muse-review", {
-    plan: '<Checklist id="checks">\n{==qa==} | Ship | required\n</Checklist>',
-  })).rejects.toThrow("review mark in a control field");
 });
 
 test("timeline review threads survive alongside a chart in both exports", async () => {
@@ -85,11 +73,11 @@ test("offline diagrams and reviewed document recipes share both exports", async 
   ));
   const root = await mkdtemp(join(tmpdir(), "muse-recipes-review-"));
   await writeFile(join(root, "plan.mdx"), [text, ...examples].join("\n\n"));
-  const result = await renderPlanFolder(root);
+  const result = await renderPageFile(root);
   expect(result.parseError).toBeUndefined();
   const files = [result.indexPath, result.staticExportPath];
   const snapshots = await Promise.all(files.map(file => readFile(file, "utf8")));
-  expect((await renderPlanFolder(root)).parseError).toBeUndefined();
+  expect((await renderPageFile(root)).parseError).toBeUndefined();
   for (const [index, file] of files.entries()) {
     const html = await readFile(file, "utf8");
     expect(html === snapshots[index]).toBe(true);
@@ -111,7 +99,7 @@ test("R1-02 protected literals stay out of review threads and cannot be resolved
   const file = join(await mkdtemp(join(tmpdir(), "poncho-r1-02-")), "plan.mdx");
   await writeFile(file, source);
   for (const action of ["resolve", "reply"] as const) {
-    await expect(saveFeedback(file, { action, targetId: "c2", message: "ok", version: version(source) }, { questions: [], checks: [] })).rejects.toThrow("not a review comment");
+    await expect(saveFeedback(file, { action, targetId: "c2", message: "ok", version: version(source) }, { questions: [], checks: [], scope: [], decisions: [], risks: [] })).rejects.toThrow("not a review comment");
   }
   expect(await readFile(file, "utf8")).toBe(source);
 });

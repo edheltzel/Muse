@@ -3,6 +3,7 @@ import type { z } from "zod";
 
 import { allowedChildren, PipeError, type RegistryEntry } from "./define";
 import { parsePipeRows } from "./pipe";
+import { RETIRED_PARTS, usageHint } from "./retired";
 
 export const MUSE_PROP = "__muse";
 
@@ -165,7 +166,7 @@ function pipeProps(options: ValidateOptions, node: MdxNode, entry: RegistryEntry
     return entry.spec.fromPipe!(rows);
   } catch (error) {
     if (!(error instanceof PipeError)) throw error;
-    throw new ComponentError(`${options.path}:${error.line + (options.lineOffset ?? 0)}:${error.column} <${node.name}> at ${at}: ${error.message}.`);
+    throw new ComponentError(`${options.path}:${error.line + (options.lineOffset ?? 0)}:${error.column} <${node.name}> at ${at}: ${error.message}.${usageHint(node.name!)}`);
   }
 }
 
@@ -193,6 +194,7 @@ export function remarkValidateComponents(options: ValidateOptions) {
     if (isJsx(node) && node.name && isComponentName(node.name)) {
       const at = locate(options, node);
       const entry = Object.hasOwn(options.registry, node.name) ? options.registry[node.name] : undefined;
+      if (Object.hasOwn(RETIRED_PARTS, node.name)) throw new ComponentError(`${at} <${node.name}> was removed. ${RETIRED_PARTS[node.name]}`);
       if (!entry) throw new ComponentError(`${at} Unknown component <${node.name}>. Known components: ${known.join(", ")}.`);
       const reserved = (node.attributes ?? []).find((attribute) => attribute.name?.startsWith("__muse"));
       if (reserved) throw new ComponentError(`${at} <${node.name}>: ${reserved.name} is reserved for Muse.`);
@@ -204,12 +206,12 @@ export function remarkValidateComponents(options: ValidateOptions) {
       const allowed = allowedChildren(entry.spec.children);
       const children = contentChildren(node);
       if (allowed === "none" && children.length > 0) {
-        throw new ComponentError(`${at} <${node.name}> takes no children; found ${describe(children[0])} at ${locate(options, children[0])}.`);
+        throw new ComponentError(`${at} <${node.name}> takes no children; found ${describe(children[0])} at ${locate(options, children[0])}.${usageHint(node.name)}`);
       }
       if (Array.isArray(allowed)) {
         const wrong = children.find((child) => !(isJsx(child) && child.name && allowed.includes(child.name)));
         if (wrong) {
-          throw new ComponentError(`${locate(options, wrong)} <${node.name}> at ${at} only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${describe(wrong)}.`);
+          throw new ComponentError(`${locate(options, wrong)} <${node.name}> at ${at} only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${describe(wrong)}.${usageHint(node.name)}`);
         }
       }
       const token = `${nonce}:${options.payloads.size}`;
@@ -254,7 +256,7 @@ function checkChildren(name: string, rule: RegistryEntry["spec"]["children"], ch
   return { children: snapshot, error: wrong === undefined ? undefined : `<${name}> only takes ${allowed.map((n) => `<${n}>`).join(", ")}; found ${childLabel(wrong, names)}` };
 }
 
-export function bindComponents(registry: Record<string, RegistryEntry>, payloads: Map<string, MusePayload>) {
+export function bindComponents(registry: Record<string, RegistryEntry>, payloads: Map<string, MusePayload>, onRender?: (name: string, props: Record<string, unknown>) => void) {
   const names = new Map<unknown, string>();
   const bound = Object.fromEntries(
     Object.entries(registry).map(([name, { spec, render }]) => {
@@ -273,7 +275,8 @@ export function bindComponents(registry: Record<string, RegistryEntry>, payloads
         const checked = checkChildren(name, spec.children, children, names);
         if (checked.error) throw new ComponentError(`${where} ${checked.error}`);
         const parsed = spec.props.safeParse(rest);
-        if (!parsed.success) throw new ComponentError(`${where} <${name}>: ${formatIssues(parsed.error.issues)}`);
+        if (!parsed.success) throw new ComponentError(`${where} <${name}>: ${formatIssues(parsed.error.issues)}.${usageHint(name)}`);
+        onRender?.(name, parsed.data as Record<string, unknown>);
         return createElement(render as never, { ...(parsed.data as object), children: checked.children } as never);
       };
       Bound.displayName = `Muse(${name})`;

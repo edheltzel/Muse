@@ -50,10 +50,9 @@
   },
   "scripts": {
     "test": "bun test --max-concurrency 1",
-    "build": "vp build --config vite.config.ts",
     "check": "vp run test && vp run mermaid:vendor:check && vp run component-explorer:test-browser && vp run offline-mermaid:test-browser && vp run roughdraft-compat:test-browser && vp run visual-plan:build",
-    "visual-plan:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts",
-    "visual-plan:serve": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts",
+    "visual-plan:render": "bun plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts render",
+    "visual-plan:serve": "bun scripts/serve-plan.ts",
     "component-explorer:render": "bun scripts/component-explorer.ts render",
     "component-explorer:serve": "bun scripts/component-explorer.ts serve",
     "component-explorer:test-browser": "bun tests/component-explorer.browser.ts",
@@ -63,8 +62,7 @@
     "mermaid:vendor:check": "bun scripts/vendor-mermaid.ts --check",
     "registry:gen": "bun scripts/gen-registry.ts",
     "registry:check": "bun scripts/gen-registry.ts --check",
-    "visual-plan:runtime:build": "bun build plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts --target bun --format esm --minify --outfile plugins/Muse/skills/do-muse/tools/interactive-plan/runtime.mjs",
-    "visual-plan:build": "vp build --config vite.config.ts && vp run visual-plan:runtime:build"
+    "visual-plan:build": "bun build plugins/Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts --target bun --format esm --minify --outfile plugins/Muse/skills/do-muse/tools/interactive-plan/runtime.mjs"
   },
   "dependencies": {
     "@mdx-js/mdx": "3.1.1",

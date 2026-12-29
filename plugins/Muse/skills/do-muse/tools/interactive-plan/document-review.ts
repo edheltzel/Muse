@@ -130,13 +130,13 @@ function createHandoff(file: string, text: string, items: ReviewItem[], parts: R
     planSlug: frontmatter.slug || basename(file, extname(file)),
     planPath: file,
     approvedAt: new Date().toISOString(),
-    approvedScope: [],
-    decisions: [],
+    approvedScope: parts.scope,
+    decisions: parts.decisions,
     answers: readReviewData(text).answers,
     implementationEntry: file,
     approvalDigest: version(text),
     verification: parts.checks.map((item) => item.label),
-    openRisks: [],
+    openRisks: parts.risks,
     notes: items.filter((item) => item.status === "open").map((item) =>
       `${item.intent}${item.anchor ? ` on "${item.anchor}"` : ""}: ${item.text}`),
   };

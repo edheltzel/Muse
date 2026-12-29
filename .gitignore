@@ -21,8 +21,5 @@ skills-lock.json
 !.impeccable/critique/ignore.md
 .impeccable/live/
 
-# Muse interactive-plan generated review state
-plan-state.json
-
 # CodeGraph's generated local database
 /.codegraph/codegraph.db

@@ -21,6 +21,9 @@
 .muse-diagram.is-expanded .muse-diagram-view { max-height: 85vh; }
 .doc-figure__body details pre { overflow: auto; }
 
+/* A mockup may position its content anywhere, but only inside its own box. */
+.muse-wireframe { contain: paint; }
+
 .muse-part { min-width: 0; margin: 28px 0 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
 .muse-part__title { margin: 0; padding: 0; font-weight: 640; }
 legend.muse-part__title { float: left; width: 100%; }
