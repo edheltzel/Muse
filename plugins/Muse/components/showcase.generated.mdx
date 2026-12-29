@@ -6,6 +6,38 @@ title: Muse components
 
 25 parts, each rendered from its own `example.mdx`.
 
+<nav className="muse-explorer" aria-label="Parts" data-muse-explorer>
+
+- [Approve](#part-Approve)
+- [Ask](#part-Ask)
+- [Callout](#part-Callout)
+- [Chart](#part-Chart)
+- [Checklist](#part-Checklist)
+- [Code](#part-Code)
+- [DecisionMatrix](#part-DecisionMatrix)
+- [Diff](#part-Diff)
+- [Event](#part-Event)
+- [Figure](#part-Figure)
+- [FileTree](#part-FileTree)
+- [Mermaid](#part-Mermaid)
+- [PlanSummary](#part-PlanSummary)
+- [RiskRegister](#part-RiskRegister)
+- [Stat](#part-Stat)
+- [Stats](#part-Stats)
+- [StatusBoard](#part-StatusBoard)
+- [StatusChip](#part-StatusChip)
+- [Step](#part-Step)
+- [Steps](#part-Steps)
+- [Tab](#part-Tab)
+- [Table](#part-Table)
+- [Tabs](#part-Tabs)
+- [Timeline](#part-Timeline)
+- [Wireframe](#part-Wireframe)
+
+</nav>
+
+<section className="doc muse-example" id="part-Approve" data-example="Approve" data-kind="Muse" data-summary="States what approval of the document means.">
+
 ## Approve
 
 States what approval of the document means.
@@ -13,6 +45,21 @@ States what approval of the document means.
 <Approve label="Approve the launch plan">
 Approval starts the first region on Monday.
 </Approve>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Approve label="Approve the launch plan">
+Approval starts the first region on Monday.
+</Approve>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Ask" data-example="Ask" data-kind="Muse" data-summary="Questions for the reviewer, answered in the page and saved in the file.">
 
 ## Ask
 
@@ -23,6 +70,22 @@ rollout | Which rollout do we use? | required | One region first; All regions at
 owner | Who is on call for launch week? | advisory
 </Ask>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Ask label="Open questions">
+rollout | Which rollout do we use? | required | One region first; All regions at once
+owner | Who is on call for launch week? | advisory
+</Ask>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Callout" data-example="Callout" data-kind="Document" data-summary="A note set apart from the text, with its tone word printed.">
+
 ## Callout
 
 A note set apart from the text, with its tone word printed.
@@ -31,11 +94,39 @@ A note set apart from the text, with its tone word printed.
 Retries don't start until the billing QA pass is signed.
 </Callout>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Callout tone="warn" title="Ship after QA">
+Retries don't start until the billing QA pass is signed.
+</Callout>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Chart" data-example="Chart" data-kind="Document" data-summary="A bar or line chart with an accessible description and a data table.">
+
 ## Chart
 
 A bar or line chart with an accessible description and a data table.
 
 <Chart kind="bar" title="Retries by day" summary="Retries fell from 12 on Monday to 4 on Tuesday." x="day" series={[{key:"retries",label:"Retries"}]} data={[{day:"Monday",retries:12},{day:"Tuesday",retries:4}]} />
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Chart kind="bar" title="Retries by day" summary="Retries fell from 12 on Monday to 4 on Tuesday." x="day" series={[{key:"retries",label:"Retries"}]} data={[{day:"Monday",retries:12},{day:"Tuesday",retries:4}]} />
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Checklist" data-example="Checklist" data-kind="Muse" data-summary="Items the reviewer ticks off in the page, saved in the file.">
 
 ## Checklist
 
@@ -45,6 +136,22 @@ Items the reviewer ticks off in the page, saved in the file.
 rehearsed | Rollback was rehearsed | required
 notified | Support team was told | advisory
 </Checklist>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Checklist label="Before launch">
+rehearsed | Rollback was rehearsed | required
+notified | Support team was told | advisory
+</Checklist>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Code" data-example="Code" data-kind="Document" data-summary="A code listing with its file name and language, and highlighted lines.">
 
 ## Code
 
@@ -63,6 +170,30 @@ A code listing with its file name and language, and highlighted lines.
 }`}
 />
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Code
+  file="src/retry.ts"
+  lang="ts"
+  highlight={[3]}
+  code={`export async function retry(charge: Charge) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const key = charge.id + ":" + attempt;
+    if (await pay(charge, key)) return true;
+  }
+  return false;
+}`}
+/>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-DecisionMatrix" data-example="DecisionMatrix" data-kind="Recipe" data-summary="A weighted comparison with an explicit choice.">
+
 ## DecisionMatrix
 
 A weighted comparison with an explicit choice.
@@ -71,6 +202,22 @@ A weighted comparison with an explicit choice.
 Rail | 4 | 5
 Road | 5 | 2
 </DecisionMatrix>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<DecisionMatrix caption="Delivery options" criteria={[{label:"Speed",weight:60},{label:"Cost",weight:40}]} chosen="Rail">
+Rail | 4 | 5
+Road | 5 | 2
+</DecisionMatrix>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Diff" data-example="Diff" data-kind="Document" data-summary="A unified diff with added and removed lines marked by sign and by ins and del.">
 
 ## Diff
 
@@ -88,6 +235,29 @@ A unified diff with added and removed lines marked by sign and by ins and del.
    }`}
 />
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Diff
+  file="src/retry.ts"
+  patch={`--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,4 +1,4 @@
+ export async function retry(charge: Charge) {
+-  for (let attempt = 1; attempt <= 3; attempt++) {
++  for (let attempt = 1; attempt <= 4; attempt++) {
+     if (await pay(charge)) return true;
+   }`}
+/>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Event" data-example="Event" data-kind="Document" data-summary="One dated item inside Timeline: done, current or todo.">
+
 ## Event
 
 One dated item inside Timeline: done, current or todo.
@@ -96,6 +266,21 @@ One dated item inside Timeline: done, current or todo.
 <Event date="2026-12" title="Cutover" status="todo">Move the last accounts.</Event>
 </Timeline>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Timeline label="Billing migration">
+<Event date="2026-12" title="Cutover" status="todo">Move the last accounts.</Event>
+</Timeline>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Figure" data-example="Figure" data-kind="Document" data-summary="A picture or diagram with a numbered caption below it.">
+
 ## Figure
 
 A picture or diagram with a numbered caption below it.
@@ -103,6 +288,21 @@ A picture or diagram with a numbered caption below it.
 <Figure caption="Retry flow from the queue to the customer.">
 ![Queue, then charge, then notify](data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20360%2064%22%3E%3Crect%20x%3D%224%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22128%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22252%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3C%2Fsvg%3E)
 </Figure>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Figure caption="Retry flow from the queue to the customer.">
+![Queue, then charge, then notify](data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20360%2064%22%3E%3Crect%20x%3D%224%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22128%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3Crect%20x%3D%22252%22%20y%3D%2212%22%20width%3D%22104%22%20height%3D%2240%22%20fill%3D%22none%22%20stroke%3D%22%23888%22%2F%3E%3C%2Fsvg%3E)
+</Figure>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-FileTree" data-example="FileTree" data-kind="Document" data-summary="A folder tree with notes; folders are marked in text by a trailing slash.">
 
 ## FileTree
 
@@ -127,6 +327,36 @@ A folder tree with notes; folders are marked in text by a trailing slash.
   ]}
 />
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<FileTree
+  label="Adopted copy of Poncho"
+  entries={[
+    {
+      name: "design",
+      children: [
+        {
+          name: "patterns",
+          children: [
+            { name: "tokens.css", note: "the only file a project re-skins" },
+            { name: "document.css", note: "document components" },
+          ],
+        },
+      ],
+    },
+    { name: "DESIGN.md", note: "section 9 is the skin" },
+  ]}
+/>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Mermaid" data-example="Mermaid" data-kind="Muse" data-summary="An offline diagram with source, zoom, pan and expand controls.">
+
 ## Mermaid
 
 An offline diagram with source, zoom, pan and expand controls.
@@ -134,6 +364,21 @@ An offline diagram with source, zoom, pan and expand controls.
 <Mermaid caption="From draft to approval" source={`flowchart LR
   A[Draft] --> B[Review]
   B --> C[Approve]`} />
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Mermaid caption="From draft to approval" source={`flowchart LR
+  A[Draft] --> B[Review]
+  B --> C[Approve]`} />
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-PlanSummary" data-example="PlanSummary" data-kind="Recipe" data-summary="Headline figures with a short explanation.">
 
 ## PlanSummary
 
@@ -143,6 +388,21 @@ Headline figures with a short explanation.
 Ship by **rail** and reserve a fallback route.
 </PlanSummary>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<PlanSummary label="Delivery plan" items={[{label:"Parcels",value:"120"},{label:"Arrival",value:"Friday"}]}>
+Ship by **rail** and reserve a fallback route.
+</PlanSummary>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-RiskRegister" data-example="RiskRegister" data-kind="Recipe" data-summary="Risks with likelihood, impact and mitigation.">
+
 ## RiskRegister
 
 Risks with likelihood, impact and mitigation.
@@ -151,6 +411,22 @@ Risks with likelihood, impact and mitigation.
 Delay | [warn] Medium | [stop] High | Reserve a backup route
 Damage | [ok] Low | [warn] Medium | Inspect on arrival
 </RiskRegister>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<RiskRegister caption="Delivery risks">
+Delay | [warn] Medium | [stop] High | Reserve a backup route
+Damage | [ok] Low | [warn] Medium | Inspect on arrival
+</RiskRegister>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Stat" data-example="Stat" data-kind="Document" data-summary="One number inside Stats, with an optional tone, status word and trend.">
 
 ## Stat
 
@@ -162,6 +438,23 @@ One number inside Stats, with an optional tone, status word and trend.
   <Stat label="Blocked" value={1} tone="stop" trend="down" delta="from 2" />
 </Stats>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Stats label="Rollout health">
+  <Stat label="Regions live" value={1} tone="ok" trend="up" delta="EU this week" />
+  <Stat label="At risk" value={1} tone="warn" trend="flat" />
+  <Stat label="Blocked" value={1} tone="stop" trend="down" delta="from 2" />
+</Stats>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Stats" data-example="Stats" data-kind="Document" data-summary="A row of headline numbers in ink-lined cells.">
+
 ## Stats
 
 A row of headline numbers in ink-lined cells.
@@ -171,6 +464,23 @@ A row of headline numbers in ink-lined cells.
   <Stat label="Charges" value={1284} />
   <Stat label="Median retry" value="2.1 d" delta="down from 3.4 d" />
 </Stats>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Stats label="Retry results">
+  <Stat label="Recovered" value="68%" delta="+12 pts on last month" />
+  <Stat label="Charges" value={1284} />
+  <Stat label="Median retry" value="2.1 d" delta="down from 3.4 d" />
+</Stats>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-StatusBoard" data-example="StatusBoard" data-kind="Recipe" data-summary="A row of headline numbers, each with an optional status chip and note.">
 
 ## StatusBoard
 
@@ -183,11 +493,42 @@ Open questions | 3 | [info] In review
 Blocked items | 1 | [stop] Blocked | waits on the refund macro
 </StatusBoard>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<StatusBoard label="Retry rollout status">
+Regions live | 1 of 3 | [ok] On track | EU since 2 December
+QA sign-off | 2 of 4 | [warn] At risk | billing QA slipped a week
+Open questions | 3 | [info] In review
+Blocked items | 1 | [stop] Blocked | waits on the refund macro
+</StatusBoard>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-StatusChip" data-example="StatusChip" data-kind="Document" data-summary="A status word with its own glyph and tone; colour is never the only signal.">
+
 ## StatusChip
 
 A status word with its own glyph and tone; colour is never the only signal.
 
 Rollout: <StatusChip tone="ok" label="Done" /> <StatusChip tone="warn" label="At risk" /> <StatusChip tone="info" label="In review" /> <StatusChip tone="stop" label="Blocked" /> <StatusChip tone="neutral" label="Not started" />
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+Rollout: <StatusChip tone="ok" label="Done" /> <StatusChip tone="warn" label="At risk" /> <StatusChip tone="info" label="In review" /> <StatusChip tone="stop" label="Blocked" /> <StatusChip tone="neutral" label="Not started" />
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Step" data-example="Step" data-kind="Document" data-summary="One step inside Steps: done, current or todo.">
 
 ## Step
 
@@ -201,6 +542,26 @@ One step inside Steps: done, current or todo.
     Give the customer seven days.
   </Step>
 </Steps>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Steps label="Card update flow">
+  <Step title="Email" status="done">
+    Send the update link.
+  </Step>
+  <Step title="Wait" status="current">
+    Give the customer seven days.
+  </Step>
+</Steps>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Steps" data-example="Steps" data-kind="Document" data-summary="An ordered list of work with each step's status printed.">
 
 ## Steps
 
@@ -218,6 +579,29 @@ An ordered list of work with each step's status printed.
   </Step>
 </Steps>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Steps label="Retry rollout">
+  <Step title="Queue" status="done">
+    Failed charges go to `retry_queue`.
+  </Step>
+  <Step title="Notify" status="current">
+    Email the customer after the second failure.
+  </Step>
+  <Step title="Escalate">
+    Hand the account to support after the last attempt.
+  </Step>
+</Steps>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Tab" data-example="Tab" data-kind="Document" data-summary="One labelled panel inside Tabs.">
+
 ## Tab
 
 One labelled panel inside Tabs.
@@ -231,6 +615,26 @@ One labelled panel inside Tabs.
   </Tab>
 </Tabs>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Tabs label="Rollout" id="rollout">
+  <Tab label="EU" id="rollout-eu">
+    Live since 2 December.
+  </Tab>
+  <Tab label="US" id="rollout-us">
+    QA pass booked for next week.
+  </Tab>
+</Tabs>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Table" data-example="Table" data-kind="Document" data-summary="A captioned data table; write it as pipe rows or as columns and rows props.">
+
 ## Table
 
 A captioned data table; write it as pipe rows or as columns and rows props.
@@ -241,6 +645,24 @@ Double charge | [stop] Open | Idempotency key per attempt | 3
 Card expired | [warn] Watching | Ask for a new card | 41
 Bank holiday | [ok] Covered | Seven day window and reminder | 0
 </Table>
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Table caption="Retry risks" rowHeaders align={["left", "left", "left", "right"]}>
+Risk | Status | Mitigation | Cases
+Double charge | [stop] Open | Idempotency key per attempt | 3
+Card expired | [warn] Watching | Ask for a new card | 41
+Bank holiday | [ok] Covered | Seven day window and reminder | 0
+</Table>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Tabs" data-example="Tabs" data-kind="Document" data-summary="Alternative views of one thing; every panel shows without JavaScript.">
 
 ## Tabs
 
@@ -255,6 +677,26 @@ Alternative views of one thing; every panel shows without JavaScript.
   </Tab>
 </Tabs>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Tabs label="Install" id="install">
+  <Tab label="Next.js" id="install-next">
+    Import the React components and render them on the server.
+  </Tab>
+  <Tab label="Astro" id="install-astro">
+    Import each component from `design/patterns/astro`.
+  </Tab>
+</Tabs>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Timeline" data-example="Timeline" data-kind="Document" data-summary="A dated sequence of events with printed status labels.">
+
 ## Timeline
 
 A dated sequence of events with printed status labels.
@@ -264,8 +706,35 @@ A dated sequence of events with printed status labels.
 <Event date="2026-12-16" title="Expansion" status="current">Watch the queue.</Event>
 </Timeline>
 
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Timeline label="Retry rollout">
+<Event date="2026-12-14" title="Canary" status="done">Enabled retries for one region.</Event>
+<Event date="2026-12-16" title="Expansion" status="current">Watch the queue.</Event>
+</Timeline>
+```
+
+</details>
+
+</section>
+
+<section className="doc muse-example" id="part-Wireframe" data-example="Wireframe" data-kind="Muse" data-summary="A non-interactive HTML mockup with a descriptive caption.">
+
 ## Wireframe
 
 A non-interactive HTML mockup with a descriptive caption.
 
 <Wireframe caption="Receipt preview: payment confirmed above the order details" html={`<section><strong>Payment confirmed</strong><p>Order 1024</p></section>`} />
+
+<details>
+<summary>MDX source</summary>
+
+```mdx
+<Wireframe caption="Receipt preview: payment confirmed above the order details" html={`<section><strong>Payment confirmed</strong><p>Order 1024</p></section>`} />
+```
+
+</details>
+
+</section>

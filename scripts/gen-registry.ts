@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
-import { allowedChildren, type ComponentSpec } from "../plugins/Muse/components/define";
+import { allowedChildren, type ComponentSpec, type Family } from "../plugins/Muse/components/define";
 
 export const DEFAULT_COMPONENTS_DIR = join(import.meta.dir, "../plugins/Muse/components");
 const FILES = ["schema.ts", "render.tsx", "example.mdx", "README.md"];
+const KINDS: Record<Family, string> = { poncho: "Document", recipe: "Recipe", muse: "Muse" };
 const PROPS_START = "<!-- props:start -->";
 const PROPS_END = "<!-- props:end -->";
 
@@ -58,8 +59,20 @@ export type ComponentName = keyof typeof registry;
 }
 
 function showcaseSource(components: Loaded[]): string {
-  const sections = components.map(({ folder, spec, example }) => `## ${folder}\n\n${spec.summary}\n\n${example.trim()}\n`);
-  return `---\ntitle: Muse components\n---\n\n# Muse components\n\n${components.length} parts, each rendered from its own \`example.mdx\`.\n\n${sections.join("\n")}`;
+  const links = components.map(({ folder }) => `- [${folder}](#part-${folder})`);
+  const sections = components.map(({ folder, spec, example }) => {
+    const source = example.trim();
+    const fence = "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+    return [
+      `<section className="doc muse-example" id="part-${folder}" data-example="${folder}" data-kind="${KINDS[spec.family]}" data-summary=${JSON.stringify(spec.summary)}>`,
+      `## ${folder}`,
+      spec.summary,
+      source,
+      `<details>\n<summary>MDX source</summary>\n\n${fence}mdx\n${source}\n${fence}\n\n</details>`,
+      "</section>\n",
+    ].join("\n\n");
+  });
+  return `---\ntitle: Muse components\n---\n\n# Muse components\n\n${components.length} parts, each rendered from its own \`example.mdx\`.\n\n<nav className="muse-explorer" aria-label="Parts" data-muse-explorer>\n\n${links.join("\n")}\n\n</nav>\n\n${sections.join("\n")}`;
 }
 
 type JsonSchema = { type?: string | string[]; enum?: unknown[]; items?: JsonSchema; anyOf?: JsonSchema[]; properties?: Record<string, JsonSchema>; required?: string[]; $ref?: string };

@@ -233,6 +233,30 @@ describe("normal renders never write through a symbolic link", () => {
     }
   }
 
+  for (const link of ["dist", "dist/component-explorer.html"]) {
+    test(`the component explorer refuses a symlinked ${link}`, async () => {
+      const root = await mkdtemp(join(tmpdir(), "muse-symlink-"));
+      try {
+        const outside = join(root, "outside");
+        await mkdir(outside);
+        if (link === "dist") {
+          await symlink(outside, join(root, link));
+        } else {
+          await mkdir(join(root, "dist"));
+          await writeFile(join(outside, "target.html"), "keep");
+          await symlink(join(outside, "target.html"), join(root, link));
+        }
+        const child = Bun.spawn([process.execPath, join(import.meta.dir, "../scripts/component-explorer.ts"), "render", join(root, "dist")], { stdout: "pipe", stderr: "pipe" });
+        expect(await child.exited).not.toBe(0);
+        expect(await new Response(child.stderr).text()).toContain("symbolic link");
+        expect(await readdir(outside)).toEqual(link === "dist" ? [] : ["target.html"]);
+        if (link !== "dist") expect(await readFile(join(outside, "target.html"), "utf8")).toBe("keep");
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  }
+
   test("a single file refuses a symlinked dist beside it", async () => {
     const root = await mkdtemp(join(tmpdir(), "muse-symlink-"));
     try {
@@ -399,8 +423,9 @@ describe("CI and quickstart contract", () => {
     expect(suite).toContain("skipIf(!chromeAvailable && !process.env.CI)");
   });
 
-  test("the README quickstart tells users to open the printed URL", async () => {
-    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
-    expect(readme).toMatch(/open the URL it prints/i);
+  test("the README tells users that the explorer prints its address", async () => {
+    const readme = await readFile(join(import.meta.dir, "..", "README.md"), "utf8");
+    expect(readme).toContain("vp run component-explorer:serve");
+    expect(readme).toMatch(/`serve` prints a private address/);
   });
 });

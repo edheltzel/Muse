@@ -45,21 +45,15 @@ Render or serve a folder containing `plan.md` or `plan.mdx`. Poncho is the defau
 
 **Only render or serve trusted MDX.** It runs code with your permissions. Use `.md` for plain Markdown. Interactive plans and recaps retain their review controls, saved state, diagrams and approvals.
 
-This repository includes a complete component-library fixture that acts like a style guide for the interactive plan system.
+The component explorer shows every document part with a live example, search, filters and MDX you can copy:
 
 ```bash
 vp install
-vp run component-explorer:render
 vp run component-explorer:serve
+vp run component-explorer:render
 ```
 
-The serve command prints the review URL. Open the URL it prints: it asks for port 7375, but if that port is busy it picks a free one and prints that instead.
-
-```text
-Muse plan review: http://127.0.0.1:7375/
-```
-
-The explorer includes every current MDX component, search and family filters, copyable MDX source, a realistic launch-readiness use case, light/dark themes, Mermaid rendering, review questions, checklist state, and an approval gate.
+`serve` prints a private address on port 7375. Open it in a browser. It shows a temporary copy, so you can try comments, questions, the checklist and approval without changing the repository. `render` writes `dist/component-explorer.html`, one file that works offline.
 
 ## Quick examples
 
@@ -248,24 +242,6 @@ The browser page supports:
 The review bridge binds to `127.0.0.1` only and prints its real URL (`http://127.0.0.1:<port>/`). With no port argument it picks a free port; if a requested port is busy it falls back to a free one. Every request must carry a loopback `Host` header (`127.0.0.1`, `localhost`, `[::1]` on the server's port); anything else gets 403, which blocks DNS rebinding. Every mutating request must also send `Content-Type: application/json` and an `Origin` header that exactly matches the bridge's loopback origin; a missing, foreign, or opaque (`null`) `Origin` is rejected with 403. CLI clients must set `Origin: http://127.0.0.1:<port>` themselves. `Wireframe` and `StateGallery` bodies are checked against an inert-HTML allowlist when the plan loads: no scripts, embedded documents, event handlers, `data:` or `javascript:` links, or `url()` in styles.
 
 Review mutations and approval publication are atomic against concurrent live `muse` processes: an OS-backed file lock serializes writers, and one pointer replacement publishes a complete state/handoff generation. This is a live-process atomicity guarantee, not crash durability. `muse` does not `fsync` files or directories, so power loss or an OS crash may still lose the latest filesystem writes; the next operation revalidates the surviving generation before using it.
-
-## Component library fixture
-
-Use the checked-in component explorer when you want to inspect the whole component system, filter by purpose, and copy a working MDX example:
-
-```bash
-vp run component-explorer:render
-vp run component-explorer:serve
-```
-
-It covers:
-
-- overview components: `PlanSummary`, `StatusDashboard`,
-- planning and diagram components: `DecisionMatrix`, `ArchitectureDiagram`, `ImplementationTimeline`, `RiskRegister`,
-- evidence components: `FileMap`, `FileTree`, `AnnotatedCode`, `DiffTabs`, `Tabs`,
-- contract components: `ApiSurface`, `DataModel`, `Table`,
-- product components: `Wireframe`, `BeforeAfter`, `StateGallery`,
-- review controls: `Callout`, `QuestionForm`, `Checklist`, `ApprovalGate`, `CommentAnchor`.
 
 ## Development stack
 
