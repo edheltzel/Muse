@@ -11,6 +11,7 @@ import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setRevi
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { findPassage } from "./passage";
+import { decisionLog, describeDecision } from "./decision-log";
 import { hasReviewMarkSyntax, prepareReview, reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
 import { validateAgentHandoff, type AgentHandoff } from "./schema";
@@ -20,7 +21,7 @@ export function version(text: string) {
 }
 
 export interface Feedback extends Picked {
-  action: "comment" | "suggest" | "reply" | "resolve" | "block" | "answer" | "check" | "approve" | "done";
+  action: "comment" | "suggest" | "reply" | "resolve" | "block" | "answer" | "why" | "check" | "approve" | "done";
   message: string;
   targetId?: string;
   intent?: string;
@@ -45,23 +46,33 @@ export interface SavedFeedback {
   handoff?: { json: string; markdown: string };
 }
 
-function applyValue(text: string, { action, targetId, message }: Feedback, parts: ReviewParts) {
+function applyValue(text: string, { action, targetId, message }: Feedback, parts: ReviewParts, author: string) {
   if (action === "check") {
     if (!parts.checks.some((item) => item.id === targetId)) throw new Error("This checklist item is not in the document.");
     return setReviewValue(text, "checklist", targetId!, message === "true" ? true : undefined);
   }
   const question = parts.questions.find((item) => item.id === targetId);
   if (!question) throw new Error("This question is not in the document.");
-  if (question.options && message && !question.options.includes(message)) throw new Error("Choose one of the listed options.");
+  if (action === "answer" && question.options && message && !question.options.includes(message)) throw new Error("Choose one of the listed options.");
   const answer = message.trim();
   if (hasReviewMarkSyntax(answer)) throw new Error("Use plain text without review marks.");
-  return setReviewValue(text, "answers", question.id, answer || undefined);
+  const data = readReviewData(text);
+  if (action === "why") {
+    const decision = Object.hasOwn(data.decisions, question.id) ? data.decisions[question.id] : undefined;
+    if (!decision) throw new Error("Answer the question first.");
+    return setReviewValue(text, "decisions", question.id, { by: decision.by, at: decision.at, ...(answer ? { why: answer } : {}) });
+  }
+  const before = Object.hasOwn(data.answers, question.id) ? data.answers[question.id] : undefined;
+  if (before === (answer || undefined)) return text;
+  // A reason belongs to one answer, so it goes when the answer changes.
+  const next = setReviewValue(text, "answers", question.id, answer || undefined);
+  return setReviewValue(next, "decisions", question.id, answer ? { by: author, at: new Date().toISOString() } : undefined);
 }
 
 function setMeta(text: string, id: string, change: CommentMeta) {
   const meta = readCommentMeta(text);
-  const { intent, blocks, target } = { ...(Object.hasOwn(meta, id) ? meta[id] : {}), ...change };
-  const saved = { ...(intent ? { intent } : {}), ...(blocks === false ? { blocks } : {}), ...(target ? { target } : {}) };
+  const { intent, blocks, target, resolution } = { ...(Object.hasOwn(meta, id) ? meta[id] : {}), ...change };
+  const saved = { ...(intent ? { intent } : {}), ...(blocks === false ? { blocks } : {}), ...(target ? { target } : {}), ...(resolution ? { resolution } : {}) };
   return setReviewValue(text, "muse", id, Object.keys(saved).length ? saved : undefined);
 }
 
@@ -112,7 +123,7 @@ function builtTarget(text: string, file: string, { action, place, part, lines }:
 
 function applyFeedback(text: string, file: string, input: Feedback, { parts, content }: ReviewedPage, author: string) {
   const { action, targetId, intent } = input;
-  if (action === "answer" || action === "check") return applyValue(text, input, parts);
+  if (action === "answer" || action === "why" || action === "check") return applyValue(text, input, parts, author);
   if (action === "block") {
     if (!targetId || !reviewableIds(text, file).has(targetId)) throw new Error("The target is not a review comment in this document.");
     return setMeta(text, targetId, { blocks: input.blocks !== false });
@@ -121,7 +132,12 @@ function applyFeedback(text: string, file: string, input: Feedback, { parts, con
   const id = "c" + randomUUID().replaceAll("-", "");
   const target = action === "comment" || action === "suggest" ? builtTarget(text, file, input, content) : undefined;
   const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, target ? { ...input, place: undefined } : input, id, author));
-  if (next === text || action === "reply" || action === "resolve") return next;
+  if (next === text || action === "reply") return next;
+  if (action === "resolve") {
+    const note = input.message.trim().replace(/\s*\n\s*/g, " ");
+    if (hasReviewMarkSyntax(note)) throw new Error("Use plain text without review marks.");
+    return setMeta(next, targetId!, { resolution: { by: author, at: new Date().toISOString(), ...(note ? { note } : {}) } });
+  }
   return setMeta(next, id, { target, intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
 }
 
@@ -150,7 +166,7 @@ function createHandoff(file: string, text: string, items: ReviewItem[], parts: R
     planPath: file,
     approvedAt: new Date().toISOString(),
     approvedScope: parts.scope,
-    decisions: parts.decisions,
+    decisions: [...parts.decisions, ...decisionLog(parts, readReviewData(text)).map(describeDecision)],
     answers: readReviewData(text).answers,
     implementationEntry: file,
     approvalDigest: version(text),

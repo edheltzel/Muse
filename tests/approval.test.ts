@@ -73,7 +73,7 @@ describe("approval", () => {
     expect(JSON.parse(await readFile(handoff!.json, "utf8"))).toMatchObject({
       planSlug: "minimal-plan",
       approvedScope: ["Write the plan (done)", "Review it (current)"],
-      decisions: ["Plan format: Local MDX"],
+      decisions: ["Plan format: Local MDX", expect.stringMatching(/^Which runtime do we use\? Bun \(not Node\) - Reviewer, /)],
       answers: { runtime: "Bun" },
       verification: ["Schema validates", "Page renders"],
       openRisks: ["Review stalls: Name one reviewer (likelihood Medium, impact High)"],
@@ -153,7 +153,7 @@ describe("comments", () => {
     const file = await reviewFile(plain, "plan.md");
     const first = await saveReview(file, comment("A careful launch.", "Why?", { intent: "question" }));
     const [{ id }] = first.items;
-    expect(first.items[0]).toMatchObject({ anchor: "A careful launch.", intent: "question", blocks: true, requiredAction: "answer", status: "open", owner: "agent", text: "Why?" });
+    expect(first.items[0]).toMatchObject({ anchor: "A careful launch.", intent: "question", blocks: true, requiredAction: "answer_without_editing", status: "open", owner: "agent", text: "Why?" });
     const off = await saveReview(file, { action: "block", targetId: id, message: "", blocks: false });
     expect(off.items[0]).toMatchObject({ blocks: false, intent: "question" });
     expect(off.readiness).toEqual({ blockers: [], notes: 1 });

@@ -85,7 +85,7 @@ const PROTECTED_LEAVES = new Set([
 const JSX_ELEMENTS = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 
 /** Endmatter keys Muse adds next to RFM's `comments` and `suggestions`. */
-export const MUSE_KEYS: ReadonlySet<string> = new Set(["answers", "checklist", "muse"]);
+export const MUSE_KEYS: ReadonlySet<string> = new Set(["answers", "checklist", "decisions", "muse"]);
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

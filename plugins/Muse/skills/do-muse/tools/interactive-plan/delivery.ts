@@ -31,7 +31,7 @@ const shellQuote = (path: string) => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'$
 export const watchCommand = (file: string) => `muse watch ${shellQuote(file)} --json`;
 
 const ACTION: Record<string, string> = {
-  fix: "fix this", apply_or_decline: "apply this or say why not", answer: "answer this, do not edit the document for it",
+  fix: "fix this", apply_or_decline: "apply this or say why not", answer_without_editing: "answer this, do not edit the document for it",
   consider: "consider this", do: "do this", none: "nothing to do",
 };
 

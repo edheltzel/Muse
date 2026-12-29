@@ -38,11 +38,11 @@ export async function readReview(path: string) {
 
 /** `muse reply` and `muse resolve`. */
 export async function runThreadCommand(action: "reply" | "resolve", args: string[]): Promise<void> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { message: { type: "string" }, author: { type: "string" }, json: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { message: { type: "string" }, author: { type: "string" }, note: { type: "string" }, json: { type: "boolean" } } });
   const [path, targetId] = positionals;
-  if (positionals.length !== 2 || (action === "reply") !== (values.message !== undefined)) {
-    throw new Error(action === "reply" ? "Usage: muse reply <file> <comment id> --message <text> [--author name] [--json]" : "Usage: muse resolve <file> <comment id> [--json]");
+  if (positionals.length !== 2 || (action === "reply") !== (values.message !== undefined) || (action === "reply" && values.note !== undefined)) {
+    throw new Error(action === "reply" ? "Usage: muse reply <file> <comment id> --message <text> [--author name] [--json]" : "Usage: muse resolve <file> <comment id> [--note text] [--author name] [--json]");
   }
-  const changed = await changeThread({ action, path, id: targetId, message: values.message, author: values.author });
+  const changed = await changeThread({ action, path, id: targetId, message: values.message ?? values.note, author: values.author });
   console.log(values.json ? JSON.stringify(changed) : `${action === "reply" ? "Replied to" : "Resolved"} ${targetId} in ${changed.path}`);
 }

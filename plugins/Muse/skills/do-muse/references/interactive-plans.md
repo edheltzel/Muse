@@ -17,14 +17,14 @@ Put `title`, `slug` and `kind` (`plan` or `recap`) in the frontmatter. `canvas.m
 `muse open <file or folder> --json` opens the page and waits. When the reviewer finishes it prints `{ "events": [event], "timedOut": false, "nextSequence": 2 }`. The event has:
 
 - `outcome`: `approved`, `approved_with_notes` or `changes_requested`. It is absent when the reviewer finished without approving and nothing blocks. That is not approval.
-- `items`: every comment with `id`, `anchor`, `intent`, `blocks`, `requiredAction`, `status`, `owner`, `text` and `replies`.
+- `items`: every comment. `requiredAction` says what it asks for. `answer_without_editing` means a question: reply, and do not change the document for it. Each has `id`, `anchor`, `intent`, `blocks`, `requiredAction`, `status`, `owner`, `text` and `replies`.
 - `handoff`: the two file paths, after approval.
 
 If your shell limits how long a command may run, add `--timeout <seconds>`. A wait that ends without feedback prints `"timedOut": true` and exits with 1. The page stays open, so continue with `muse watch <file> --json --timeout <seconds>`, which also returns feedback sent in between.
 
 The page stays open after the reviewer sends feedback, and shows what you do with it. When you finish a round, say so: `muse report <file> <sequence> done`. Use `stopped` when you did not finish, or `failed` when you could not, with `--note "<one sentence>"`. Then wait again with `muse watch`. Only approval ends the review.
 
-After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id>` when it is fully done. Both update the open page.
+After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id> --note "<what was done>"` when it is fully done. Both update the open page.
 
 If the `muse_` MCP tools are available, use them instead of these commands: `muse_open_document`, then `muse_watch_review_events` until it returns events.
 

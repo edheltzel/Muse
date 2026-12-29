@@ -1,6 +1,6 @@
 import { stringify } from "yaml";
 
-import type { ReviewData } from "../../../../components/review-context";
+import type { Decision, ReviewData } from "../../../../components/review-context";
 import { readTarget, type Target } from "./anchoring";
 import { isPlainObject, MUSE_KEYS, splitReviewEndmatter } from "./review-layer";
 
@@ -12,6 +12,13 @@ export interface CommentMeta {
   intent?: Intent;
   blocks?: boolean;
   target?: Target;
+  resolution?: Resolution;
+}
+
+export interface Resolution {
+  by: string;
+  at: string;
+  note?: string;
 }
 
 export function isIntent(value: unknown): value is Intent {
@@ -37,6 +44,10 @@ export function readReviewData(text: string): ReviewData {
   return {
     answers: readValues(parsed?.answers, (entry) => (typeof entry === "string" ? entry : typeof entry === "number" ? String(entry) : undefined)),
     checklist: readValues(parsed?.checklist, (entry) => (typeof entry === "boolean" ? entry : undefined)),
+    decisions: readValues(parsed?.decisions, (entry): Decision | undefined =>
+      isPlainObject(entry) && typeof entry.by === "string" && typeof entry.at === "string"
+        ? { by: entry.by, at: entry.at, ...(typeof entry.why === "string" ? { why: entry.why } : {}) }
+        : undefined),
   };
 }
 
@@ -48,6 +59,9 @@ export function readCommentMeta(text: string): Record<string, CommentMeta> {
       ...(isIntent(entry.intent) ? { intent: entry.intent } : {}),
       ...(typeof entry.blocks === "boolean" ? { blocks: entry.blocks } : {}),
       ...(target ? { target } : {}),
+      ...(isPlainObject(entry.resolution) && typeof entry.resolution.by === "string" && typeof entry.resolution.at === "string"
+        ? { resolution: { by: entry.resolution.by, at: entry.resolution.at, ...(typeof entry.resolution.note === "string" ? { note: entry.resolution.note } : {}) } }
+        : {}),
     };
   });
 }
@@ -70,7 +84,7 @@ export function editWithoutMuseData(text: string, edit: (text: string) => string
 }
 
 /** Set one saved value, or remove it with `undefined`. */
-export function setReviewValue(text: string, key: "answers" | "checklist" | "muse", id: string, value: string | boolean | CommentMeta | undefined): string {
+export function setReviewValue(text: string, key: "answers" | "checklist" | "decisions" | "muse", id: string, value: string | boolean | CommentMeta | Decision | undefined): string {
   const { body, parsed } = splitReviewEndmatter(text);
   const { [key]: current, ...rest } = parsed ?? {};
   const values = { ...(isPlainObject(current) ? current : {}) };

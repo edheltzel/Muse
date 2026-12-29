@@ -38,6 +38,12 @@ export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
               </label>
             ))}
             {saved !== undefined && !options.includes(saved) ? <p className="muse-part__note">Saved answer is no longer an option: {saved}</p> : null}
+            {page.live ? (
+              <label className="muse-part__question muse-part__why">
+                <span>Why? <Policy required={false} /></span>
+                <textarea rows={1} data-why={item.id} defaultValue={Object.hasOwn(page.data.decisions, item.id) ? page.data.decisions[item.id].why : undefined} autoComplete="off" />
+              </label>
+            ) : null}
             {status}
           </fieldset>
         );

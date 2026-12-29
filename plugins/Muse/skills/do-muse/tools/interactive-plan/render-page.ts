@@ -1,4 +1,5 @@
 import { watchCommand } from "./delivery";
+import { decisionLog, decisionLogHtml } from "./decision-log";
 import { feedbackPanel, feedbackScript, feedbackStyles } from "./document-client";
 import { diagramScript } from "./diagram-client";
 import { explorerScript } from "./explorer-client";
@@ -110,7 +111,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const rendered = await renderContent(body, input.format, path, offset, review).catch((error: unknown) => {
     throw planParseError(error, path, offset);
   });
-  const content = renderReview(rendered, view);
+  const content = renderReview(rendered, view, decisionLogHtml(decisionLog(review.parts, review.data)));
   assertUniqueBlockIds(content);
   const ready = readiness(items, review.parts, review.data);
   const scripts = [THEME_SCRIPT];

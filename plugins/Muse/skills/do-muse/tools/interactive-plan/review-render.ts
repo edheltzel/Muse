@@ -1,7 +1,8 @@
 import { collectHtmlIds } from "./schema";
 import { extractRoughdraftReviewIndex, type RfmReviewItem } from "../../../../vendor/rfm/src/index";
 import { describeTarget, readSpots, resolveTarget, type Placement } from "./anchoring";
-import type { Intent } from "./review-data";
+import { dayAndTime } from "./decision-log";
+import type { Intent, Resolution } from "./review-data";
 import type { ReviewItem } from "./review-readiness";
 import { escapeHtml } from "./shared";
 import { liftReviewLayer, type LiftedReviewLayer, type ReviewSpan } from "./review-layer";
@@ -11,6 +12,9 @@ export const reviewStyles = `
 .muse-review-badge { cursor: pointer; margin-inline: .25em; padding: .2em .55em; background: var(--soft); color: var(--ink); border: 1px solid var(--edge); border-radius: 1em; }
 .muse-review-note, .muse-review-warning { display: block; margin-block: .5rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .muse-review-meta { display: flex; flex-wrap: wrap; gap: .5rem; font-size: .9em; }
+.muse-decisions ol { padding: 0; list-style: none; }
+.muse-decisions li { padding-block: 12px; border-top: 1px solid var(--line); }
+.muse-decisions li p { margin: 2px 0; overflow-wrap: anywhere; }
 .muse-review-summary-list { list-style: none; padding: 0; }
 .muse-review-summary-list > li { display: flex; gap: 1rem; border-top: 1px solid var(--line); padding-block: 1rem; }
 .muse-review-summary-list > li > div { min-width: 0; overflow-wrap: anywhere; }
@@ -143,7 +147,7 @@ function reviewableItems(text: string, lifted: LiftedReviewLayer): { marks: Revi
   return { marks, items: index.items.filter((item) => live.has(item) || item.offset >= endmatterStart) };
 }
 
-const ENDMATTER_KEY = /^(?:answers|checklist|muse):/m;
+const ENDMATTER_KEY = /^(?:answers|checklist|decisions|muse):/m;
 
 function mayHoldReviewData(text: string): boolean {
   return hasReviewMarkSyntax(text) || text.includes("comments:") || ENDMATTER_KEY.test(text);
@@ -179,11 +183,12 @@ export function reviewTitle(title: string, view?: ReviewLayerView): string {
   });
 }
 
-export function renderReview(html: string, view?: ReviewLayerView): string {
-  if (!view) return html;
+/** `record` is the decision log, which stands between the document and its comments. */
+export function renderReview(html: string, view?: ReviewLayerView, record = ""): string {
+  if (!view) return html + record;
   const prefix = reviewIdPrefix("muse-review", collectHtmlIds(html));
   const content = placeTargets(resolveReviewMarks(html, view, prefix), view, prefix);
-  return content + reviewSummaryHtml(view, prefix, "Review notes", content);
+  return content + record + reviewSummaryHtml(view, prefix, "Review notes", content);
 }
 
 /** Puts the badge of each comment on built text where that text is now. */
@@ -373,6 +378,11 @@ function plural(count: number, one: string, many: string): string {
   return count ? `${count} ${count === 1 ? one : many}` : "";
 }
 
+function resolvedText(resolution: Resolution | undefined): string {
+  if (!resolution) return "Resolved";
+  return escapeHtml(`Resolved by ${resolution.by}, ${dayAndTime(resolution.at)}${resolution.note ? `: ${resolution.note.replace(/\.$/, "")}` : ""}`);
+}
+
 export function reviewSummaryHtml(view: ReviewLayerView | undefined, prefix: string, title: string, renderedHtml: string): string {
   if (!view || (view.threads.length === 0 && view.warnings.length === 0)) return "";
   const marked = new Set(view.marks.flatMap((mark) => mark.items));
@@ -381,7 +391,7 @@ export function reviewSummaryHtml(view: ReviewLayerView | undefined, prefix: str
     const item = view.items?.[thread.number - 1];
     const label = escapeHtml(thread.root.anchorText ?? (item?.target ? describeTarget(item.target) : marked.has(thread.root) ? `Line ${thread.root.line}` : "The document"));
     const moved = view.placements?.get(thread.number)?.status === "moved" ? `<p class="muse-review-warning">This spot may have changed since the comment.</p>` : "";
-    const effect = item?.status === "open" ? item.blocks ? "Blocks approval" : "Doesn't block approval" : "Resolved";
+    const effect = item?.status === "open" ? item.blocks ? "Blocks approval" : "Doesn't block approval" : resolvedText(item?.resolution);
     const meaning = item ? `<p class="muse-review-meaning">${INTENT_LABELS[item.intent]}. ${effect}.</p>` : "";
     const blocks = item?.status === "open" ? ` data-blocks="${item.blocks}"` : "";
     const target = `${prefix}-mark-${thread.number}`;
@@ -392,10 +402,18 @@ export function reviewSummaryHtml(view: ReviewLayerView | undefined, prefix: str
   };
   const list = (threads: ReviewThread[]) => threads.length ? `<ol class="muse-review-summary-list">${threads.map(row).join("")}</ol>` : "";
   const isUnplaced = (thread: ReviewThread) => view.placements?.get(thread.number)?.status === "orphaned";
-  const unplaced = list(view.threads.filter(isUnplaced));
+  const groupOf = (thread: ReviewThread) => {
+    if (isUnplaced(thread)) return "unplaced";
+    const item = view.items?.[thread.number - 1];
+    return item?.answered === undefined || item.status === "resolved" ? "comments" : item.answered ? "answered" : "unanswered";
+  };
+  const group = (name: string, heading: string, lead = "") => {
+    const found = list(view.threads.filter((thread) => groupOf(thread) === name));
+    return found && `<h3>${heading}</h3>${lead}${found}`;
+  };
   const suggestions = view.threads.filter((thread) => thread.root.kind === "suggestion").length;
   const counts = [plural(view.threads.length - suggestions, "comment", "comments"), plural(suggestions, "suggestion", "suggestions")].filter(Boolean).join(", ");
   const lead = counts ? `<p>${counts} in the source file.</p>` : "";
   const warnings = view.warnings.length ? `<div class="muse-review-warnings">${warningsHtml(view.warnings)}</div>` : "";
-  return `<section class="doc muse-review-summary" id="${prefix}-summary" aria-labelledby="${prefix}-summary-title"><h2 id="${prefix}-summary-title">${escapeHtml(title)}</h2>${lead}${warnings}${list(view.threads.filter((thread) => !isUnplaced(thread)))}${unplaced && `<h3>Unplaced</h3><p>What these comments were about is no longer in the document.</p>${unplaced}`}</section>`;
+  return `<section class="doc muse-review-summary" id="${prefix}-summary" aria-labelledby="${prefix}-summary-title"><h2 id="${prefix}-summary-title">${escapeHtml(title)}</h2>${lead}${warnings}${list(view.threads.filter((thread) => groupOf(thread) === "comments"))}${group("unanswered", "Questions without an answer")}${group("answered", "Answered questions")}${group("unplaced", "Unplaced", "<p>What these comments were about is no longer in the document.</p>")}</section>`;
 }

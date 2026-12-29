@@ -72,7 +72,7 @@ const TOOLS: Record<string, Tool> = {
     },
   },
   muse_reply_to_comment: {
-    description: "Answer a comment. An open page shows the reply.",
+    description: "Answer a comment. An open page shows the reply. When requiredAction is answer_without_editing, reply and leave the document as it is.",
     properties: { documentPath: path, commentId: { type: "string", description: "The id of the comment." }, message: { type: "string", description: "What you did, or your answer." }, author: { type: "string", description: "Your name. Default Agent." } },
     required: ["documentPath", "commentId", "message"],
     run: ({ documentPath, commentId, message, author }) =>
@@ -80,9 +80,10 @@ const TOOLS: Record<string, Tool> = {
   },
   muse_mark_resolved: {
     description: "Mark a comment or suggestion as resolved. Reply first when the reviewer should know what changed.",
-    properties: { documentPath: path, commentId: { type: "string", description: "The id of the comment." } },
+    properties: { documentPath: path, commentId: { type: "string", description: "The id of the comment." }, note: { type: "string", description: "What was done, in one sentence." }, author: { type: "string", description: "Your name. Default Agent." } },
     required: ["documentPath", "commentId"],
-    run: ({ documentPath, commentId }) => changeThread({ action: "resolve", path: String(documentPath), id: String(commentId) }),
+    run: ({ documentPath, commentId, note, author }) =>
+      changeThread({ action: "resolve", path: String(documentPath), id: String(commentId), message: note as string | undefined, author: author as string | undefined }),
   },
   muse_report_status: {
     description: "Tell the reviewer what became of feedback you received. The page shows it.",
