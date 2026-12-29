@@ -32,6 +32,8 @@ If the `muse_` MCP tools are available, use them instead of these commands: `mus
 
 Pages are served by a background server that `open` starts and that ends after 30 unused minutes. `muse status`, `muse stop` and `muse doctor` show, end and check it. MDX files that import local modules keep the loaded version until `muse stop`.
 
+Muse saves a version each time the reviewer sends or approves. Before a large rewrite, save one yourself: `muse checkpoint <file> --summary "<what this is>"`. `muse versions <file>` lists them and `muse restore <file> <number>` puts one back; the current text is saved first, so nothing is lost. They are in `.muse-review/`, which git ignores.
+
 Comments block approval unless the reviewer marks them "Doesn't block". Required questions and checklist items block until done.
 
 The handoff's `approvalDigest` is the SHA-256 of the approved file. If `shasum -a 256 plan.mdx` gives another value, the file changed after approval, so ask again.

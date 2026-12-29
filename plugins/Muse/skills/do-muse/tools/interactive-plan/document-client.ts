@@ -33,6 +33,7 @@ ${kindFields}
 <label><span data-passage-label>Comment</span><textarea rows="3" data-passage-message></textarea></label>
 ${kindFields}
 <button class="btn-primary" data-passage-comment>Comment</button> <button type="button" class="btn" data-passage-suggest aria-pressed="false">Suggest a replacement</button> <button type="button" class="btn" data-passage-close>Close</button>
+<div data-conflict hidden><p>This text changed while you wrote. Your comment is not sent.</p><div class="muse-conflict"><div><h3>When you wrote</h3><p data-conflict-before></p></div><div><h3>Now</h3><p data-conflict-now></p></div></div><button type="button" class="btn" data-conflict-move>Comment on the new text</button></div>
 <div data-unsent hidden><p>You have text that is not sent.</p><button type="button" class="btn" data-keep>Keep editing</button> <button type="button" class="btn" data-discard>Discard</button></div>
 <p role="status" data-passage-result></p>
 </form>
@@ -44,6 +45,9 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-passage blockquote { white-space: pre-line; max-height: 5lh; margin: 0; padding-left: 12px; overflow: auto; border-left: 2px solid var(--ink); color: var(--muted); font-size: 14px; }
 .muse-passage label:not(.muse-part__choice) { margin-block: 10px; }
 .muse-passage [data-unsent] { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.muse-conflict { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+.muse-conflict > div { min-width: 0; overflow-wrap: anywhere; padding-left: 10px; border-left: 2px solid var(--line); }
+.muse-conflict h3 { margin: 0; font-size: 13px; }
 .muse-passage p { margin: 6px 0 0; }
 .muse-passage [hidden] { display: none !important; }
 .muse-pick-hint { position: fixed; inset: auto 0 0; z-index: 11; margin: 0; padding: 12px 16px; background: var(--ink); color: var(--page); text-align: center; }
@@ -117,22 +121,36 @@ export const feedbackScript = `(() => {
     last = run.catch(() => {});
     return run;
   }
-  const post = body => queue(async () => {
+  const postOnce = body => queue(async () => {
     const response = await fetch(location.pathname, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, version: document.body.dataset.version })
     });
-    if (!response.ok) throw new Error(await response.text());
+    if (!response.ok) throw Object.assign(new Error(await response.text()), { status: response.status });
     const saved = await response.json();
     document.body.dataset.version = saved.fileVersion;
     showReadiness(saved.readiness);
   });
+
+  /** Someone else saved first. Most changes do not depend on what they wrote, so they go on top of it. */
+  const post = async body => {
+    try {
+      return await postOnce(body);
+    } catch (problem) {
+      if (problem.status !== 409 || ['answer', 'why', 'done', 'approve'].includes(body.action)) throw problem;
+      await refresh();
+      return postOnce(body);
+    }
+  };
 
   const controls = () => [...article.querySelectorAll('[data-answer], [data-why], [data-check], [data-reply-to]')];
   const idOf = control => control.dataset.answer || control.dataset.why || control.dataset.check;
   const keyOf = control => control.dataset.replyTo ? 'reply:' + control.dataset.replyTo
     : (control.dataset.answer ? 'answer:' : control.dataset.why ? 'why:' : 'check:') + idOf(control) + ':' + (control.type === 'radio' ? control.value : '');
   const statusOf = control => article.querySelector('[data-saved="' + (idOf(control)) + '"]');
+  /** The saved text an unsent one started from. */
+  const bases = new WeakMap();
+  const savers = new WeakMap();
   /** Text and choices the file does not have yet, and where the reader is typing. */
   function takeDrafts() {
     const active = document.activeElement;
@@ -142,7 +160,7 @@ export const feedbackScript = `(() => {
       const focused = control === active;
       const edited = text && control.value !== control.defaultValue;
       if (!focused && !pending && !edited) return [];
-      return [{ key: keyOf(control), text, edited, value: control.value, checked: control.checked, pending, status: pending ? statusOf(control).textContent : '',
+      return [{ key: keyOf(control), text, edited, base: bases.get(control) ?? control.defaultValue, value: control.value, checked: control.checked, pending, status: pending ? statusOf(control).textContent : '',
         focus: focused ? [control.selectionStart, control.selectionEnd] : null }];
     });
   }
@@ -157,7 +175,10 @@ export const feedbackScript = `(() => {
         }
         continue;
       }
-      if (draft.edited) control.value = draft.value;
+      if (draft.edited) {
+        control.value = draft.value;
+        bases.set(control, draft.base);
+      }
       else if (draft.pending) control.checked = draft.checked;
       if (draft.pending) statusOf(control).textContent = draft.status;
       if (draft.focus && document.activeElement !== control) {
@@ -338,10 +359,35 @@ ${chatScript}
       }
       return true;
     } catch (error) {
-      result.textContent = error.message;
+      result.textContent = error.status === 409 ? 'The document changed just before you sent this. Nothing was sent. Look at what is new, then send it again.' : error.message;
       busy = false;
+      if (error.status === 409) await refresh();
     }
     return false;
+  }
+
+  function showAnswerConflict(control) {
+    const status = statusOf(control);
+    const theirs = control.defaultValue;
+    const choose = (label, value) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: label });
+      button.onclick = () => {
+        bases.delete(control);
+        unsaved.delete(idOf(control));
+        control.value = value;
+        status.textContent = '';
+        savers.get(control)();
+      };
+      return button;
+    };
+    unsaved.add(idOf(control));
+    const columns = Object.assign(document.createElement('div'), { className: 'muse-conflict' });
+    for (const [title, value] of [['Yours', control.value], ['Theirs', theirs || '(empty)']]) {
+      const side = document.createElement('div');
+      side.append(Object.assign(document.createElement('h3'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: value }));
+      columns.append(side);
+    }
+    status.replaceChildren('Someone else changed this answer. Yours is not saved.', columns, choose('Keep mine', control.value), ' ', choose('Take theirs', theirs));
   }
 
   function enhance(block) {
@@ -352,6 +398,8 @@ ${chatScript}
         if (swapping || ended || (text && control.value === control.defaultValue && !unsaved.has(id))) return;
         const { value } = control;
         const say = text => { const status = statusOf(control); if (status) status.textContent = text; };
+        const base = bases.get(control);
+        if (text && base !== undefined && base !== control.defaultValue && value !== control.defaultValue) return showAnswerConflict(control);
         say('Saving…');
         unsaved.add(id);
         try {
@@ -366,11 +414,19 @@ ${chatScript}
             why.value = why.defaultValue = '';
           }
           if (!control.dataset.check) await updateDecisions().catch(() => {});
+          bases.delete(control);
         } catch (error) {
+          if (error.status === 409) {
+            // Read what they wrote, then save again. If they changed this same field, that asks first.
+            await refresh();
+            const current = controls().find(other => keyOf(other) === keyOf(control));
+            return current ? savers.get(current)() : undefined;
+          }
           say('Not saved. ' + error.message);
         }
       };
       // Text put back after an update is not an edit to the browser, so it needs the blur.
+      savers.set(control, save);
       control.addEventListener(text ? 'blur' : 'change', save);
     });
     block.querySelectorAll('[data-muse-nodes]').forEach(root => {
@@ -501,12 +557,44 @@ ${chatScript}
     inPopover('passage-suggest').hidden = Boolean(next.nodes || next.lines);
     inPopover('part').replaceChildren(...(next.nodes ?? []).map(({ id, label }) => new Option(id ? label : 'The whole diagram', id, false, id === next.part.node)));
     inPopover('unsent').hidden = true;
+    inPopover('conflict').hidden = true;
     inPopover('passage-result').textContent = '';
     inPopover('passage-message').value = '';
     suggest(false);
     if (!popover.matches(':popover-open')) popover.showPopover();
     placePopover();
     if (next.range instanceof Range && CSS.highlights) CSS.highlights.set('muse-passage', new Highlight(next.range));
+  }
+  /** The block that shares most words with the one the comment was about. */
+  function closestLeaf(text) {
+    const words = new Set(text.toLowerCase().match(/[\\p{L}\\p{N}]+/gu));
+    const score = leaf => {
+      const other = new Set(leafText(leaf).toLowerCase().match(/[\\p{L}\\p{N}]+/gu));
+      return [...words].filter(word => other.has(word)).length / Math.max(1, words.size, other.size);
+    };
+    const best = leaves().map(leaf => ({ leaf, score: score(leaf) })).sort((a, b) => b.score - a.score)[0];
+    return best?.score >= 0.3 ? best.leaf : null;
+  }
+  function showPassageConflict() {
+    const { place } = passage;
+    if (!place || everyLeaf().filter(leaf => leafText(leaf) === place.block)[place.nth]) return;
+    const leaf = closestLeaf(place.block);
+    inPopover('conflict').hidden = false;
+    inPopover('conflict-before').textContent = place.block;
+    inPopover('conflict-now').textContent = leaf ? leafText(leaf) : 'This text is gone.';
+    inPopover('conflict-move').hidden = !leaf;
+    inPopover('passage-result').textContent = '';
+    inPopover('conflict-move').onclick = () => {
+      const range = document.createRange();
+      range.selectNodeContents(leaf);
+      passage = passageOf(range);
+      inPopover('quote').textContent = passage.quote;
+      inPopover('conflict').hidden = true;
+      if (CSS.highlights) CSS.highlights.set('muse-passage', new Highlight(range));
+      placePopover();
+      inPopover('passage-message').focus();
+    };
+    placePopover();
   }
   function closePassage() {
     if (popover.matches(':popover-open')) popover.hidePopover();
@@ -611,7 +699,7 @@ ${chatScript}
     event.preventDefault();
     const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place, part: passage.part, lines: passage.lines,
       intent: suggesting ? undefined : inPopover('intent').value, blocks: !inPopover('nonblocking').checked });
-    if (!sent) { inPopover('passage-result').textContent = result.textContent; return; }
+    if (!sent) { inPopover('passage-result').textContent = result.textContent; showPassageConflict(); return; }
     inPopover('nonblocking').checked = false;
     inPopover('intent').value = 'issue';
     getSelection().removeAllRanges();

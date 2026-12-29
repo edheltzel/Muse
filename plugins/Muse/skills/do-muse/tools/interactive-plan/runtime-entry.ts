@@ -1,4 +1,4 @@
-import { runThreadCommand } from "./agent-commands";
+import { runThreadCommand, runVersionCommand } from "./agent-commands";
 import { checkFile } from "./check";
 import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
@@ -14,6 +14,9 @@ const USAGE = `Usage:
   muse say <file> --message ...         Write to the reviewer in the chat
   muse report <file> <number> <state>   Say that feedback is done, stopped or failed
   muse render <file or folder>          Write the page to dist/
+  muse checkpoint <file> --summary ...  Save a version
+  muse versions <file>                  List the saved versions
+  muse restore <file> <version>         Put a version back; the current text is saved first
   muse check <file or folder>           Report problems in a document
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
@@ -36,6 +39,9 @@ async function run(): Promise<void> {
     case "report": return reportDelivery(args);
     case "reply":
     case "resolve": return runThreadCommand(command, args);
+    case "checkpoint":
+    case "versions":
+    case "restore": return runVersionCommand(command, args);
     case "render": {
       if (args.length !== 1) throw new Error(USAGE);
       const { indexPath, staticExportPath, parseError } = await renderPageFile(args[0]);
