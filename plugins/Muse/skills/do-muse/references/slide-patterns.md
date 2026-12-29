@@ -4,7 +4,7 @@ CSS patterns, JS engine, slide type layouts, transitions, and navigation chrome 
 
 **When to use slides:** Only when the user explicitly requests them — the `--slides` flag on an existing prompt or natural language like "as a slide deck." Never auto-select slide format.
 
-**Before generating**, read the resolved DESIGN.md, `../templates/slide-deck.html` for the working code (zoom controls, overflow, status marks) and `./libraries.md` for Mermaid theming and Chart.js.
+**Before generating**, read the resolved DESIGN.md, `../templates/slide-deck.html` for the working code (diagram, overflow, status marks) and `./libraries.md` for Mermaid theming and Chart.js.
 
 ## Planning a Deck from a Source Document
 
@@ -315,7 +315,10 @@ class SlideEngine {
     var self = this;
     // Keyboard — skip if focus is inside interactive content
     document.addEventListener('keydown', function(e) {
-      if (e.target.closest('.mermaid-wrap, .table-scroll, .code-scroll, input, textarea, [contenteditable]')) return;
+      // Keys on a drawing that has nothing to scroll would scroll the deck instead.
+      if (e.target.matches('.muse-diagram-view') && e.target.scrollHeight <= e.target.clientHeight &&
+        ['ArrowDown', 'ArrowUp', ' ', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) e.preventDefault();
+      if (e.target.closest('.muse-diagram, .table-scroll, .code-scroll, input, textarea, [contenteditable]')) return;
       if (['ArrowDown', 'ArrowRight', ' ', 'PageDown'].includes(e.key)) {
         e.preventDefault(); self.next();
       } else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) {
@@ -393,15 +396,6 @@ A single post-render function that handles all known content overflow cases. Age
 
 ```javascript
 function autoFit() {
-  // Mermaid SVGs: fill container instead of rendering at intrinsic size
-  document.querySelectorAll('.mermaid svg').forEach(function(svg) {
-    svg.removeAttribute('height');
-    svg.style.width = '100%';
-    svg.style.maxWidth = '100%';
-    svg.style.height = 'auto';
-    svg.parentElement.style.width = '100%';
-  });
-
   // KPI values: visually scale down text that overflows card width
   document.querySelectorAll('.slide__kpi-val').forEach(function(el) {
     if (el.scrollWidth > el.clientWidth) {
@@ -423,8 +417,7 @@ function autoFit() {
 }
 ```
 
-Three cases, one function:
-- **Mermaid:** SVGs render with fixed dimensions inside flex containers — force them to fill available width.
+Two cases, one function:
 - **KPI values:** Long text strings at hero scale overflow card boundaries — `transform: scale()` shrinks visually without reflow.
 - **Blockquotes:** Quotes longer than ~100 characters get proportionally smaller font. The 0.5 floor prevents unreadably small text; if it needs more than 50% shrink, it should have been a content slide.
 
@@ -590,7 +583,7 @@ Asymmetric two-panel (60/40 or 70/30). Before/after, text+diagram, text+image. E
 
 ### Diagram Slide
 
-Full-viewport Mermaid diagram. Max 8–10 nodes (presentation scale — fewer, larger than page diagrams). Node labels at 18px+, edges at 2px+. Use the zoom controls from `slide-deck.html`.
+Full-viewport Mermaid diagram. Max 8–10 nodes (presentation scale — fewer, larger than page diagrams). Node labels at 18px+, edges at 2px+.
 
 **When to use Mermaid vs CSS in slides.** Mermaid renders SVGs at a fixed size the agent can't control — node dimensions are set by the library, not by CSS. This creates a recurring problem: small diagrams (fewer than ~7 nodes, no branching) render as tiny elements floating in a huge viewport with acres of dead space. The rule:
 
@@ -598,58 +591,21 @@ Full-viewport Mermaid diagram. Max 8–10 nodes (presentation scale — fewer, l
 - **Use CSS Pipeline** (below) for simple linear flows: A → B → C → D sequences, build steps, deployment stages. CSS cards give full control over sizing, typography, and fill the viewport naturally.
 - **Never leave a small Mermaid diagram alone on a slide.** If the diagram is small, either switch to CSS, or pair it with supporting content (description cards, bullet annotations, a summary panel) in a split layout. A slide with a tiny diagram and empty space is a failed slide.
 
-**Mermaid centering fix.** When you do use Mermaid, add `display: flex; align-items: center; justify-content: center;` to `.mermaid-wrap` so the SVG centers within its container instead of hugging the top-left corner. Change `transform-origin` to `center center` so zoom radiates from the middle.
+Write the diagram like this. `muse inline` fills in the controls, which are the same as on every Muse page: zoom, fit, 1:1, expand, Ctrl and the wheel, pinch, double-click to fit, and the keys `+`, `-`, `0` and `1`.
 
 ```html
-<section class="slide slide--diagram">
+<section class="slide slide--diagram" id="slide-request-flow">
   <h2 class="slide__heading">Diagram Title</h2>
-  <div class="mermaid-wrap" style="flex:1; min-height:0;">
-    <div class="zoom-controls">
-      <button onclick="zoomDiagram(this,1.2)" title="Zoom in">+</button>
-      <button onclick="zoomDiagram(this,0.8)" title="Zoom out">&minus;</button>
-      <button onclick="resetZoom(this)" title="Reset">&#8634;</button>
-      <button onclick="openDiagramFullscreen(this)" title="Open full size in new tab">&#x26F6;</button>
+  <div class="muse-diagram" data-muse-diagram-root>
+    <div class="muse-diagram-tools" hidden></div>
+    <div class="muse-diagram-view" role="region" aria-label="Diagram Title" tabindex="0">
+      <pre class="mermaid">
+        graph TD
+          A --> B
+      </pre>
     </div>
-    <pre class="mermaid">
-      graph TD
-        A --> B
-    </pre>
   </div>
 </section>
-```
-
-**Click to expand.** Clicking anywhere on the diagram (without dragging) opens it full-size in a new browser tab. The expand button (⛶) provides the same functionality for discoverability.
-
-```css
-.slide--diagram {
-  padding: clamp(24px, 4vh, 48px) clamp(24px, 4vw, 60px);
-}
-
-.slide--diagram .slide__heading {
-  margin-bottom: clamp(8px, 1.5vh, 20px);
-}
-
-.slide--diagram .mermaid-wrap {
-  border-radius: 12px;
-  overflow: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.slide--diagram .mermaid-wrap .mermaid {
-  transform-origin: center center;
-}
-```
-
-**Auto-fit SVG to container.** Mermaid renders SVGs with fixed dimensions and an inline `max-width` style that keeps diagrams tiny inside large slides. The `autoFit()` function (see above) handles this at runtime. Keep the CSS as a belt-and-suspenders fallback:
-
-```css
-.slide--diagram .mermaid svg {
-  width: 100% !important;
-  height: auto !important;
-  max-width: 100% !important;
-}
 ```
 
 **Mermaid overrides for presentation scale** (add alongside the standard Mermaid CSS overrides from `libraries.md`):

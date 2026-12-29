@@ -25,6 +25,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style data-muse-inline="diagram-viewer"></style>
 <style>
   /* ============ THEME: DESIGN.md Poncho ============ */
   :root {
@@ -59,6 +60,12 @@
     --code-text: #eceadf;
     --blue: #7fb2ff;
     --blue-dim: color-mix(in srgb, #7fb2ff 10%, transparent);
+    /* Names the diagram viewer uses. */
+    --ink: var(--text);
+    --edge: var(--border-bright);
+    --panel: var(--bg);
+    --r: 4px;
+    --font-sans: var(--font-body);
     --font-headline: "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif;
     --font-body: "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -339,52 +346,17 @@
   }
   .slide--diagram .slide__heading { margin-bottom: clamp(8px, 1.5vh, 20px); }
 
-  .mermaid-wrap {
-    position: relative;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 24px;
-    overflow: auto;
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+  /* The viewer itself is put in by `muse inline`. */
+  .slide--diagram .muse-diagram { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .slide--diagram .muse-diagram-view {
+    flex: 1; min-height: 0; max-height: none; overscroll-behavior: contain;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   }
-  .mermaid-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
-  .mermaid-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-
-
-
-  .zoom-controls {
-    position: absolute; top: 8px; right: 8px;
-    display: flex; gap: 2px; z-index: 10;
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 6px; padding: 2px;
-  }
-  .zoom-controls button {
-    width: 28px; height: 28px; border: none; background: transparent;
-    color: var(--text-dim); font-family: var(--font-mono); font-size: 14px;
-    cursor: pointer; border-radius: 4px;
-    display: flex; align-items: center; justify-content: center;
-    transition: background 0.15s, color 0.15s;
-  }
-  .zoom-controls button:hover { background: var(--border); color: var(--text); }
-  .mermaid-wrap { cursor: grab; }
-  .mermaid-wrap.is-panning { cursor: grabbing; user-select: none; }
+  .muse-diagram-view .mermaid { display: grid; min-width: 100%; min-height: 100%; width: max-content; place-items: center; }
 
   .mermaid .nodeLabel { color: var(--text) !important; }
   .mermaid .edgeLabel { color: var(--text-dim) !important; background-color: var(--bg) !important; }
   .mermaid .edgeLabel rect { fill: var(--bg) !important; }
-  .slide--diagram .mermaid svg {
-    width: 100% !important;
-    height: auto !important;
-    max-width: 100% !important;
-  }
-
   .slide--diagram .mermaid .nodeLabel { font-size: 18px !important; }
   .slide--diagram .mermaid .edgeLabel { font-family: var(--font-mono) !important; font-size: 14px !important; }
   .slide--diagram .mermaid .node rect,
@@ -678,13 +650,9 @@
   <!-- SLIDE 6: DIAGRAM -->
   <section class="slide slide--diagram">
     <h2 class="slide__heading">Request Flow</h2>
-    <div class="mermaid-wrap">
-      <div class="zoom-controls">
-        <button onclick="zoomDiagram(this,1.2)" title="Zoom in">+</button>
-        <button onclick="zoomDiagram(this,0.8)" title="Zoom out">&minus;</button>
-        <button onclick="resetZoom(this)" title="Reset">&#8634;</button>
-        <button onclick="openDiagramFullscreen(this)" title="Open full size in new tab">&#x26F6;</button>
-      </div>
+    <div class="muse-diagram" data-muse-diagram-root>
+      <div class="muse-diagram-tools" hidden></div>
+      <div class="muse-diagram-view" role="region" aria-label="Request flow" tabindex="0">
       <pre class="mermaid">
 graph LR
   Client["Client"] --> Edge["Edge Worker"]
@@ -703,6 +671,7 @@ graph LR
   class Auth,RL,Router secondary
   class API,Static,DB storage
       </pre>
+      </div>
     </div>
   </section>
 
@@ -791,6 +760,7 @@ graph LR
 
 </div><!-- /deck -->
 
+<script data-muse-inline="diagram-viewer"></script>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
 
@@ -819,13 +789,6 @@ graph LR
   });
 
   function autoFit() {
-    document.querySelectorAll('.mermaid svg').forEach(function(svg) {
-      svg.removeAttribute('height');
-      svg.style.width = '100%';
-      svg.style.maxWidth = '100%';
-      svg.style.height = 'auto';
-      svg.parentElement.style.width = '100%';
-    });
     document.querySelectorAll('.slide__kpi-val').forEach(function(el) {
       if (el.scrollWidth > el.clientWidth) {
         var s = el.clientWidth / el.scrollWidth;
@@ -844,20 +807,13 @@ graph LR
   }
 
   mermaid.run().then(function() {
+    document.querySelectorAll('.muse-diagram').forEach(function(root) { root.dispatchEvent(new Event('muse:fit')); });
     autoFit();
     new SlideEngine();
   });
 </script>
 
 <script>
-  // Mermaid zoom controls + click-to-expand
-  var INITIAL_ZOOM=1;
-  function zoomDiagram(b,f){var w=b.closest('.mermaid-wrap');var t=w.querySelector('.mermaid');var c=parseFloat(t.dataset.zoom||INITIAL_ZOOM);var n=Math.min(Math.max(c*f,0.5),5);t.dataset.zoom=n;t.style.zoom=n;}
-  function resetZoom(b){var w=b.closest('.mermaid-wrap');var t=w.querySelector('.mermaid');t.dataset.zoom=INITIAL_ZOOM;t.style.zoom=INITIAL_ZOOM;}
-  function openDiagramFullscreen(b){openMermaidInNewTab(b.closest('.mermaid-wrap'));}
-  function openMermaidInNewTab(w){var svg=w.querySelector('.mermaid svg');if(!svg)return;var clone=svg.cloneNode(true);clone.style.zoom='';clone.style.transform='';var styles=getComputedStyle(document.documentElement);var bg=styles.getPropertyValue('--bg').trim()||'#ffffff';var html='<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Diagram</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:'+bg+';padding:40px;box-sizing:border-box}svg{max-width:100%;max-height:90vh;height:auto}</style></head><body>'+clone.outerHTML+'</body></html>';window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank');}
-  document.querySelectorAll('.mermaid-wrap').forEach(function(w){w.addEventListener('wheel',function(e){if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();var t=w.querySelector('.mermaid');var c=parseFloat(t.dataset.zoom||INITIAL_ZOOM);var f=e.deltaY<0?1.1:0.9;var n=Math.min(Math.max(c*f,0.5),5);t.dataset.zoom=n;t.style.zoom=n;},{passive:false});var sX,sY,sL,sT,sTime,didPan;w.addEventListener('mousedown',function(e){if(e.target.closest('.zoom-controls'))return;w.classList.add('is-panning');sX=e.clientX;sY=e.clientY;sL=w.scrollLeft;sT=w.scrollTop;sTime=Date.now();didPan=false;});window.addEventListener('mousemove',function(e){if(!w.classList.contains('is-panning'))return;var dx=e.clientX-sX,dy=e.clientY-sY;if(Math.abs(dx)>5||Math.abs(dy)>5)didPan=true;w.scrollLeft=sL-dx;w.scrollTop=sT-dy;});window.addEventListener('mouseup',function(){if(!w.classList.contains('is-panning'))return;w.classList.remove('is-panning');if(!didPan&&Date.now()-sTime<300)openMermaidInNewTab(w);});});
-
   // SlideEngine
   function SlideEngine(){
     this.deck=document.querySelector('.deck');
@@ -881,7 +837,9 @@ graph LR
   SlideEngine.prototype.bindEvents=function(){
     var self=this;
     document.addEventListener('keydown',function(e){
-      if(e.target.closest('.mermaid-wrap,.table-scroll,.code-scroll,input,textarea,[contenteditable]'))return;
+      // Keys on a drawing that has nothing to scroll would scroll the deck instead.
+      if(e.target.matches('.muse-diagram-view')&&e.target.scrollHeight<=e.target.clientHeight&&['ArrowDown','ArrowUp',' ','PageDown','PageUp','Home','End'].indexOf(e.key)>-1)e.preventDefault();
+      if(e.target.closest('.muse-diagram,.table-scroll,.code-scroll,input,textarea,[contenteditable]'))return;
       if(['ArrowDown','ArrowRight',' ','PageDown'].indexOf(e.key)>-1){e.preventDefault();self.next();}
       else if(['ArrowUp','ArrowLeft','PageUp'].indexOf(e.key)>-1){e.preventDefault();self.prev();}
       else if(e.key==='Home'){e.preventDefault();self.goTo(0);}
@@ -889,8 +847,8 @@ graph LR
       self.fadeHints();
     });
     var tY;
-    this.deck.addEventListener('touchstart',function(e){tY=e.touches[0].clientY;},{passive:true});
-    this.deck.addEventListener('touchend',function(e){var dy=tY-e.changedTouches[0].clientY;if(Math.abs(dy)>50){dy>0?self.next():self.prev();}});
+    this.deck.addEventListener('touchstart',function(e){tY=e.target.closest('.muse-diagram')?null:e.touches[0].clientY;},{passive:true});
+    this.deck.addEventListener('touchend',function(e){if(tY===null)return;var dy=tY-e.changedTouches[0].clientY;if(Math.abs(dy)>50){dy>0?self.next():self.prev();}});
   };
   SlideEngine.prototype.observe=function(){
     var self=this;

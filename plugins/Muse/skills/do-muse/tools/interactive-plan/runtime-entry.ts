@@ -1,5 +1,8 @@
+import { readFile, writeFile } from "node:fs/promises";
+
 import { runThreadCommand, runVersionCommand } from "./agent-commands";
 import { checkFile } from "./check";
+import { inlineDeck } from "./inline-assets";
 import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
 import { openReview, reportDelivery, sayInChat, watchReview } from "./open-review";
@@ -18,6 +21,7 @@ const USAGE = `Usage:
   muse versions <file>                  List the saved versions
   muse restore <file> <version>         Put a version back; the current text is saved first
   muse check <file or folder>           Report problems in a document
+  muse inline <deck.html>               Put all assets of a slide deck into its file
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
   muse mcp                              MCP server on standard input and output
@@ -49,6 +53,12 @@ async function run(): Promise<void> {
       console.log(`Static ${staticExportPath}`);
       if (parseError) throw new Error(`Plan did not parse: ${parseError.message}`);
       return;
+    }
+    case "inline": {
+      const [path, ...rest] = args;
+      if (!path?.endsWith(".html") || rest.length) throw new Error("Usage: muse inline <deck.html>");
+      await writeFile(path, await inlineDeck(await readFile(path, "utf8")));
+      return console.log(`Ready: ${path}`);
     }
     case "check": {
       const [path, ...rest] = args.filter((arg) => arg !== "--json");

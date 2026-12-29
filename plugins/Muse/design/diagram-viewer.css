@@ -1,0 +1,11 @@
+/* The diagram viewer. Documents link it, and `muse inline` puts it into slide decks. */
+.muse-diagram { position: relative; min-width: 0; }
+.muse-diagram-tools:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.muse-diagram-tools button { min-height: 40px; padding: 4px 12px; font: 400 14px var(--font-sans); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+.muse-diagram-view { overflow: auto; max-height: 68vh; cursor: grab; touch-action: pan-x pan-y; }
+.muse-diagram-view:active { cursor: grabbing; }
+.muse-diagram-view :is(img, svg) { display: block; max-width: 100%; margin: auto; }
+.muse-diagram-view .diagram-dark, [data-theme="dark"] .muse-diagram-view .diagram-light { display: none; }
+[data-theme="dark"] .muse-diagram-view .diagram-dark { display: block; }
+.muse-diagram.is-expanded { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; padding: 16px; background: var(--panel); }
+.muse-diagram.is-expanded .muse-diagram-view { flex: 1; min-height: 0; max-height: none; }

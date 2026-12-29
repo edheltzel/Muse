@@ -170,7 +170,7 @@ async function assertProductionAssets(surface: BrowserSurface): Promise<void> {
     return image.getBoundingClientRect().width;
   })()`);
   const before = await width();
-  await pointerClick('[data-example="Mermaid"] [data-zoom="1"]');
+  await pointerClick('[data-example="Mermaid"] [data-zoom="in"]');
   assert.ok((await width()) > before, `${surface.name}: zoom must enlarge the diagram`);
 
   const network = JSON.parse(await browser("network", "requests", "--json")) as NetworkLog;
