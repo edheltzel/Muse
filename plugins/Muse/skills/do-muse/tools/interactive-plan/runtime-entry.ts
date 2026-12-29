@@ -1,5 +1,6 @@
-import { changeThread } from "./agent-commands";
+import { runThreadCommand } from "./agent-commands";
 import { diagnose } from "./doctor";
+import { runMcp } from "./mcp";
 import { openReview, watchReview } from "./open-review";
 import { renderPageFile } from "./render-page";
 import { runServer, serverStatus, startServer, stopServer } from "./server-lifecycle";
@@ -12,6 +13,7 @@ const USAGE = `Usage:
   muse render <file or folder>          Write the page to dist/
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
+  muse mcp                              MCP server on standard input and output
 
 Add --json for machine-readable output.`;
 
@@ -27,7 +29,7 @@ async function run(): Promise<void> {
     case "open": return openReview(args);
     case "watch": return watchReview(args);
     case "reply":
-    case "resolve": return changeThread(command, args);
+    case "resolve": return runThreadCommand(command, args);
     case "render": {
       if (args.length !== 1) throw new Error(USAGE);
       const { indexPath, staticExportPath, parseError } = await renderPageFile(args[0]);
@@ -57,6 +59,10 @@ async function run(): Promise<void> {
       const ok = checks.every((check) => check.ok);
       if (!ok) process.exitCode = 1;
       return say({ ok, checks }, checks.map((check) => `${check.ok ? "ok     " : "problem"}  ${check.name}: ${check.detail}`).join("\n"));
+    }
+    case "mcp": {
+      only([]);
+      return runMcp();
     }
     case "__serve": return runServer();
     case "help":

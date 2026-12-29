@@ -7,7 +7,7 @@ import { findServer, remoteHost, startServer } from "./server-lifecycle";
 
 const MAX_SECONDS = 2147483;
 
-async function resolveDocument(path: string): Promise<string> {
+export async function resolveDocument(path: string): Promise<string> {
   const file = await realpath(await resolveSource(path));
   await refuseRetiredFiles(file);
   pageFormat(file);
@@ -34,6 +34,11 @@ function report(file: string, waited: Waited, json: boolean, stillOpen: boolean)
   else for (const { outcome } of waited.events) console.log(`Review completed${outcome ? ` (${outcome})` : ""}: ${file}`);
 }
 
+export function openBrowser(url: string): void {
+  const cmd = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["explorer.exe"] : ["xdg-open"];
+  Bun.spawn([...cmd, url], { stdout: "ignore", stderr: "ignore" }).unref();
+}
+
 export async function openReview(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, "no-watch": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" }, port: { type: "string" },
@@ -54,10 +59,7 @@ export async function openReview(args: string[]): Promise<void> {
     if (unread) {
       if (!values.json) console.error("This is feedback from the last review. Run muse open again for a new one.");
     } else if (values["print-url"] || values["no-open"]) console.error(url);
-    if (!unread && !values["no-open"]) {
-      const cmd = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["explorer.exe"] : ["xdg-open"];
-      Bun.spawn([...cmd, url], { stdout: "ignore", stderr: "ignore" }).unref();
-    }
+    if (!unread && !values["no-open"]) openBrowser(url);
     if (values["no-watch"] && !unread) {
       console.log(values.json ? JSON.stringify({ path: file, nextSequence }) : `Opened ${file}`);
       return;
@@ -71,13 +73,17 @@ export async function openReview(args: string[]): Promise<void> {
   }
 }
 
+export async function waitForReview(file: string, from: number | undefined, ms: number): Promise<Waited> {
+  const found = await findServer();
+  if (found.state !== "running") throw new Error(`No review is open for ${file}. Start one with muse open.`);
+  return remoteHost(found.record).wait(file, from, ms);
+}
+
 export async function watchReview(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" }, timeout: { type: "string" }, from: { type: "string" } } });
   if (positionals.length !== 1) throw new Error("Usage: muse watch <file.md|file.mdx|folder> [--json] [--timeout seconds] [--from sequence]");
   const ms = readSeconds(values.timeout);
   const from = readCount("from", values.from, Number.MAX_SAFE_INTEGER);
   const file = await resolveDocument(positionals[0]);
-  const found = await findServer();
-  if (found.state !== "running") throw new Error(`No review is open for ${file}. Start one with muse open.`);
-  report(file, await remoteHost(found.record).wait(file, from, ms), Boolean(values.json), true);
+  report(file, await waitForReview(file, from, ms), Boolean(values.json), true);
 }

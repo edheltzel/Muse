@@ -10,6 +10,14 @@ export interface Waited {
   nextSequence: number;
 }
 
+export interface OpenDocument {
+  path: string;
+  pagesOpen: number;
+  agentsWaiting: number;
+  unreadFeedback: boolean;
+  nextSequence: number;
+}
+
 export interface Opened {
   url: string;
   nextSequence: number;
@@ -59,6 +67,12 @@ export function hostReviews(port: number, control: Control = async () => undefin
       const busy = [...entries.values()].some(({ review, waiting }) => waiting.size || review?.openPages());
       if (busy) lastUse = Date.now();
       return Date.now() - lastUse;
+    },
+    list(): OpenDocument[] {
+      return [...entries].flatMap(([path, { review, events, taken, waiting }]) =>
+        review?.live || events.length > taken
+          ? [{ path, pagesOpen: review?.live ? review.openPages() : 0, agentsWaiting: waiting.size, unreadFeedback: events.length > taken, nextSequence: events.length + 1 }]
+          : []);
     },
     async open(file: string, cwd: string): Promise<Opened> {
       // A server that was started inside a sandbox stays inside it, whoever uses it later.

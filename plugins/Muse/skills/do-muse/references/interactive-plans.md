@@ -24,6 +24,8 @@ If your shell limits how long a command may run, add `--timeout <seconds>`. A wa
 
 After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id>` when it is fully done. Both update the open page.
 
+If the `muse_` MCP tools are available, use them instead of these commands: `muse_open_document`, then `muse_watch_review_events` until it returns events.
+
 Pages are served by a background server that `open` starts and that ends after 30 unused minutes. `muse status`, `muse stop` and `muse doctor` show, end and check it. MDX files that import local modules keep the loaded version until `muse stop`.
 
 Comments block approval unless the reviewer marks them "Doesn't block". Required questions and checklist items block until done.
