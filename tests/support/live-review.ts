@@ -45,8 +45,12 @@ export async function withLiveReview(file: string, run: (url: string) => Promise
     try {
       await run(url);
     } finally {
-      const text = await readFile(file, "utf8");
-      await postReview(url, { action: "done", message: "", version: version(text) }).catch(() => undefined);
+      // Closing a page can save what was typed in it at this very moment, and then the version is an old one.
+      for (let status = 409, i = 0; status === 409 && i < 40; i += 1) {
+        if (i) await Bun.sleep(50);
+        const text = await readFile(file, "utf8");
+        status = await postReview(url, { action: "done", message: "", version: version(text) }).then((response) => response.status, () => 0);
+      }
     }
     await review;
   } finally {
