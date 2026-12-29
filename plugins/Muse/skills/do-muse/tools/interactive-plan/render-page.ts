@@ -181,7 +181,7 @@ const RETIRED_FILES = {
 
 /** Older plans had companion files. Ignoring them would silently drop content. */
 export async function refuseRetiredFiles(file: string): Promise<void> {
-  if (basename(file) !== "plan.mdx") return;
+  if (!["plan.md", "plan.mdx"].includes(basename(file))) return;
   for (const [name, fix] of Object.entries(RETIRED_FILES)) {
     if (await isFile(join(dirname(file), name))) throw new PlanParseError(name, 1, 1, `${name} is no longer read. ${fix}`);
   }

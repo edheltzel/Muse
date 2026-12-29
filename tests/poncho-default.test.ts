@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cp, link, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, link, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -128,15 +128,18 @@ describe("plans from the first renderer stop with the replacement", () => {
   }
 
   for (const [file, text] of [["canvas.mdx", "# Canvas\n"], ["visual-explainer.json", "{}"]] as const) {
-    test(file, async () => {
-      const folder = await writePlan("# Plan\n", { [file]: text });
-      const error = await failure(folder);
-      expect(error.file).toBe(file);
-      expect(error.message).toContain("is no longer read");
-      const open = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "open", folder, "--no-open", "--timeout", "2"]);
-      expect(open.exitCode).not.toBe(0);
-      expect(open.stderr.toString()).toContain(`${file} is no longer read`);
-    });
+    for (const plan of ["plan.mdx", "plan.md"]) {
+      test(`${file} next to ${plan}`, async () => {
+        const folder = await writePlan("# Plan\n", { [file]: text });
+        if (plan === "plan.md") await rename(join(folder, "plan.mdx"), join(folder, plan));
+        const error = await failure(folder);
+        expect(error.file).toBe(file);
+        expect(error.message).toContain("is no longer read");
+        const open = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "open", folder, "--no-open", "--timeout", "2"]);
+        expect(open.exitCode).not.toBe(0);
+        expect(open.stderr.toString()).toContain(`${file} is no longer read`);
+      });
+    }
   }
 
   test("a mention in code is not a part", async () => {
