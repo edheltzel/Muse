@@ -113,6 +113,16 @@ export function handoffPaths(file: string) {
   return { json: base + ".json", markdown: base + ".md" };
 }
 
+async function existing(path: string): Promise<string | undefined> {
+  try {
+    if ((await lstat(path)).isDirectory()) throw new Error(`Cannot approve: ${path} is a folder.`);
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 function createHandoff(file: string, text: string, items: ReviewItem[], parts: ReviewParts): AgentHandoff {
   const { frontmatter } = parseFrontmatter(text);
   const handoff: AgentHandoff = {
@@ -163,17 +173,27 @@ export async function saveFeedback(file: string, input: Feedback, parts: ReviewP
     const ready = readiness(items, parts, readReviewData(next));
     if (input.action === "approve" && ready.blockers.length) throw new Error("Cannot approve yet. " + ready.blockers.join(". ") + ".");
     const mode = stat.mode & 0o777;
+    const paths = handoffPaths(file);
+    const previous = input.action === "approve" ? { json: await existing(paths.json), markdown: await existing(paths.markdown) } : undefined;
     if (text !== next) {
       await replace(file, next, mode, async () => {
         if (!(await readFile(file)).equals(bytes)) throw new Error("File changed. Reload before submitting feedback.");
       });
     }
     const saved: SavedFeedback = { fileVersion: version(next), summary: extractRoughdraftReviewIndex(next).summary, items, readiness: ready };
-    if (input.action === "approve") {
+    if (previous) {
       const handoff = createHandoff(file, next, items, parts);
-      const paths = handoffPaths(file);
-      await replace(paths.markdown, formatAgentHandoffMarkdown(handoff), mode);
-      await replace(paths.json, JSON.stringify(handoff, null, 2) + "\n", mode);
+      try {
+        await replace(paths.json, JSON.stringify(handoff, null, 2) + "\n", mode);
+        await replace(paths.markdown, formatAgentHandoffMarkdown(handoff), mode);
+      } catch (error) {
+        // One handoff file without the other would read as an approval.
+        for (const key of ["json", "markdown"] as const) {
+          if (previous[key] === undefined) await rm(paths[key], { force: true });
+          else await replace(paths[key], previous[key], mode);
+        }
+        throw error;
+      }
       saved.outcome = ready.notes ? "approved_with_notes" : "approved";
       saved.handoff = paths;
     } else if (input.action === "done" && items.some((item) => item.status === "open" && item.blocks)) {

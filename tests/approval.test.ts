@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import puppeteer from "puppeteer";
 
-import { version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
+import { handoffPaths, version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
 import { parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff";
 import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
 import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
@@ -87,6 +88,40 @@ describe("approval", () => {
       expect(basename(planPath)).toBe(name.startsWith("other") ? "other.md" : "plan.md");
     }
   });
+
+  for (const name of ["agent-handoff.json", "agent-handoff.md"]) {
+    test(`changes nothing when ${name} is a folder`, async () => {
+      const file = await reviewFile(plain, "plan.md");
+      await mkdir(join(dirname(file), name));
+      await expect(saveReview(file, { action: "approve", message: "Go" })).rejects.toThrow("is a folder");
+      expect(await handoffs(file)).toEqual([name]);
+      expect(await readFile(file, "utf8")).toBe(plain);
+    });
+  }
+
+  for (const before of [undefined, "earlier approval"]) {
+    test(`${before ? "restores the earlier handoff" : "leaves no handoff"} when the second file cannot be written`, async () => {
+      const file = await reviewFile(plain, "plan.md");
+      const paths = handoffPaths(file);
+      if (before) for (const path of Object.values(paths)) await writeFile(path, before);
+      const rename = fs.rename;
+      let failed = false;
+      const spy = spyOn(fs, "rename").mockImplementation(async (from, to) => {
+        if (to === paths.markdown && !failed) {
+          failed = true;
+          throw new Error("disk full");
+        }
+        return rename(from, to);
+      });
+      try {
+        await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("disk full");
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await handoffs(file)).toEqual(before ? ["agent-handoff.json", "agent-handoff.md"] : []);
+      if (before) for (const path of Object.values(paths)) expect(await readFile(path, "utf8")).toBe(before);
+    });
+  }
 
   test("a stale version cannot approve", async () => {
     const file = await reviewFile(plain, "plan.md");
