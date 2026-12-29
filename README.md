@@ -37,7 +37,17 @@ Select any text to comment on it or suggest a replacement; bold text, links, sev
 
 Every comment has a kind (issue, suggestion, question, nitpick, to do, praise) and blocks approval unless you mark it "Doesn't block". **Approve** opens once nothing blocks and every required question and checklist item is done. It writes `agent-handoff.json` and `agent-handoff.md` next to the plan (`<name>.agent-handoff.*` for other files). The handoff's `approvalDigest` is the SHA-256 of the approved file, so an agent can check with `shasum -a 256 plan.mdx` that nothing changed since.
 
-For a headless session, add `--no-open --print-url`. The private loopback URL goes to stderr, leaving stdout for the event. The session ends on completion or after `--timeout <seconds>` if specified.
+For a headless session, add `--no-open`. The private loopback URL goes to stderr, leaving stdout for the event. With `--timeout <seconds>` the wait ends but the page stays open; `muse watch <file>` continues it.
+
+| Command | What it does |
+| --- | --- |
+| `muse watch <file>` | Waits for the next feedback |
+| `muse reply <file> <id> --message <text>` | Answers a comment; an open page shows it |
+| `muse resolve <file> <id>` | Marks a comment as resolved |
+| `muse start`, `muse status`, `muse stop` | The background server. It ends itself after 30 unused minutes |
+| `muse doctor` | Checks Bun, the plugin files, the server and the browser |
+
+All of them take `--json`.
 
 ## See it locally
 

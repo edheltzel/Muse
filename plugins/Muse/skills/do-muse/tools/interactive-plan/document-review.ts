@@ -71,11 +71,10 @@ function setMeta(text: string, id: string, change: CommentMeta) {
 
 const REVIEW_DELIMITER = /\{(?:>>|\+\+|--|~~|==|#|@)|(?:<<|\+\+|--|~~|==)\}|~>/;
 
-function applyMark(text: string, file: string, input: Feedback, id: string) {
+function applyMark(text: string, file: string, input: Feedback, id: string, author: string) {
   const { action, targetId, place } = input;
   const message = input.message.trim().replace(/\s*\n\s*/g, " ");
   const format = reviewSourceFormat(file);
-  const author = "Reviewer";
   const at = new Date().toISOString();
   const overall = action === "done" || action === "approve";
   if ((action === "resolve" || action === "reply") && targetId && !reviewableIds(text, file).has(targetId)) {
@@ -115,7 +114,7 @@ function builtTarget(text: string, file: string, { action, place, part }: Feedba
   return spot.target;
 }
 
-function applyFeedback(text: string, file: string, input: Feedback, { parts, content }: ReviewedPage) {
+function applyFeedback(text: string, file: string, input: Feedback, { parts, content }: ReviewedPage, author: string) {
   const { action, targetId, intent } = input;
   if (action === "answer" || action === "check") return applyValue(text, input, parts);
   if (action === "block") {
@@ -125,7 +124,7 @@ function applyFeedback(text: string, file: string, input: Feedback, { parts, con
   if (intent !== undefined && !isIntent(intent)) throw new Error("Unknown kind of comment.");
   const id = "c" + randomUUID().replaceAll("-", "");
   const target = action === "comment" || action === "suggest" ? builtTarget(text, file, input, content) : undefined;
-  const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, target ? { ...input, place: undefined } : input, id));
+  const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, target ? { ...input, place: undefined } : input, id, author));
   if (next === text || action === "reply" || action === "resolve") return next;
   return setMeta(next, id, { target, intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
 }
@@ -169,7 +168,7 @@ function createHandoff(file: string, text: string, items: ReviewItem[], parts: R
   return handoff;
 }
 
-export async function saveFeedback(file: string, input: Feedback, page: ReviewedPage): Promise<SavedFeedback> {
+export async function saveFeedback(file: string, input: Feedback, page: ReviewedPage, author = "Reviewer"): Promise<SavedFeedback> {
   const { parts } = page;
   const dir = dirname(file);
   const lock = await acquirePlanLock(dir);
@@ -190,7 +189,7 @@ export async function saveFeedback(file: string, input: Feedback, page: Reviewed
     const bytes = await readFile(file);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (version(text) !== input.version) throw new Error("File changed. Reload before submitting feedback.");
-    const next = applyFeedback(text, file, input, page);
+    const next = applyFeedback(text, file, input, page, author);
     const validation = validateRoughdraftMarkdown(next);
     if (!validation.ok) throw new Error(validation.errors[0].message);
     liftReviewLayer(next, file);

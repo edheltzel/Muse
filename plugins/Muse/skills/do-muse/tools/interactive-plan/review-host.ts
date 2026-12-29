@@ -1,0 +1,102 @@
+import { createReview, reply, type Review, type ReviewEvent } from "./review-session";
+
+export interface Waited {
+  events: ReviewEvent[];
+  timedOut: boolean;
+  /** Pass this to `muse watch --from` to get what comes next. */
+  nextSequence: number;
+}
+
+export interface Opened {
+  url: string;
+  nextSequence: number;
+  /** Finished feedback that no command has returned yet. No new page was opened. */
+  unread: boolean;
+}
+
+/** Where reviews are served: this process, or the background server. */
+export interface ReviewHost {
+  open(file: string, cwd: string): Promise<Opened>;
+  /** Without `from`, returns the first feedback that no wait has returned yet. */
+  wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited>;
+}
+
+interface Entry {
+  review?: Review;
+  events: ReviewEvent[];
+  taken: number;
+  waiting: Set<() => void>;
+}
+
+type Control = (request: Request, pathname: string) => Promise<Response | undefined>;
+
+/** Serves any number of reviews on one loopback port. */
+export function hostReviews(port: number, control: Control = async () => undefined) {
+  const entries = new Map<string, Entry>();
+  let lastUse = Date.now();
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port, maxRequestBodySize: 65536,
+    async fetch(request, host) {
+      if (request.headers.get("host") !== "127.0.0.1:" + host.port) return reply(null, 404);
+      lastUse = Date.now();
+      const { pathname } = new URL(request.url);
+      const handled = await control(request, pathname);
+      if (handled) return handled;
+      for (const { review } of entries.values()) {
+        if (review && (pathname === review.path || pathname === review.path + "/events")) return review.fetch(request, host);
+      }
+      return reply(null, 404);
+    },
+  });
+  const origin = "http://127.0.0.1:" + server.port;
+  return {
+    server,
+    /** How long nobody has used the server. Zero while a page is open or an agent waits. */
+    idleMs() {
+      const busy = [...entries.values()].some(({ review, waiting }) => waiting.size || review?.openPages());
+      if (busy) lastUse = Date.now();
+      return Date.now() - lastUse;
+    },
+    async open(file: string, cwd: string): Promise<Opened> {
+      const entry = entries.get(file) ?? { events: [], taken: 0, waiting: new Set() };
+      entries.set(file, entry);
+      const unread = !entry.review?.live && entry.events.length > entry.taken;
+      if (!unread && !entry.review?.live) {
+        const review = await createReview(file, cwd, (event) => {
+          entry.events.push({ ...event, sequence: entry.events.length + 1 });
+          for (const wake of entry.waiting) wake();
+        });
+        // Two opens at the same time must end up on one page.
+        if (entry.review?.live) review.close();
+        else entry.review = review;
+      }
+      return { url: origin + entry.review!.path, nextSequence: entry.events.length + 1, unread };
+    },
+    async wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal) {
+      const entry = entries.get(file);
+      if (!entry) throw new Error(`No review is open for ${file}. Start one with muse open.`);
+      const pending = () => entry.events.slice(Math.max(0, (from ?? entry.taken + 1) - 1));
+      if (!pending().length && ms > 0) {
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            entry.waiting.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, ms);
+          entry.waiting.add(wake);
+          signal?.addEventListener("abort", wake);
+        });
+      }
+      const events = signal?.aborted ? [] : pending();
+      entry.taken = Math.max(entry.taken, events.at(-1)?.sequence ?? 0);
+      return { events, timedOut: !events.length, nextSequence: entry.events.length + 1 };
+    },
+    async close(force: boolean) {
+      for (const { review } of entries.values()) review?.close();
+      await server.stop(force);
+    },
+  };
+}
+
+export type LocalHost = ReturnType<typeof hostReviews>;

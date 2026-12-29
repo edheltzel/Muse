@@ -17,6 +17,8 @@ export function watchFile(file: string, changed: () => void): () => void {
     clearTimeout(timer);
     timer = setTimeout(changed, SETTLE_MS);
   });
+  // A folder that is removed must not stop a server that holds other reviews.
+  watcher.on("error", () => watcher.close());
   const backstop = setInterval(changed, BACKSTOP_MS);
   return () => {
     clearTimeout(timer);
@@ -28,6 +30,7 @@ export function watchFile(file: string, changed: () => void): () => void {
 export interface EventStreams {
   open(first: object): Response;
   send(event: object): void;
+  count(): number;
   close(): void;
 }
 
@@ -52,6 +55,7 @@ export function eventStreams(headers: Record<string, string>): EventStreams {
     send(event) {
       for (const controller of open) controller.enqueue(encode(event));
     },
+    count: () => open.size,
     close() {
       for (const controller of open) controller.close();
       open.clear();

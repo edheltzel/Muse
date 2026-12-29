@@ -14,11 +14,17 @@ Put `title`, `slug` and `kind` (`plan` or `recap`) in the frontmatter. `canvas.m
 
 ## Review
 
-`muse open <file or folder> --json` opens the page and waits. It prints one JSON event when the reviewer finishes:
+`muse open <file or folder> --json` opens the page and waits. When the reviewer finishes it prints `{ "events": [event], "timedOut": false, "nextSequence": 2 }`. The event has:
 
 - `outcome`: `approved`, `approved_with_notes` or `changes_requested`. It is absent when the reviewer finished without approving and nothing blocks. That is not approval.
 - `items`: every comment with `id`, `anchor`, `intent`, `blocks`, `requiredAction`, `status`, `owner`, `text` and `replies`.
 - `handoff`: the two file paths, after approval.
+
+If your shell limits how long a command may run, add `--timeout <seconds>`. A wait that ends without feedback prints `"timedOut": true` and exits with 1. The page stays open, so continue with `muse watch <file> --json --timeout <seconds>`, which also returns feedback sent in between.
+
+After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id>` when it is fully done. Both update the open page.
+
+Pages are served by a background server that `open` starts and that ends after 30 unused minutes. `muse status`, `muse stop` and `muse doctor` show, end and check it. MDX files that import local modules keep the loaded version until `muse stop`.
 
 Comments block approval unless the reviewer marks them "Doesn't block". Required questions and checklist items block until done.
 

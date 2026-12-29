@@ -52,7 +52,7 @@ describe("Poncho is the only look", () => {
     expectPoncho(await readFile(join(planDir, "dist/static-export.html"), "utf8"), "runtime");
     const serve = run("serve", planDir);
     expect(serve.exitCode).not.toBe(0);
-    expect(serve.stderr.toString()).toContain("muse open <file.md|file.mdx|folder>");
+    expect(serve.stderr.toString()).toContain("muse open <file or folder>");
   });
 
   test("the shipped DESIGN.md is Poncho's", async () => {

@@ -111,7 +111,7 @@ async function startExplorer(parent: string): Promise<ExplorerServer> {
     url: server.output().match(/http:\S+/)![0],
     file: join(folder, "components.mdx"),
     exited: server.exited,
-    event: () => JSON.parse(server.output().split("\n").find((line) => line.startsWith("{"))!),
+    event: () => JSON.parse(server.output().split("\n").find((line) => line.startsWith("{"))!).events[0],
     stop: server.stop,
   };
 }

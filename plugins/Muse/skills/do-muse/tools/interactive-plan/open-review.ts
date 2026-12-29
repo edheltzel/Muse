@@ -1,109 +1,83 @@
-import { randomUUID } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { planParseError } from "./mdx-loader";
-import { pageFormat, refuseRetiredFiles, renderPages, resolveSource } from "./render-page";
-import { eventStreams, watchFile } from "./live-file";
-import { saveFeedback, version, type Feedback, type ReviewedPage, type SavedFeedback } from "./document-review";
 
-const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+import { pageFormat, refuseRetiredFiles, resolveSource } from "./render-page";
+import { hostReviews, type Waited } from "./review-host";
+import { findServer, remoteHost, startServer } from "./server-lifecycle";
 
-function reply(body: string | null, status: number, type = "text/plain; charset=utf-8"): Response {
-  return new Response(body, { status, headers: { ...HEADERS, "Content-Type": type } });
+const MAX_SECONDS = 2147483;
+
+async function resolveDocument(path: string): Promise<string> {
+  const file = await realpath(await resolveSource(path));
+  await refuseRetiredFiles(file);
+  pageFormat(file);
+  return file;
 }
 
-export async function openReview(args: string[]) {
+function readSeconds(value: string | undefined): number {
+  const seconds = Number(value ?? 0);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_SECONDS) throw new Error(`--timeout takes seconds, up to ${MAX_SECONDS}.`);
+  return (seconds || MAX_SECONDS) * 1000;
+}
+
+function readCount(name: string, value: string | undefined, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  const count = Number(value);
+  if (!/^\d+$/.test(value) || count > max) throw new Error(`--${name} takes a whole number up to ${max}.`);
+  return count;
+}
+
+function report(file: string, waited: Waited, json: boolean, stillOpen: boolean): void {
+  if (waited.timedOut) process.exitCode = 1;
+  if (json) console.log(JSON.stringify(waited));
+  else if (waited.timedOut) console.error(stillOpen ? `No feedback yet. The page stays open. Continue with: muse watch ${JSON.stringify(file)}` : "Review timed out.");
+  else for (const { outcome } of waited.events) console.log(`Review completed${outcome ? ` (${outcome})` : ""}: ${file}`);
+}
+
+export async function openReview(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" }, port: { type: "string" },
+    "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, "no-watch": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" }, port: { type: "string" },
   } });
-  const seconds = Number(values.timeout ?? 0);
-  const port = Number(values.port ?? 0);
-  if (positionals.length !== 1 || !Number.isInteger(port) || port < 0 || port > 65535 || !Number.isFinite(seconds) || seconds < 0 || seconds > 2147483) {
-    throw new Error("Usage: muse open <file.md|file.mdx|folder> [--json] [--no-open] [--print-url] [--port number] [--timeout seconds]");
+  if (positionals.length !== 1) {
+    throw new Error("Usage: muse open <file.md|file.mdx|folder> [--json] [--no-open] [--print-url] [--no-watch] [--timeout seconds] [--port number]");
   }
-  const file = await realpath(await resolveSource(positionals[0]));
-  await refuseRetiredFiles(file);
-  const format = pageFormat(file);
-  let cached: ({ source: string; html: string; version: string } & ReviewedPage) | undefined;
-  const page = async () => {
-    const source = await readFile(file, "utf8");
-    if (cached?.source === source) return cached;
-    const fileVersion = version(source);
-    const { staticExport, parts, content } = await renderPages({ source, format, path: file, reviewVersion: fileVersion });
-    return cached = { source, html: staticExport, version: fileVersion, parts, content };
-  };
-  await page();
-  const streams = eventStreams(HEADERS);
-  const state = () => page().then(
-    (current) => ({ version: current.version }),
-    (error: unknown) => ({ error: planParseError(error, file, 0).message }),
-  );
-  const path = "/review/" + randomUUID();
-  const completion = Promise.withResolvers<{ type: string; sequence: number; path: string; overallComment?: string } & Omit<SavedFeedback, "readiness">>();
-  let writing = false;
-  let finished = false;
-  const server = Bun.serve({
-    hostname: "127.0.0.1", port, maxRequestBodySize: 65536,
-    async fetch(request, host) {
-      const authority = "127.0.0.1:" + host.port;
-      const { pathname } = new URL(request.url);
-      if (request.headers.get("host") !== authority || ![path, path + "/events"].includes(pathname)) return reply(null, 404);
-      try {
-        if (pathname !== path) {
-          if (request.method !== "GET" || finished) return reply(null, 404);
-          host.timeout(request, 0);
-          return streams.open(await state());
-        }
-        // While the file does not parse, a reload keeps the last page that did.
-        if (request.method === "GET") return reply((await page().catch((error) => cached ?? Promise.reject(error))).html, 200, "text/html; charset=utf-8");
-        if (request.method !== "POST" || request.headers.get("origin") !== "http://" + authority ||
-            request.headers.get("content-type") !== "application/json") return reply(null, 403);
-        const input = await request.json() as Feedback;
-        if (finished) return reply("Review ended.", 410);
-        if (writing) return reply("Save in progress.", 409);
-        writing = true;
-        try {
-          const snapshot = await saveFeedback(file, input, await page());
-          if (input.action === "done" || input.action === "approve") {
-            const { readiness: _, ...review } = snapshot;
-            finished = true;
-            completion.resolve({
-              type: "review.completed", sequence: 1, path: file, ...review, overallComment: input.message.trim() || undefined,
-            });
-          }
-          return reply(JSON.stringify(snapshot), 200, "application/json");
-        } finally {
-          writing = false;
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return reply(message, message.includes("File changed") ? 409 : 400);
-      }
-    },
-  });
-  const url = "http://127.0.0.1:" + server.port + path;
-  let told = JSON.stringify(await state());
-  const unwatch = watchFile(file, async () => {
-    const event = await state();
-    const text = JSON.stringify(event);
-    if (text !== told) streams.send(event);
-    told = text;
-  });
-  const timer = seconds ? setTimeout(() => completion.reject(new Error("Review timed out")), seconds * 1000) : undefined;
+  const ms = readSeconds(values.timeout);
+  const port = readCount("port", values.port, 65535);
+  if (port !== undefined && values["no-watch"]) throw new Error("--port serves the page from this command, so it cannot be used with --no-watch.");
+  const file = await resolveDocument(positionals[0]);
+  // A fixed port means a server of its own, which ends with this command.
+  const own = port === undefined ? undefined : hostReviews(port);
+  const host = own ?? remoteHost((await startServer()).record);
+  let ended = false;
   try {
-    if (values["print-url"] || values["no-open"]) console.error(url);
-    if (!values["no-open"]) {
+    const { url, nextSequence, unread } = await host.open(file, process.cwd());
+    if (unread) {
+      if (!values.json) console.error("This is feedback from the last review. Run muse open again for a new one.");
+    } else if (values["print-url"] || values["no-open"]) console.error(url);
+    if (!unread && !values["no-open"]) {
       const cmd = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["explorer.exe"] : ["xdg-open"];
       Bun.spawn([...cmd, url], { stdout: "ignore", stderr: "ignore" }).unref();
     }
-    const event = await completion.promise;
-    console.log(values.json ? JSON.stringify(event) : `Review completed${event.outcome ? ` (${event.outcome})` : ""}: ${file}`);
+    if (values["no-watch"] && !unread) {
+      console.log(values.json ? JSON.stringify({ path: file, nextSequence }) : `Opened ${file}`);
+      return;
+    }
+    const waited = await host.wait(file, undefined, ms);
+    ended = !waited.timedOut;
+    report(file, waited, Boolean(values.json), !own);
   } finally {
-    clearTimeout(timer);
-    unwatch();
-    streams.close();
-    const force = !finished;
-    finished = true;
-    await server.stop(force);
+    // The page still needs the answer to its last request.
+    await own?.close(!ended);
   }
+}
+
+export async function watchReview(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" }, timeout: { type: "string" }, from: { type: "string" } } });
+  if (positionals.length !== 1) throw new Error("Usage: muse watch <file.md|file.mdx|folder> [--json] [--timeout seconds] [--from sequence]");
+  const ms = readSeconds(values.timeout);
+  const from = readCount("from", values.from, Number.MAX_SAFE_INTEGER);
+  const file = await resolveDocument(positionals[0]);
+  const found = await findServer();
+  if (found.state !== "running") throw new Error(`No review is open for ${file}. Start one with muse open.`);
+  report(file, await remoteHost(found.record).wait(file, from, ms), Boolean(values.json), true);
 }

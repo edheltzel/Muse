@@ -34,6 +34,8 @@ export function appendMuseReply(
   if (index.items.some((item) => item.id === reply.id))
     throw new Error("review id already used: " + reply.id);
   let at = documentLevel ? parent.offset : parent.endOffset;
+  // Replies follow the comment one after the other, the oldest first.
+  for (let next; !documentLevel && (next = index.items.find((item) => item.offset === at && item.parentId === reply.parentId)); ) at = next.endOffset;
   if (documentLevel && text[at - 1] === "\r") at -= 1;
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const before = text.slice(0, at);
