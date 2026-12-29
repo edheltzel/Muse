@@ -15,6 +15,7 @@ import { reviewComponentName, MDX_COMPONENT_NAMES, RAW_BODY_MDX_COMPONENTS } fro
  * wrong loader (unknown component, missing id, or a chip printed as text).
  */
 
+const REVIEW_PARTS = new Set(["Ask", "Checklist", "Approve"]);
 const LEGACY_NAMES = new Set<string>(MDX_COMPONENT_NAMES);
 const NATIVE_NAMES = new Set(Object.keys(registry));
 const NATIVE_CALLOUT_TONES = new Set(["note", "tip", "warn", "stop"]);
@@ -81,13 +82,19 @@ function hasChildElement(node: TreeNode, name: string): boolean {
 }
 
 function classify(node: TreeNode, lineOffset: number, route: Route): void {
+  if (node.name && REVIEW_PARTS.has(node.name) && hasAttr(node, "label")) {
+    route.document.push({ name: node.name, line: (node.position?.start?.line ?? 1) + lineOffset, column: node.position?.start?.column ?? 1 });
+    for (const child of node.children ?? []) classify(child, lineOffset, route);
+    return;
+  }
   const name = node.name && reviewComponentName(node.name);
+  const reviewForm = name === "Checklist";
   let opaqueRawBody = Boolean(name && RAW_BODY_MDX_COMPONENTS[name] && LEGACY_NAMES.has(name) && !NATIVE_NAMES.has(name));
   if (name) {
     const line = (node.position?.start?.line ?? 1) + lineOffset;
     const column = node.position?.start?.column ?? 1;
     const usage = { name, line, column };
-    const legacyOnly = LEGACY_NAMES.has(name) && !NATIVE_NAMES.has(name);
+    const legacyOnly = LEGACY_NAMES.has(name) && (reviewForm || !NATIVE_NAMES.has(name));
     const nativeOnly = NATIVE_NAMES.has(name) && !LEGACY_NAMES.has(name);
     if (legacyOnly) route.interactive.push(usage);
     else if (nativeOnly) route.document.push(usage);

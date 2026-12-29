@@ -1,7 +1,13 @@
+import ApproveRender from "./Approve/render";
+import ApproveSpec from "./Approve/schema";
+import AskRender from "./Ask/render";
+import AskSpec from "./Ask/schema";
 import CalloutRender from "./Callout/render";
 import CalloutSpec from "./Callout/schema";
 import ChartRender from "./Chart/render";
 import ChartSpec from "./Chart/schema";
+import ChecklistRender from "./Checklist/render";
+import ChecklistSpec from "./Checklist/schema";
 import CodeRender from "./Code/render";
 import CodeSpec from "./Code/schema";
 import DecisionMatrixRender from "./DecisionMatrix/render";
@@ -45,8 +51,11 @@ import WireframeSpec from "./Wireframe/schema";
 import type { RegistryEntry } from "./define";
 
 export const registry = {
+  Approve: { spec: ApproveSpec, render: ApproveRender },
+  Ask: { spec: AskSpec, render: AskRender },
   Callout: { spec: CalloutSpec, render: CalloutRender },
   Chart: { spec: ChartSpec, render: ChartRender },
+  Checklist: { spec: ChecklistSpec, render: ChecklistRender },
   Code: { spec: CodeSpec, render: CodeRender },
   DecisionMatrix: { spec: DecisionMatrixSpec, render: DecisionMatrixRender },
   Diff: { spec: DiffSpec, render: DiffRender },

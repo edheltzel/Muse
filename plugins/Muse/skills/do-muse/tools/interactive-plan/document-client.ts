@@ -22,6 +22,35 @@ export const feedbackScript = `(() => {
   const result = panel.querySelector('[data-result]');
   const message = panel.querySelector('[data-message]');
   let busy = false;
+  let last = Promise.resolve();
+  const unsaved = new Set();
+  function post(body) {
+    const run = last.then(async () => {
+      const response = await fetch(location.pathname, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, version: document.body.dataset.version })
+      });
+      if (!response.ok) throw new Error(await response.text());
+      document.body.dataset.version = (await response.json()).fileVersion;
+    });
+    last = run.catch(() => {});
+    return run;
+  }
+  article.querySelectorAll('[data-answer], [data-check]').forEach(control => {
+    control.addEventListener('change', async () => {
+      const id = control.dataset.answer || control.dataset.check;
+      const status = article.querySelector('[data-saved="' + id + '"]');
+      status.textContent = 'Saving…';
+      unsaved.add(id);
+      try {
+        await post(control.dataset.check ? { action: 'check', targetId: id, message: String(control.checked) } : { action: 'answer', targetId: id, message: control.value });
+        unsaved.delete(id);
+        status.textContent = 'Saved';
+      } catch (error) {
+        status.textContent = 'Not saved. ' + error.message;
+      }
+    });
+  });
   document.addEventListener('selectionchange', () => {
     const s = getSelection();
     if (s && !s.isCollapsed && article.contains(s.anchorNode) && article.contains(s.focusNode)) selected.textContent = s.toString();
@@ -31,14 +60,12 @@ export const feedbackScript = `(() => {
     busy = true;
     result.textContent = 'Saving…';
     try {
-      const response = await fetch(location.pathname, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, targetId, message: field.value, selection: selected.textContent, version: document.body.dataset.version })
-      });
-      if (!response.ok) throw new Error(await response.text());
+      await last;
+      if (unsaved.size) throw new Error('Some answers are not saved yet. Check the notes next to them.');
+      await post({ action, targetId, message: field.value, selection: selected.textContent });
       if (action !== 'done') return location.reload();
       result.textContent = 'Review sent. You can close this page.';
-      panel.querySelectorAll('button, textarea').forEach(control => control.disabled = true);
+      document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea)').forEach(control => control.disabled = true);
     } catch (error) {
       result.textContent = error.message;
       busy = false;

@@ -8,6 +8,9 @@ import { generateRegistry, staleRegistryFiles } from "../scripts/gen-registry.ts
 const root = join(import.meta.dir, "..");
 const componentsDir = join(root, "plugins/Muse/components");
 const MARKERS: Record<string, string> = {
+  Ask: 'data-block="ask"',
+  Checklist: 'data-block="checklist"',
+  Approve: 'data-block="approve"',
   Callout: 'data-block="callout"',
   DecisionMatrix: 'data-block="table"',
   RiskRegister: 'data-block="table"',

@@ -128,13 +128,19 @@ function reviewableItems(text: string, lifted: LiftedReviewLayer): { marks: Revi
   return { marks, items: index.items.filter((item) => live.has(item) || item.offset >= endmatterStart) };
 }
 
+const ENDMATTER_KEY = /^(?:answers|checklist):/m;
+
+function mayHoldReviewData(text: string): boolean {
+  return hasReviewMarkSyntax(text) || text.includes("comments:") || ENDMATTER_KEY.test(text);
+}
+
 export function reviewableIds(text: string, pathOrFormat: string): Set<string> {
-  if (!hasReviewMarkSyntax(text) && !text.includes("comments:")) return new Set();
+  if (!mayHoldReviewData(text)) return new Set();
   return new Set(reviewableItems(text, liftReviewLayer(text, pathOrFormat)).items.map((item) => item.id));
 }
 
 export function prepareReview(text: string, format: "md" | "mdx" = "mdx"): { source: string; view?: ReviewLayerView } {
-  if (!hasReviewMarkSyntax(text) && !text.includes("comments:")) return { source: text };
+  if (!mayHoldReviewData(text)) return { source: text };
   const lifted = liftReviewLayer(text, format);
   if (!lifted.spans.length && !lifted.endmatter) return { source: text };
   const { marks, items } = reviewableItems(text, lifted);

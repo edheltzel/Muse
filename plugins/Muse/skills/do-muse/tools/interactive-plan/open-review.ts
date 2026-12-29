@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import type { ReviewParts } from "../../../../components/review-context";
 import { pageFormat, renderPages } from "./render-page";
 import { saveFeedback, version, type Feedback } from "./document-review";
 
@@ -14,13 +15,12 @@ export async function openReview(args: string[]) {
   }
   const file = await realpath(positionals[0]);
   const format = pageFormat(file);
-  let cached: { source: string; html: string } | undefined;
+  let cached: { source: string; html: string; parts: ReviewParts } | undefined;
   const page = async () => {
     const source = await readFile(file, "utf8");
-    if (cached?.source === source) return cached.html;
-    const html = (await renderPages({ source, format, path: file, reviewVersion: version(source) })).staticExport;
-    cached = { source, html };
-    return html;
+    if (cached?.source === source) return cached;
+    const { staticExport, parts } = await renderPages({ source, format, path: file, reviewVersion: version(source) });
+    return cached = { source, html: staticExport, parts };
   };
   await page();
   const path = "/review/" + randomUUID();
@@ -33,7 +33,7 @@ export async function openReview(args: string[]) {
       const authority = "127.0.0.1:" + host.port;
       if (request.headers.get("host") !== authority || new URL(request.url).pathname !== path) return new Response(null, { status: 404 });
       try {
-        if (request.method === "GET") return new Response(await page(), { headers: {
+        if (request.method === "GET") return new Response((await page()).html, { headers: {
           "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
         } });
         if (request.method !== "POST" || request.headers.get("origin") !== "http://" + authority ||
@@ -43,7 +43,7 @@ export async function openReview(args: string[]) {
         if (writing) return new Response("Save in progress.", { status: 409 });
         writing = true;
         try {
-          const snapshot = await saveFeedback(file, input);
+          const snapshot = await saveFeedback(file, input, (await page()).parts);
           if (input.action === "done") {
             finished = true;
             completion.resolve({
