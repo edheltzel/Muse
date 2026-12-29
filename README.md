@@ -285,7 +285,7 @@ plugins/Muse/
     ├── references/                     parts, review and slide docs
     ├── templates/                      the slide deck template
     ├── tools/interactive-plan/         renderer, review server, handoff code
-    └── scripts/share.sh                Vercel share helper
+    └── scripts/share.sh                Vercel share helper, with an optional password
 configs/                                harness-specific guidance
 tests/fixtures/interactive-plans/       reproducible review-page fixtures
 docs/assets/                            README screenshots and visual examples
@@ -307,7 +307,7 @@ Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The 
 
 - Generated HTML is portable, but auto-opening depends on the harness, browser access, and sandbox rules.
 - `Mermaid` diagrams are drawn while rendering, so pages work offline and carry no diagram library. Syntax the renderer does not support shows the diagram source instead. A slide deck carries its own copy of Mermaid and the fonts, about 3 MB, so it works offline too.
-- The optional share helper uses Vercel CLI and requires a one-time `vercel login`.
+- The optional share helper uses Vercel CLI and requires a one-time `vercel login`. Shared pages are kept out of search engines. With `MUSE_SHARE_PASSWORD` set, the page is encrypted before the upload and the browser asks for the password.
 - Visual quality depends on the model following the skill’s design rules; the component-library fixture exists so regressions are easier to see.
 
 ## Credits
