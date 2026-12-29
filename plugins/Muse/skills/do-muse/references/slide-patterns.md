@@ -190,7 +190,7 @@ Oversized decorative number (200px+, ultra-light weight) with heading. Breathing
 
 ```html
 <section class="slide slide--divider">
-  <span class="slide__number">02</span>
+  <span class="slide__number" aria-hidden="true">02</span>
   <div class="slide__content">
     <h2 class="slide__heading">Section Title</h2>
     <p class="slide__subtitle">Optional subheading</p>
@@ -606,7 +606,7 @@ KPI cards at presentation scale (48–64px hero numbers). Small charts as inline
 
 ```html
 <section class="slide slide--quote">
-  <div class="slide__quote-mark">&ldquo;</div>
+  <div class="slide__quote-mark" aria-hidden="true">&ldquo;</div>
   <blockquote>
     The best code is the code you don't have to write.
   </blockquote>

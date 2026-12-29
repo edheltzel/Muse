@@ -20,7 +20,7 @@ const USAGE = `Usage:
   muse checkpoint <file> --summary ...  Save a version
   muse versions <file>                  List the saved versions
   muse restore <file> <version>         Put a version back; the current text is saved first
-  muse check <file or folder>           Report problems in a document
+  muse check <file, folder or deck>     Report problems, and text that is cut off, covered or too faint
   muse inline <deck.html>               Put all assets of a slide deck into its file
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
@@ -61,11 +61,18 @@ async function run(): Promise<void> {
       return console.log(`Ready: ${path}`);
     }
     case "check": {
-      const [path, ...rest] = args.filter((arg) => arg !== "--json");
-      if (!path || rest.length) throw new Error(USAGE);
-      const result = await checkFile(path);
+      const rest = args.filter((arg) => arg !== "--json");
+      const at = rest.indexOf("--sheet");
+      const [, sheet] = at < 0 ? [] : rest.splice(at, 2);
+      if (rest.length !== 1 || (at >= 0 && !sheet?.endsWith(".png"))) throw new Error("Usage: muse check <file, folder or deck.html> [--sheet <file.png>] [--json]");
+      const result = await checkFile(rest[0], sheet);
       if (result.problems.length) process.exitCode = 1;
-      return say(result, result.problems.map(({ line, message }) => `${result.path}:${line}: ${message}`).join("\n") || "No problems found");
+      const lines = result.problems.map(({ at, message }) => `${at}: ${message}`);
+      if (result.layout === "not checked") {
+        process.exitCode = 2;
+        lines.push(`The layout was not checked. ${result.reason}`);
+      } else if (sheet) lines.push(`Sheet: ${sheet}`);
+      return say(result, [...(result.problems.length || result.reason ? [] : ["No problems found"]), ...lines].join("\n"));
     }
     case "start": {
       only(["--json"]);
