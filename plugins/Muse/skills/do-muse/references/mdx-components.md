@@ -79,7 +79,7 @@ Use [Chart](../../../components/Chart/README.md) for a bar or line chart. Each s
 
 ## Questions, checklist and approval in a document
 
-Give [Ask](../../../components/Ask/README.md), [Checklist](../../../components/Checklist/README.md) and [Approve](../../../components/Approve/README.md) a `label` to use them next to any document component. `muse open` saves answers and ticks in the file. Without a `label` they are the older forms described below.
+Give [Ask](../../../components/Ask/README.md), [Checklist](../../../components/Checklist/README.md) and [Approve](../../../components/Approve/README.md) a `label` to use them next to any document component. `muse open` saves answers and ticks in the file, and approval waits for every `required` one. Without a `label` they are the older forms described below.
 
 ```mdx
 <Ask label="Open questions">

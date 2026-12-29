@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import puppeteer from "puppeteer";
+
+import { version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
+import { parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff";
+import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
+import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
+
+const source = `# Launch
+
+A careful launch.
+
+A second passage.
+
+<Ask label="Questions">
+owner | Who is on call? | required
+backup | Who is the backup? | advisory
+</Ask>
+
+<Checklist label="Checks">
+tested | Browser verified | required
+</Checklist>
+`;
+const plain = "# Notes\n\nA careful launch.\n\nA second passage.\n";
+const executablePath = await puppeteer.executablePath();
+
+afterEach(removeReviewFiles);
+
+const handoffs = async (file: string) => (await readdir(dirname(file))).filter((name) => name.includes("handoff")).sort();
+const comment = (selection: string, message: string, extra = {}) => ({ action: "comment" as const, selection, message, ...extra });
+
+describe("approval", () => {
+  test("waits for required answers, required items and blocking comments, each by name", async () => {
+    const file = await reviewFile(source);
+    const approve = () => saveReview(file, { action: "approve", message: "" });
+    await expect(approve()).rejects.toThrow("Not answered: Who is on call?. Not checked: Browser verified.");
+    await saveReview(file, { action: "answer", targetId: "owner", message: "Ann" });
+    await expect(approve()).rejects.toThrow("Not checked: Browser verified");
+    await saveReview(file, { action: "check", targetId: "tested", message: "true" });
+    await saveReview(file, comment("A careful launch.", "Too vague"));
+    await expect(approve()).rejects.toThrow("Open comment: Too vague");
+    expect(await handoffs(file)).toEqual([]);
+    const { items } = await saveReview(file, { action: "resolve", targetId: extractRoughdraftReviewIndex(await readFile(file, "utf8")).items[0].id, message: "" });
+    expect(items[0]).toMatchObject({ status: "resolved", owner: null });
+    const saved = await approve();
+    expect(saved.outcome).toBe("approved");
+    expect(await handoffs(file)).toEqual(["agent-handoff.json", "agent-handoff.md"]);
+  });
+
+  test("seals the exact file bytes, so a later edit no longer matches", async () => {
+    const file = await reviewFile(source.replace("backup | Who is the backup? | advisory\n", ""));
+    await saveReview(file, { action: "answer", targetId: "owner", message: "Ann" });
+    await saveReview(file, { action: "check", targetId: "tested", message: "true" });
+    const { handoff } = await saveReview(file, { action: "approve", message: "" });
+    const sealed = JSON.parse(await readFile(handoff!.json, "utf8"));
+    const digest = async () => new Bun.CryptoHasher("sha256").update(await Bun.file(file).bytes()).digest("hex");
+    expect(sealed).toMatchObject({ status: "approved", planPath: file, answers: { owner: "Ann" }, verification: ["Browser verified"], notes: [] });
+    expect(sealed.approvalDigest).toBe(await digest());
+    expect(parseAgentHandoffMarkdown(await readFile(handoff!.markdown, "utf8"))).toEqual(sealed);
+    await writeFile(file, (await readFile(file, "utf8")) + "\n");
+    expect(sealed.approvalDigest).not.toBe(await digest());
+  });
+
+  test("with open notes copies them into the handoff", async () => {
+    const file = await reviewFile(plain, "notes.md");
+    await saveReview(file, comment("A careful launch.", "Shorten this", { intent: "nitpick", blocks: false }));
+    const saved = await saveReview(file, { action: "approve", message: "Go ahead" });
+    expect(saved.outcome).toBe("approved_with_notes");
+    expect(await handoffs(file)).toEqual(["notes.agent-handoff.json", "notes.agent-handoff.md"]);
+    expect(JSON.parse(await readFile(saved.handoff!.json, "utf8")).notes.sort()).toEqual(["issue: Go ahead", 'nitpick on "A careful launch.": Shorten this']);
+    expect(await readFile(saved.handoff!.markdown, "utf8")).toContain("## Notes");
+    expect(validateRoughdraftMarkdown(saved.text).errors).toEqual([]);
+  });
+
+  test("keeps separate handoffs for two files in one folder", async () => {
+    const plan = await reviewFile(plain, "plan.md");
+    const other = join(dirname(plan), "other.md");
+    await writeFile(other, plain);
+    await saveReview(plan, { action: "approve", message: "" });
+    await saveReview(other, { action: "approve", message: "" });
+    expect(await handoffs(plan)).toEqual(["agent-handoff.json", "agent-handoff.md", "other.agent-handoff.json", "other.agent-handoff.md"]);
+    for (const name of ["agent-handoff.json", "other.agent-handoff.json"]) {
+      const { planPath } = JSON.parse(await readFile(join(dirname(plan), name), "utf8"));
+      expect(basename(planPath)).toBe(name.startsWith("other") ? "other.md" : "plan.md");
+    }
+  });
+
+  test("a stale version cannot approve", async () => {
+    const file = await reviewFile(plain, "plan.md");
+    await withLiveReview(file, async (url) => {
+      await writeFile(file, plain + "\nNew.\n");
+      expect((await postReview(url, { action: "approve", message: "", version: version(plain) })).status).toBe(409);
+      expect(await handoffs(file)).toEqual([]);
+    });
+  }, 25000);
+});
+
+describe("comments", () => {
+  test("block unless switched off, and the switch works both ways", async () => {
+    const file = await reviewFile(plain, "plan.md");
+    const first = await saveReview(file, comment("A careful launch.", "Why?", { intent: "question" }));
+    const [{ id }] = first.items;
+    expect(first.items[0]).toMatchObject({ anchor: "A careful launch.", intent: "question", blocks: true, requiredAction: "answer", status: "open", owner: "agent", text: "Why?" });
+    const off = await saveReview(file, { action: "block", targetId: id, message: "", blocks: false });
+    expect(off.items[0]).toMatchObject({ blocks: false, intent: "question" });
+    expect(off.readiness).toEqual({ blockers: [], notes: 1 });
+    const on = await saveReview(file, { action: "block", targetId: id, message: "", blocks: true });
+    expect(on.readiness.blockers).toEqual(["Open comment: Why?"]);
+  });
+
+  test("written elsewhere block by default, and a reply by someone else hands them back", async () => {
+    const mark = '{==A careful launch.==}{>>Why?<<}{id="c1" by="ed" at="2026-12-29T09:00:00Z"}{>>Because.<<}{id="c2" re="c1" by="AI" at="2026-12-29T09:01:00Z"}';
+    const file = await reviewFile(plain.replace("A careful launch.", mark), "plan.md");
+    const { items } = await saveReview(file, { action: "done", message: "" });
+    expect(items).toMatchObject([{ id: "c1", intent: "issue", blocks: true, owner: "reviewer", replies: [{ author: "AI", text: "Because." }] }]);
+  });
+
+  test("suggestions carry the replacement", async () => {
+    const file = await reviewFile(plain, "plan.md");
+    const { items } = await saveReview(file, { action: "suggest", selection: "A careful launch.", message: "A phased launch." });
+    expect(items[0]).toMatchObject({ intent: "suggestion", anchor: "A careful launch.", replacement: "A phased launch.", requiredAction: "apply_or_decline" });
+  });
+
+  test("an unknown kind or target is refused", async () => {
+    const file = await reviewFile(plain, "plan.md");
+    await expect(saveReview(file, comment("A careful launch.", "x", { intent: "rant" }))).rejects.toThrow("Unknown kind");
+    await expect(saveReview(file, { action: "block", targetId: "c9", message: "", blocks: false })).rejects.toThrow("not a review comment");
+  });
+});
+
+describe("the event muse open returns", () => {
+  test("Done Reviewing asks for changes only when a blocking comment is open, and never writes a handoff", async () => {
+    for (const [blocks, outcome] of [[true, "changes_requested"], [false, undefined]] as const) {
+      const file = await reviewFile(plain, "plan.md");
+      const event = await withLiveReview(file, async (url) => {
+        expect((await postReview(url, { ...comment("A careful launch.", "Hm"), blocks, version: version(plain) })).status).toBe(200);
+      });
+      expect(event).toMatchObject({ type: "review.completed", path: expect.stringContaining("plan.md"), summary: { comments: 1 } });
+      expect(event.outcome).toBe(outcome);
+      expect(event.items).toHaveLength(1);
+      expect(await handoffs(file)).toEqual([]);
+    }
+  }, 25000);
+
+  test.skipIf(!process.env.CI && !existsSync(executablePath))("a reviewer approves in the page once nothing blocks", async () => {
+    const file = await reviewFile(source);
+    const event = await withLiveReview(file, async (url) => {
+      const browser = await puppeteer.launch({ executablePath, args: process.env.CI ? ["--no-sandbox"] : [] });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(4000);
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(String(error)));
+        await page.goto(url);
+        const button = () => page.$eval("[data-approve]", (node) => ({ text: node.textContent, disabled: (node as HTMLButtonElement).disabled }));
+        const blockers = () => page.$$eval("[data-blockers] li", (rows) => rows.map((row) => row.textContent));
+        const waitBlockers = (count: number) => page.waitForFunction((n) => document.querySelectorAll("[data-blockers] li").length === n, {}, count);
+        expect(await blockers()).toEqual(["Not answered: Who is on call?", "Not checked: Browser verified"]);
+        expect((await button()).disabled).toBe(true);
+        await page.type('[data-answer="owner"]', "Ann");
+        await page.click('[data-check="tested"]');
+        await waitBlockers(0);
+        expect(await button()).toEqual({ text: "Approve", disabled: false });
+
+        await page.type("[data-message]", "Shorten it");
+        await page.select("[data-intent]", "issue");
+        await Promise.all([page.waitForNavigation(), page.click("[data-comment]")]);
+        expect(await blockers()).toEqual(["Open comment: Shorten it"]);
+        await Promise.all([page.waitForNavigation(), page.click("[data-review-summary] [data-block]")]);
+        expect(await button()).toEqual({ text: "Approve with notes", disabled: false });
+        await page.focus("[data-approve]");
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.querySelector("[data-result]")?.textContent?.startsWith("Approved."));
+        expect(errors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+    });
+    expect(event.outcome).toBe("approved_with_notes");
+    expect(event.handoff.json).toEndWith("agent-handoff.json");
+    expect(await handoffs(file)).toEqual(["agent-handoff.json", "agent-handoff.md"]);
+  }, 25000);
+});

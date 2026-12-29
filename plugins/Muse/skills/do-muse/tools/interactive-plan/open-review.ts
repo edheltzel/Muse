@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { ReviewParts } from "../../../../components/review-context";
 import { pageFormat, renderPages } from "./render-page";
-import { saveFeedback, version, type Feedback } from "./document-review";
+import { saveFeedback, version, type Feedback, type SavedFeedback } from "./document-review";
 
 export async function openReview(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
@@ -24,7 +24,7 @@ export async function openReview(args: string[]) {
   };
   await page();
   const path = "/review/" + randomUUID();
-  const completion = Promise.withResolvers<object>();
+  const completion = Promise.withResolvers<{ type: string; sequence: number; path: string; overallComment?: string } & Omit<SavedFeedback, "readiness">>();
   let writing = false;
   let finished = false;
   const server = Bun.serve({
@@ -44,10 +44,11 @@ export async function openReview(args: string[]) {
         writing = true;
         try {
           const snapshot = await saveFeedback(file, input, (await page()).parts);
-          if (input.action === "done") {
+          if (input.action === "done" || input.action === "approve") {
+            const { readiness: _, ...review } = snapshot;
             finished = true;
             completion.resolve({
-              type: "review.completed", sequence: 1, path: file, ...snapshot, overallComment: input.message.trim() || undefined,
+              type: "review.completed", sequence: 1, path: file, ...review, overallComment: input.message.trim() || undefined,
             });
           }
           return Response.json(snapshot);
@@ -69,7 +70,7 @@ export async function openReview(args: string[]) {
       Bun.spawn([...cmd, url], { stdout: "ignore", stderr: "ignore" }).unref();
     }
     const event = await completion.promise;
-    console.log(values.json ? JSON.stringify(event) : "Review completed: " + file);
+    console.log(values.json ? JSON.stringify(event) : `Review completed${event.outcome ? ` (${event.outcome})` : ""}: ${file}`);
   } finally {
     clearTimeout(timer);
     const force = !finished;

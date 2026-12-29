@@ -3,6 +3,19 @@ import { stringify } from "yaml";
 import type { ReviewData } from "../../../../components/review-context";
 import { isPlainObject, MUSE_KEYS, splitReviewEndmatter } from "./review-layer";
 
+export const INTENTS = ["issue", "suggestion", "question", "nitpick", "todo", "praise"] as const;
+export type Intent = (typeof INTENTS)[number];
+
+/** Comment data RFM has no field for. Missing values mean the default. */
+export interface CommentMeta {
+  intent?: Intent;
+  blocks?: boolean;
+}
+
+export function isIntent(value: unknown): value is Intent {
+  return (INTENTS as readonly unknown[]).includes(value);
+}
+
 function readValues<T>(value: unknown, read: (entry: unknown) => T | undefined): Record<string, T> {
   if (!isPlainObject(value)) return {};
   return Object.fromEntries(
@@ -25,6 +38,14 @@ export function readReviewData(text: string): ReviewData {
   };
 }
 
+export function readCommentMeta(text: string): Record<string, CommentMeta> {
+  return readValues(splitReviewEndmatter(text).parsed?.muse, (entry) =>
+    isPlainObject(entry)
+      ? { ...(isIntent(entry.intent) ? { intent: entry.intent } : {}), ...(typeof entry.blocks === "boolean" ? { blocks: entry.blocks } : {}) }
+      : undefined,
+  );
+}
+
 /**
  * Run an RFM edit on a file that also holds Muse data. RFM only sees endmatter
  * that has comments in it, so with Muse keys left in place it would add a
@@ -43,7 +64,7 @@ export function editWithoutMuseData(text: string, edit: (text: string) => string
 }
 
 /** Set one saved value, or remove it with `undefined`. */
-export function setReviewValue(text: string, key: "answers" | "checklist", id: string, value: string | boolean | undefined): string {
+export function setReviewValue(text: string, key: "answers" | "checklist" | "muse", id: string, value: string | boolean | CommentMeta | undefined): string {
   const { body, parsed } = splitReviewEndmatter(text);
   const { [key]: current, ...rest } = parsed ?? {};
   const values = { ...(isPlainObject(current) ? current : {}) };

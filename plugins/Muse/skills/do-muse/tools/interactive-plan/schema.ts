@@ -49,6 +49,8 @@ export interface AgentHandoff {
   approvalDigest: string;
   verification: string[];
   openRisks: string[];
+  /** Open comments the reviewer approved anyway. */
+  notes?: string[];
 }
 
 export interface MdxBlock {
@@ -161,6 +163,7 @@ export function validateAgentHandoff(value: unknown): string[] {
     "verification",
     "openRisks",
     "approvalDigest",
+    "notes",
   ];
   for (const key of Object.keys(handoff)) {
     if (!allowedKeys.includes(key)) errors.push(`AgentHandoff contains unknown field '${key}'`);
@@ -176,6 +179,9 @@ export function validateAgentHandoff(value: unknown): string[] {
   }
   if (typeof handoff.approvalDigest !== "string" || !/^[0-9a-f]{64}$/.test(handoff.approvalDigest)) {
     errors.push("AgentHandoff.approvalDigest must be a canonical SHA-256 digest");
+  }
+  if (handoff.notes !== undefined && !(Array.isArray(handoff.notes) && handoff.notes.every((note) => typeof note === "string"))) {
+    errors.push("AgentHandoff.notes must be a string array");
   }
   for (const key of ["approvedScope", "decisions", "verification", "openRisks"]) {
     const entries = handoff[key];

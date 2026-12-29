@@ -97,7 +97,7 @@ Core source files:
 - `client.ts` owns browser interactions: theme toggle, Mermaid rendering, zoom/pan, tabs, persistence handlers.
 - `render.ts` creates `dist/index.html` and `dist/static-export.html`.
 - `server.ts` serves the local review bridge.
-- `runtime-entry.ts` is the source entry for the installed-plugin runtime. `plugins/Muse/muse open <path> --json` uses `open-review.ts` for one trusted document, not the plan server. Keep the capability URL off stdout, require loopback Host and matching Origin for mutations, and check source versions under the directory lock. Done Reviewing returns feedback, never approval. Verify the bundled command with `vp run test tests/open-review.browser.test.ts`.
+- `runtime-entry.ts` is the source entry for the installed-plugin runtime. `plugins/Muse/muse open <path> --json` uses `open-review.ts` for one trusted document, not the plan server. Keep the capability URL off stdout, require loopback Host and matching Origin for mutations, and check source versions under the directory lock. Approve writes the handoff (`agent-handoff.*` for `plan.md` and `plan.mdx`, `<stem>.agent-handoff.*` otherwise) with the SHA-256 of the exact file bytes; Done Reviewing returns feedback, never approval, and `outcome: "changes_requested"` only when a blocking comment is open. Comment intent and "doesn't block" live under the `muse:` endmatter key, written only when they differ from the default. `tests/approval.test.ts` covers this. Verify the bundled command with `vp run test tests/open-review.browser.test.ts`.
 - `runtime.mjs` is the committed Bun bundle used from cached plugin copies; `vp run visual-plan:build` must keep it synchronized and self-contained.
 - `state-store.ts` persists local reviewer state.
 - `handoff.ts` generates agent handoff files.
@@ -112,7 +112,7 @@ The document route identifies PlanSummary by label and DecisionMatrix/RiskRegist
 
 ## Component-library fixture
 
-When adding, removing, or materially changing an MDX component, update:
+Two part sets exist until the old renderer is removed (plan unit U6). A registry part in `plugins/Muse/components/` follows "Document registry" above: its fixture is the generated `showcase.generated.mdx`, checked by `tests/component-registry.test.ts`. The list below is only for the older parts named in `shared.ts`. When adding, removing, or materially changing one of those, update:
 
 - `plugins/Muse/skills/do-muse/tools/interactive-plan/shared.ts`
 - `plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts`

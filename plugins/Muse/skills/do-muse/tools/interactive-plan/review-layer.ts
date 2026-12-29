@@ -85,7 +85,7 @@ const PROTECTED_LEAVES = new Set([
 const JSX_ELEMENTS = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 
 /** Endmatter keys Muse adds next to RFM's `comments` and `suggestions`. */
-export const MUSE_KEYS: ReadonlySet<string> = new Set(["answers", "checklist"]);
+export const MUSE_KEYS: ReadonlySet<string> = new Set(["answers", "checklist", "muse"]);
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -135,11 +135,19 @@ function splitEndmatter(text: string, bodyStart: number): SplitEndmatter {
     return { body: text, endmatter: "" };
   }
   if (!isPlainObject(parsed)) return { body: text, endmatter: "" };
-  if (isMuseEndmatter(parsed)) return { body: before, endmatter: raw, parsed };
+  const accept = (): SplitEndmatter => {
+    // Roughdraft does not see a block that holds only Muse keys, so a comment
+    // added there lands in a second block below it.
+    const above = splitEndmatter(before, bodyStart);
+    return above.parsed && Object.keys(above.parsed).every((key) => MUSE_KEYS.has(key))
+      ? { body: above.body, endmatter: above.endmatter + raw, parsed: { ...above.parsed, ...(parsed as object) } }
+      : { body: before, endmatter: raw, parsed: parsed as Record<string, unknown> };
+  };
+  if (isMuseEndmatter(parsed)) return accept();
   if (!("comments" in parsed || "suggestions" in parsed)) return { body: text, endmatter: "" };
   if (!before.includes("{#") && !hasDocumentLevelComment(parsed))
     return { body: text, endmatter: "" };
-  return { body: before, endmatter: raw, parsed };
+  return accept();
 }
 
 function frontmatterLength(text: string): number {

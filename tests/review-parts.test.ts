@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
 
-import { openReview } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/open-review";
-import { saveFeedback, version, type Feedback } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
+import { version, type Feedback } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
 import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { renderPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render";
 import { readReviewData } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-data";
-import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
+import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
+import { postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
 
 const executablePath = await puppeteer.executablePath();
 const source = `# Launch
@@ -35,25 +34,10 @@ Confirm **readiness**.
 </Approve>
 `;
 
-const dirs: string[] = [];
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
+afterEach(removeReviewFiles);
 
-async function planFile(text = source): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "muse-parts-"));
-  dirs.push(dir);
-  const file = join(dir, "plan.mdx");
-  await writeFile(file, text);
-  return file;
-}
-
-async function save(file: string, input: Omit<Feedback, "version">): Promise<string> {
-  const text = await readFile(file, "utf8");
-  const { parts } = await renderPages({ source: text, format: "mdx", path: file });
-  await saveFeedback(file, { ...input, version: version(text) }, parts);
-  return readFile(file, "utf8");
-}
+const planFile = (text = source) => reviewFile(text);
+const save = async (file: string, input: Omit<Feedback, "version">) => (await saveReview(file, input)).text;
 
 const render = (text: string, reviewVersion?: string) => renderPages({ source: text, format: "mdx", path: "plan.mdx", reviewVersion });
 const endmatterBlocks = (text: string) => text.match(/\n---\n/g)?.length ?? 0;
@@ -128,6 +112,20 @@ describe("saved values", () => {
     expect(validateRoughdraftMarkdown(resolved).errors).toEqual([]);
   });
 
+  test("survive a comment that Roughdraft puts in a second block", async () => {
+    const file = await planFile();
+    const saved = await save(file, { action: "answer", targetId: "owner", message: "Ann" });
+    const both = appendRoughdraftDocumentComment(saved, { message: "From Roughdraft", author: "ed", at: "2026-12-29T09:00:00Z", id: "c1" });
+    expect(endmatterBlocks(both)).toBe(2);
+    expect(readReviewData(both).answers).toEqual({ owner: "Ann" });
+    expect((await render(both)).staticExport).not.toContain("<p>answers:");
+    await Bun.write(file, both);
+    const text = await save(file, { action: "check", targetId: "tested", message: "true" });
+    expect(endmatterBlocks(text)).toBe(1);
+    expect(readReviewData(text)).toEqual({ answers: { owner: "Ann" }, checklist: { tested: true } });
+    expect(extractRoughdraftReviewIndex(text).items[0].text).toBe("From Roughdraft");
+  });
+
   test("clearing the last value restores the file", async () => {
     const file = await planFile();
     await save(file, { action: "answer", targetId: "owner", message: "Ann" });
@@ -162,39 +160,11 @@ describe("saved values", () => {
   });
 });
 
-async function withReview(file: string, run: (url: string) => Promise<void>): Promise<void> {
-  const log = console.error;
-  const url = Promise.withResolvers<string>();
-  console.error = (line: string) => url.resolve(line);
-  const review = openReview([file, "--no-open", "--json", "--timeout", "20"]);
-  try {
-    const address = await Promise.race([url.promise, review.then(() => "")]);
-    console.error = log;
-    try {
-      await run(address);
-    } finally {
-      const text = await readFile(file, "utf8");
-      await fetch(address, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", origin: new URL(address).origin },
-        body: JSON.stringify({ action: "done", message: "", version: version(text) }),
-      });
-    }
-  } finally {
-    console.error = log;
-    await review;
-  }
-}
-
 describe("muse open", () => {
   test("a stale version returns 409 and changes nothing", async () => {
     const file = await planFile();
-    await withReview(file, async (url) => {
-      const post = (stale: string) => fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", origin: new URL(url).origin },
-        body: JSON.stringify({ action: "answer", targetId: "owner", message: "Ann", version: stale }),
-      });
+    await withLiveReview(file, async (url) => {
+      const post = (stale: string) => postReview(url, { action: "answer", targetId: "owner", message: "Ann", version: stale });
       expect((await post("old")).status).toBe(409);
       expect(await readFile(file, "utf8")).toBe(source);
       expect((await post(version(source))).status).toBe(200);
@@ -204,7 +174,7 @@ describe("muse open", () => {
 
   test.skipIf(!process.env.CI && !existsSync(executablePath))("answers and ticks survive a reload", async () => {
     const file = await planFile();
-    await withReview(file, async (url) => {
+    await withLiveReview(file, async (url) => {
       const browser = await puppeteer.launch({ args: process.env.CI ? ["--no-sandbox"] : [] });
       try {
         const page = await browser.newPage();

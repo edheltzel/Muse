@@ -18,7 +18,8 @@ import { escapeHtml } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
 import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
-import { readReviewData } from "./review-data";
+import { readCommentMeta, readReviewData } from "./review-data";
+import { readiness, reviewItems } from "./review-readiness";
 
 export type PageFormat = "md" | "mdx";
 
@@ -87,6 +88,8 @@ export async function renderPages(input: Omit<PageInput, "staticMode">, prepared
     live: Boolean(input.reviewVersion),
     plain: (text) => reviewTitle(text, view),
   };
+  const items = view ? reviewItems(view.threads, readCommentMeta(input.source)) : [];
+  if (view) view.items = items;
   const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), review, prepared), view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
@@ -125,7 +128,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">, prepared
 ${styles}
 <script>${themeScript}</script>
 </head>
-<body${input.reviewVersion ? ' data-version="' + escapeHtml(input.reviewVersion) + '"' : ""}>
+<body${input.reviewVersion ? ` data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(readiness(items, review.parts, review.data)))}"` : ""}>
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
