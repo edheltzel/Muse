@@ -21,6 +21,7 @@ import { fontFaceCss, readFontNotices } from "./assets";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
 import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
+import { addOutline, outlineHtml } from "./outline";
 import { readCommentMeta, readReviewData } from "./review-data";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { escapeHtml } from "./shared";
@@ -109,11 +110,14 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   if (view) view.items = items;
   const path = input.path ?? `page.${input.format}`;
   const offset = frontmatterLineCount(source, body);
-  const rendered = await renderContent(body, input.format, path, offset, review).catch((error: unknown) => {
+  const unlinked = await renderContent(body, input.format, path, offset, review).catch((error: unknown) => {
     throw planParseError(error, path, offset);
   });
+  const { html: rendered, entries } = addOutline(unlinked, review.plain);
   const content = renderReview(rendered, view, decisionLogHtml(decisionLog(review.parts, review.data)));
   assertUniqueBlockIds(content);
+  // The component explorer has its own index.
+  const outline = content.includes("data-muse-explorer") ? "" : outlineHtml(entries, Boolean(input.reviewVersion));
   const ready = readiness(items, review.parts, review.data);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
@@ -155,7 +159,7 @@ ${styles}
 <body${input.reviewVersion ? ` data-document="${new Bun.CryptoHasher("sha256").update(resolve(path)).digest("hex").slice(0, 16)}" data-watch="${escapeHtml(watchCommand(resolve(path)))}" data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(ready))}"` : ""}>
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p>${input.reviewVersion ? chatButton : ""}<button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
-<main class="muse-page__doc"><article class="doc">${content}</article></main>
+${outline}<main class="muse-page__doc"><article class="doc">${content}</article></main>
 ${input.reviewVersion ? feedbackPanel + chatDrawer : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
