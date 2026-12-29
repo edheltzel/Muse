@@ -184,7 +184,9 @@ describe("muse open", () => {
         await saved("owner");
         await saved("tested");
         await page.type("[data-message]", "One comment");
-        await Promise.all([page.waitForNavigation(), page.click("[data-comment]")]);
+        await page.click("[data-comment]");
+        await page.waitForSelector("[data-review-summary]");
+        await page.reload();
         expect(await page.$eval('[data-answer="rollout"]', (input) => (input as HTMLInputElement).checked)).toBe(true);
         expect(await page.$eval('[data-answer="owner"]', (input) => (input as HTMLTextAreaElement).value)).toBe("Ann");
         expect(await page.$eval('[data-check="tested"]', (input) => (input as HTMLInputElement).checked)).toBe(true);

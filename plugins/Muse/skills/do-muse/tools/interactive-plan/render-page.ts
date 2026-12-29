@@ -53,10 +53,6 @@ function pageTitle(body: string, frontmatter: Record<string, string>, fallback?:
   return frontmatter.title || body.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1] || fallback || "Untitled";
 }
 
-function lineOffset(source: string, body: string): number {
-  return source.endsWith(body) ? (source.slice(0, source.length - body.length).match(/\n/g)?.length ?? 0) : 0;
-}
-
 async function renderContent(
   body: string,
   format: PageFormat,
@@ -104,7 +100,12 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   };
   const items = view ? reviewItems(view.threads, readCommentMeta(input.source)) : [];
   if (view) view.items = items;
-  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), review), view);
+  const path = input.path ?? `page.${input.format}`;
+  const offset = frontmatterLineCount(source, body);
+  const rendered = await renderContent(body, input.format, path, offset, review).catch((error: unknown) => {
+    throw planParseError(error, path, offset);
+  });
+  const content = renderReview(rendered, view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
@@ -113,7 +114,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
   const colors = await loadDesignColors(input.design);
-  const accentOverride = `${input.reviewVersion ? feedbackStyles : ""}${view ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
+  const accentOverride = `${input.reviewVersion ? feedbackStyles : ""}${view || input.reviewVersion ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const fonts = await fontFaceCss();
   const notices = (await readFontNotices()).map(({ text }) => `<pre>${escapeHtml(text)}</pre>`).join("");
   const shell = (staticMode: boolean) => {
@@ -207,7 +208,7 @@ export async function renderPageFile(
     await refuseRetiredFiles(file);
     pages = await renderPages({ source, format, title: basename(file, extname(file)), path, design });
   } catch (error) {
-    return writeParseErrorPage(dist, planParseError(error, path, frontmatterLineCount(source, parseFrontmatter(source).body)));
+    return writeParseErrorPage(dist, planParseError(error, path, 0));
   }
 
   const indexPath = join(dist, "index.html");

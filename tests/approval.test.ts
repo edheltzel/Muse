@@ -217,9 +217,11 @@ describe("the event muse open returns", () => {
 
         await page.type("[data-message]", "Shorten it");
         await page.select("[data-intent]", "issue");
-        await Promise.all([page.waitForNavigation(), page.click("[data-comment]")]);
+        await page.click("[data-comment]");
+        await waitBlockers(1);
         expect(await blockers()).toEqual(["Open comment: Shorten it"]);
-        await Promise.all([page.waitForNavigation(), page.click("[data-review-summary] [data-block]")]);
+        await page.click("[data-review-summary] [data-block]");
+        await waitBlockers(0);
         expect(await button()).toEqual({ text: "Approve with notes", disabled: false });
         await page.focus("[data-approve]");
         await page.keyboard.press("Enter");
