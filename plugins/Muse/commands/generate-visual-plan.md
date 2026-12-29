@@ -70,7 +70,7 @@ Approval starts the work in the order above.
 ```
 
 4. Run `muse open .agents/visual-plans/<slug> --json` and wait.
-5. Act on the result. Only `approved` and `approved_with_notes` mean go. For `changes_requested`, change the plan, answer each comment with `muse reply`, close it with `muse resolve`, and open it again.
+5. Act on the result. Only `approved` and `approved_with_notes` mean go. For `changes_requested`, do what each comment's `requiredAction` says. `answer_without_editing` is a question: reply, and leave the plan as it is. For the others, change the plan and say what you did with `muse reply`. Close what is done with `muse resolve`, then open the plan again.
 6. After approval, read `agent-handoff.json` and check that `approvalDigest` is still the SHA-256 of `plan.mdx`.
 
 For a long plan, open it early, with `status: draft`. Write the title, the summary and one `<Pending title="..." />` for each section that is still to come, and run `muse open` with `--no-watch`. Then replace each `Pending` with its section, in any order. The page fills in while people read. Set `status: review` and run `muse open` with `--json` once none is left. A plan with a `Pending` cannot be approved.

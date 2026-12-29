@@ -142,6 +142,7 @@ export function remoteHost(record: ServerRecord): ReviewHost {
     open: (file, cwd) => control(record, "open", { file, cwd }) as ReturnType<ReviewHost["open"]>,
     say: (file, text, author) => control(record, "say", { file, text, author }) as ReturnType<ReviewHost["say"]>,
     report: (file, sequence, state, note) => control(record, "report", { file, sequence, state, note }) as ReturnType<ReviewHost["report"]>,
+    take: (file, sequence) => control(record, "take", { file, sequence }) as Promise<number>,
     async wait(file, from, ms, signal) {
       const end = Date.now() + ms;
       for (;;) {
@@ -189,6 +190,7 @@ export async function runServer(): Promise<void> {
         case "wait":
           host.server.timeout(request, 0);
           return json(await host.wait(body.file, body.from, body.ms, request.signal));
+        case "take": return reply(String(await host.take(body.file, body.sequence)), 200, "application/json");
         case "say": return json(await host.say(body.file, body.text, body.author));
         case "report": return json(await host.report(body.file, body.sequence, body.state, body.note));
         case "stop":

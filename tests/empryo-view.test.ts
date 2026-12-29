@@ -44,7 +44,7 @@ describe("muse show-view", () => {
         { kind: "choices", questions: [{ label: "Where do we start?", options: ["One region", "All regions"] }], submit: "Send answers" },
       ],
     });
-    expect(questions).toEqual([{ id: "rollout", label: "Where do we start?" }, { id: "owner", label: "Who is on call?" }]);
+    expect(questions).toEqual([{ ref: expect.stringMatching(/^rollout@[0-9a-f]{8}$/), label: "Where do we start?" }, { ref: expect.stringMatching(/^owner@/), label: "Who is on call?" }]);
   });
 
   test("text from the document cannot become a formula, a link or a picture on the card", async () => {
@@ -62,7 +62,8 @@ describe("feedback given outside the page", () => {
   test("lands in the file as the reviewer's, and shows as answered", async () => {
     await withHome(async ({ muse, write }) => {
       const file = await write("plan.mdx", plan);
-      expect((await muse("record", file, "--question", "rollout", "--message", "One region")).code).toBe(0);
+      const { ref } = (await muse("show-view", file)).json().questions[0];
+      expect((await muse("record", file, "--question", ref, "--message", "One region")).code).toBe(0);
       const { items, readiness } = (await muse("record", file, "--message", "Name the owner", "--json")).json();
       expect(items).toMatchObject([{ text: "Name the owner", status: "open", blocks: true, owner: "agent" }]);
       expect(readiness.blockers).toEqual(["Open comment: Name the owner", "Not checked: Turning it off works"]);
@@ -70,11 +71,18 @@ describe("feedback given outside the page", () => {
       expect(text).toContain("rollout: One region");
       expect(text.match(/by: Reviewer/g)).toHaveLength(2);
       const { show, questions } = (await muse("show-view", file)).json();
-      expect(questions).toEqual([{ id: "owner", label: "Who is on call?" }]);
+      expect(questions).toEqual([{ ref: expect.stringMatching(/^owner@/), label: "Who is on call?" }]);
       expect(show.blocks.some((block: { kind: string }) => block.kind === "choices")).toBe(false);
       expect(JSON.stringify(show)).toContain("Name the owner");
 
-      expect((await muse("record", file, "--question", "rollout", "--message", "Mars")).err).toContain("Choose one of the listed options");
+      expect((await muse("record", file, "--question", ref, "--message", "All regions")).err).toContain("Someone answered this already: One region");
+      expect((await muse("record", file, "--question", "rollout", "--message", "All regions")).err).toContain("Run muse show-view");
+      await writeFile(file, plan);
+      expect((await muse("record", file, "--question", ref, "--message", "Mars")).err).toContain("Choose one of the listed options");
+      // The card is old: the same id now asks something else.
+      await writeFile(file, plan.replace("Where do we start?", "Where do we stop?"));
+      expect((await muse("record", file, "--question", ref, "--message", "One region")).err).toContain("its words changed");
+      expect(await readFile(file, "utf8")).not.toContain("answers:");
       expect((await muse("record", file, "--message", "  ")).err).toContain("Usage: muse record");
       expect((await muse("record", file, "--approve", "--message", "ok")).code).toBe(1);
     });
@@ -86,7 +94,7 @@ test("an answer that is no longer offered is asked again", async () => {
   await saveReview(file, { action: "answer", targetId: "rollout", message: "One region" });
   await writeFile(file, (await readFile(file, "utf8")).replace("One region; All", "Canary; All"));
   const { show, questions } = await showView(file);
-  expect(questions[0]).toEqual({ id: "rollout", label: "Where do we start?" });
+  expect(questions[0].label).toBe("Where do we start?");
   expect(show.blocks.at(-1)).toMatchObject({ kind: "choices", questions: [{ options: ["Canary", "All regions"] }] });
 });
 
@@ -101,6 +109,29 @@ describe("the status for the board", () => {
     const { handoff } = await saveReview(file, { action: "approve", message: "" });
     expect(await status(file)).toEqual(["status: approved", "status: draft"]);
     expect(JSON.parse(await readFile(handoff!.json, "utf8")).approvalDigest).toBe(version(await readFile(file, "utf8")));
+  });
+
+  test("goes back when an approved plan gets a new comment, and the card notices an edit by hand", async () => {
+    const file = await reviewFile(ready, "plan.md");
+    const shown = async () => { const [stats] = (await showView(file)).show.blocks; return stats.kind === "stats" ? stats.items[0].value : ""; };
+    await saveReview(file, { action: "comment", message: "Small", blocks: false });
+    await saveReview(file, { action: "approve", message: "" });
+    expect(await shown()).toBe("approved");
+    await saveReview(file, { action: "comment", message: "Do not proceed" });
+    expect(await status(file)).toEqual(["status: review", "status: draft"]);
+    const noted = await reviewFile(ready, "plan.md");
+    const { items } = await saveReview(noted, { action: "comment", message: "Small", blocks: false });
+    for (const action of ["reply", "resolve"] as const) {
+      expect((await saveReview(noted, { action: "approve", message: "" })).outcome).toBe("approved_with_notes");
+      expect(await status(noted)).toEqual(["status: approved", "status: draft"]);
+      await saveReview(noted, { action, targetId: items[0].id, message: "Done" });
+      expect(await status(noted)).toEqual(["status: review", "status: draft"]);
+    }
+    const other = await reviewFile(ready, "plan.md");
+    await saveReview(other, { action: "approve", message: "" });
+    await writeFile(other, (await readFile(other, "utf8")) + "\nMore.\n");
+    const [stats] = (await showView(other)).show.blocks;
+    expect(stats).toMatchObject({ items: [{ label: "Status", value: "changed since approval" }, {}, {}, {}] });
   });
 
   test("is found after a byte order mark", async () => {

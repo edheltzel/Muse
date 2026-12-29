@@ -68,6 +68,35 @@ describe("background server", () => {
     });
   }, 20000);
 
+  test("feedback counts as read only when it arrived", async () => {
+    await withHome(async ({ muse, record, write }) => {
+      const file = await write("plan.md", "# Plan\n");
+      const { err } = await muse("open", file, "--no-watch", "--no-open");
+      await finish(err, file);
+      const { port, key } = JSON.parse(await readFile(record, "utf8"));
+      // A client that dies after the server answered: it never confirms.
+      const lost = await fetch(`http://127.0.0.1:${port}/control/wait`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ file, ms: 1000 }) });
+      expect(((await lost.json()) as { events: unknown[] }).events).toHaveLength(1);
+      expect((await muse("watch", file, "--json", "--timeout", "5")).json().events).toHaveLength(1);
+      expect((await muse("watch", file, "--json", "--timeout", "0.2")).json()).toMatchObject({ events: [], timedOut: true });
+    });
+  }, 20000);
+
+  test("two agents that wait get each piece of feedback once", async () => {
+    await withHome(async ({ muse, write }) => {
+      const file = await write("plan.md", "# Plan\n");
+      const url = (await muse("open", file, "--no-watch", "--no-open")).err;
+      const waits = [1, 2].map(() => muse("watch", file, "--json", "--timeout", "4"));
+      await Bun.sleep(700);
+      await finish(url, file);
+      const results = (await Promise.all(waits)).map((result) => result.json());
+      expect(results.map(({ events }) => events.length).sort()).toEqual([0, 1]);
+      expect(results.map(({ timedOut }) => timedOut).sort()).toEqual([false, true]);
+      // A look back by number still works.
+      expect((await muse("watch", file, "--json", "--from", "1", "--timeout", "2")).json().events).toHaveLength(1);
+    });
+  }, 20000);
+
   test("a server of another version is named, not used", async () => {
     await withHome(async (home) => {
       const { muse, record, write } = home;

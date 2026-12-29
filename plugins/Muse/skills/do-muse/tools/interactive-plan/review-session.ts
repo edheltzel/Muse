@@ -81,12 +81,17 @@ export async function createReview(file: string, cwd: string, { send, agent, say
   };
   const path = "/review/" + randomUUID();
   let writing = false;
-  let approved = false;
+  /** Version of the text that was approved. The review is open again as soon as the file has another one. */
+  let approved: string | undefined;
   let closed = false;
-  const agentState = (): AgentState => ({ ...agent(), approved });
+  const agentState = (): AgentState => ({ ...agent(), approved: approved !== undefined });
   let told = JSON.stringify(await state());
   const unwatch = watchFile(file, async () => {
     const event = await state();
+    if (approved !== undefined && !("version" in event && event.version === approved)) {
+      approved = undefined;
+      streams.send({ agent: agentState() });
+    }
     const text = JSON.stringify(event);
     if (text !== told) streams.send(event);
     told = text;
@@ -98,7 +103,7 @@ export async function createReview(file: string, cwd: string, { send, agent, say
   };
   return {
     path,
-    get live() { return !approved && !closed; },
+    get live() { return approved === undefined && !closed; },
     showMessage: (message) => streams.send({ chat: [message] }),
     showAgent: () => streams.send({ agent: agentState() }),
     openPages: streams.count,
@@ -120,14 +125,14 @@ export async function createReview(file: string, cwd: string, { send, agent, say
             request.headers.get("content-type") !== "application/json") return reply(null, 403);
         if (route) return reply(JSON.stringify(say(((await request.json()) as { text?: unknown }).text)), 200, "application/json");
         const input = await request.json() as Feedback;
-        if (approved || closed) return reply("This review has ended. Ask for the document to be opened again.", 410);
+        if (approved !== undefined || closed) return reply("This review has ended. Ask for the document to be opened again.", 410);
         if (writing) return reply("Save in progress.", 409);
         writing = true;
         try {
           const snapshot = await saveFeedback(file, input, await page());
           if (input.action === "done" || input.action === "approve") {
             const { readiness: _, ...review } = snapshot;
-            approved = input.action === "approve";
+            if (input.action === "approve") approved = snapshot.fileVersion;
             send({ type: "review.completed", path: file, ...review, overallComment: input.message.trim() || undefined });
           }
           return reply(JSON.stringify(snapshot), 200, "application/json");

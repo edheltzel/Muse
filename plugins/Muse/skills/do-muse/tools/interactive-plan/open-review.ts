@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { pageFormat, refuseRetiredFiles, resolveSource } from "./render-page";
 import { isReported } from "./delivery";
-import { hostReviews, type Waited } from "./review-host";
+import { hostReviews, type ReviewHost, type Waited } from "./review-host";
 import { findServer, remoteHost, startServer } from "./server-lifecycle";
 
 const MAX_SECONDS = 2147483;
@@ -43,6 +43,24 @@ export function openBrowser(url: string): void {
   Bun.spawn([...cmd, url], { stdout: "ignore", stderr: "ignore" }).unref();
 }
 
+/**
+ * Waits, and confirms what arrived. A wait that is cut off before that loses nothing.
+ * When two agents wait, the one that confirms first has the feedback, and the other one waits on.
+ */
+async function receive(host: ReviewHost, file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const waited = await host.wait(file, from, Math.max(0, end - Date.now()), signal);
+    signal?.throwIfAborted();
+    const last = waited.events.at(-1);
+    if (!last) return waited;
+    const before = await host.take(file, last.sequence);
+    if (from !== undefined) return waited;
+    const events = waited.events.filter(({ sequence }) => sequence > before);
+    if (events.length) return { ...waited, events };
+  }
+}
+
 export async function openReview(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, "no-watch": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" }, port: { type: "string" },
@@ -68,7 +86,7 @@ export async function openReview(args: string[]): Promise<void> {
       console.log(values.json ? JSON.stringify({ path: file, nextSequence }) : `Opened ${file}`);
       return;
     }
-    const waited = await host.wait(file, undefined, ms);
+    const waited = await receive(host, file, undefined, ms);
     ended = !waited.timedOut;
     report(file, waited, Boolean(values.json), !own);
   } finally {
@@ -80,7 +98,7 @@ export async function openReview(args: string[]): Promise<void> {
 export async function waitForReview(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited> {
   const found = await findServer();
   if (found.state !== "running") throw new Error(`No review is open for ${file}. Start one with muse open.`);
-  return remoteHost(found.record).wait(file, from, ms, signal);
+  return receive(remoteHost(found.record), file, from, ms, signal);
 }
 
 export async function watchReview(args: string[]): Promise<void> {

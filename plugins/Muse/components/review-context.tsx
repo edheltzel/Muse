@@ -41,20 +41,21 @@ export interface ReviewData {
   decisions: Record<string, Decision>;
 }
 
-/** The saved answer, if it still fits: the question reads the same and the option is still there. */
-export function savedAnswer({ answers, decisions }: ReviewData, { id, prompt, options }: ReviewQuestion): string | undefined {
-  const answer = Object.hasOwn(answers, id) ? answers[id].trim() : "";
-  if (!answer || (options && !options.includes(answer)) || !sameWords(decisions, id, prompt)) return undefined;
-  return answer;
+/** What a reviewer saw when they answered or ticked: the words, and the options that were offered. */
+export const askedOf = (item: ReviewQuestion | ReviewCheck) =>
+  "label" in item ? item.label : item.prompt + (item.options ? ` (${item.options.join("; ")})` : "");
+
+/** A saved value counts only for the words it was given to. Without them nobody knows what was confirmed. */
+const stillAsked = ({ decisions }: ReviewData, item: ReviewQuestion | ReviewCheck) =>
+  Object.hasOwn(decisions, item.id) && decisions[item.id].asked === askedOf(item);
+
+export function savedAnswer(data: ReviewData, question: ReviewQuestion): string | undefined {
+  const answer = Object.hasOwn(data.answers, question.id) ? data.answers[question.id].trim() : "";
+  return answer && stillAsked(data, question) && (!question.options || question.options.includes(answer)) ? answer : undefined;
 }
 
-export function isChecked({ checklist, decisions }: ReviewData, { id, label }: ReviewCheck): boolean {
-  return Object.hasOwn(checklist, id) && checklist[id] && sameWords(decisions, id, label);
-}
-
-function sameWords(decisions: ReviewData["decisions"], id: string, now: string): boolean {
-  const asked = Object.hasOwn(decisions, id) ? decisions[id].asked : undefined;
-  return asked === undefined || asked === now;
+export function isChecked(data: ReviewData, check: ReviewCheck): boolean {
+  return Object.hasOwn(data.checklist, check.id) && data.checklist[check.id] && stillAsked(data, check);
 }
 
 export interface ReviewPage {

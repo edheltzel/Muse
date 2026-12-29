@@ -330,6 +330,59 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
     });
   }, 25000);
 
+  test("a comment on code is not sent to another line, and approval waits for unsent text", async () => {
+    await withPage(async (page, file) => {
+      const code = (lines: string) => `# P\n\n<Code id="ex" file="a.ts" lang="ts" code={${JSON.stringify(lines)}} />\n`;
+      await writeFile(file, code("one();\ntwo();\nthree();"));
+      await page.waitForFunction(() => document.querySelectorAll(".doc-code__line").length === 3);
+      await drag(page, "two", "two");
+      await page.waitForFunction(() => document.querySelector("[data-quote]")!.textContent!.includes("two();"));
+      await page.type("[data-passage-message]", "About two");
+      // The same line again above: the old line number now names a line that reads the same.
+      await writeFile(file, code("one();\ntwo();\ntwo();\nthree();"));
+      await page.waitForFunction(() => document.querySelectorAll(".doc-code__line").length === 4);
+      await page.click("[data-passage-comment]");
+      await page.waitForFunction(() => !(document.querySelector("[data-conflict]") as HTMLElement).hidden);
+      expect(await readFile(file, "utf8")).not.toContain("About two");
+      await page.evaluate(() => (document.querySelector("[data-approve]") as HTMLElement).click());
+      await page.waitForFunction(() => document.querySelector("[data-result]")!.textContent!.includes("text that is not sent"));
+      expect(existsSync(file.replace("plan.mdx", "agent-handoff.json"))).toBe(false);
+    });
+  }, 25000);
+
+  test("an approval in another tab keeps text that was not sent", async () => {
+    await withPage(async (page, file) => {
+      await page.type("[data-message]", "Not sent");
+      const text = await readFile(file, "utf8");
+      const status = await page.evaluate(async (version) => (await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve", message: "", version }) })).status, new Bun.CryptoHasher("sha256").update(text).digest("hex"));
+      expect(status).toBe(200);
+      await page.waitForFunction(() => document.querySelector("[data-result]")!.textContent!.includes("text that was not sent"));
+      expect(await page.$eval("[data-message]", (node) => [(node as HTMLTextAreaElement).value, (node as HTMLTextAreaElement).disabled])).toEqual(["Not sent", false]);
+      expect(await page.evaluate(() => { const event = new Event("beforeunload", { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
+    });
+  }, 25000);
+
+  test("a reason typed while the answer is saved stays", async () => {
+    await withPage(async (page, file) => {
+      await writeFile(file, '# P\n\n<Ask label="Q">\nway | Which? | required | A; B\n</Ask>\n');
+      await page.waitForSelector('[data-answer="way"]');
+      await page.setRequestInterception(true);
+      let release: (() => void) | undefined;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && !release) release = () => void request.continue();
+        else void request.continue();
+      });
+      await page.click('[data-answer="way"]');
+      await page.waitForFunction(() => document.querySelector('[data-saved="way"]')!.textContent === "Saving…");
+      await page.type('[data-why="way"]', "Safer");
+      release!();
+      await page.waitForFunction(() => document.querySelector('[data-saved="way"]')!.textContent === "Saved");
+      expect(await page.$eval('[data-why="way"]', (node) => (node as HTMLTextAreaElement).value)).toBe("Safer");
+      await page.keyboard.press("Tab");
+      await page.waitForFunction(() => document.querySelector(".muse-decisions")?.textContent?.includes("Why: Safer"));
+    });
+  }, 25000);
+
   test("text typed while a comment is saved stays, and leaving with an unsaved answer asks first", async () => {
     await withPage(async (page, file) => {
       await page.setRequestInterception(true);

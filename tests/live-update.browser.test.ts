@@ -26,7 +26,8 @@ async function withPage(run: (page: Page, file: string) => Promise<void>): Promi
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       await page.goto(url);
-      await page.evaluate(() => { (window as any).sameDocument = true; });
+      // A smooth scroll that still runs would move what the tests measure.
+      await page.evaluate(() => { (window as any).sameDocument = true; document.documentElement.style.scrollBehavior = "auto"; });
       await run(page, file);
       expect(errors).toEqual([]);
     } finally {
@@ -65,22 +66,28 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     });
   }, 25000);
 
-  test("typing goes on while its own block is replaced, and the answer still saves", async () => {
+  test("typing goes on while its own block is replaced, and an answer to other words is saved only after a second look", async () => {
     await withPage(async (page, file) => {
       await page.type('[data-answer="owner"]', "Ann");
       await writeFile(file, source(sections(), "owner | Who is on call this week? | required"));
       await seeText(page, "on call this week?");
       await page.keyboard.type(" Lee");
-      await page.keyboard.press("Tab");
-      await page.waitForFunction(() => document.querySelector('[data-saved="owner"]')?.textContent === "Saved");
+      const again = async (id: string) => {
+        await page.keyboard.press("Tab");
+        await page.waitForFunction((name) => document.querySelector(`[data-saved="${name}"]`)?.textContent?.includes("The wording changed while you answered"), {}, id);
+        expect(readReviewData(await readFile(file, "utf8")).answers[id]).toBeUndefined();
+        await page.focus(`[data-answer="${id}"]`);
+        await page.keyboard.press("Tab");
+        await page.waitForFunction((name) => document.querySelector(`[data-saved="${name}"]`)?.textContent === "Saved", {}, id);
+      };
+      await again("owner");
       expect(readReviewData(await readFile(file, "utf8")).answers.owner).toBe("Ann Lee");
 
       await page.type('[data-answer="backup"]', "Bo");
       await writeFile(file, (await readFile(file, "utf8")).replace("Who is the backup?", "Who is the second person?"));
       await seeText(page, "second person?");
       expect(readReviewData(await readFile(file, "utf8")).answers.backup).toBeUndefined();
-      await page.keyboard.press("Tab");
-      await page.waitForFunction(() => document.querySelector('[data-saved="backup"]')?.textContent === "Saved");
+      await again("backup");
       expect(readReviewData(await readFile(file, "utf8")).answers).toEqual({ owner: "Ann Lee", backup: "Bo" });
       expect(await sameDocument(page)).toBe(true);
     });

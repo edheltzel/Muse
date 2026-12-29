@@ -44,7 +44,7 @@ For a headless session, add `--no-open`. The private loopback URL goes to stderr
 | `muse watch <file>` | Waits for the next feedback |
 | `muse reply <file> <id> --message <text>` | Answers a comment; an open page shows it |
 | `muse resolve <file> <id>` | Marks a comment as resolved |
-| `muse record <file> --message <text>` | Saves feedback someone gave outside the page. `--question <id>` saves it as an answer. It cannot approve |
+| `muse record <file> --message <text>` | Saves feedback someone gave outside the page. `--question <ref>` (from `muse show-view`) saves it as an answer. It cannot approve |
 | `muse say <file> --message <text>` | Writes to the reader in the page's chat |
 | `muse report <file> <number> done` | Tells the reviewer the feedback is handled; also `stopped` and `failed` |
 | `muse checkpoint <file> --summary <text>` | Saves a version. Sending and approving a review save one too |

@@ -89,7 +89,7 @@ describe("the record of decisions", () => {
     await Bun.sleep(5);
     await saveReview(file, { action: "answer", targetId: "rollout", message: "One region first" });
     const { text } = await saveReview(file, { action: "why", targetId: "rollout", message: "Easy to <undo>" });
-    expect(readReviewData(text).decisions.rollout).toEqual({ by: "Reviewer", at: expect.stringMatching(/^\d{4}-.*Z$/), why: "Easy to <undo>", asked: "Which rollout?" });
+    expect(readReviewData(text).decisions.rollout).toEqual({ by: "Reviewer", at: expect.stringMatching(/^\d{4}-.*Z$/), why: "Easy to <undo>", asked: expect.stringMatching(/^Which rollout\? \(One region first; /) });
     const { content } = await renderPages({ source: text, format: "mdx" });
     const log = content.slice(content.indexOf('id="muse-decisions-title"'));
     expect(log).toContain("Which rollout? <strong>One region first</strong>");

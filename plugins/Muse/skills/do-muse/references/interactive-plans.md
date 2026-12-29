@@ -31,14 +31,18 @@ After you act on a comment, answer it: `muse reply <file> <id> --message "<what 
 
 If the `muse_` MCP tools are available, use them instead of these commands: `muse_open_document`, then `muse_watch_review_events` until it returns events.
 
-An answer or a tick counts only for the words it was given to. If you reword a question or a checklist item, the reviewer has to answer it again.
+An answer or a tick counts only for the words it was given to. If you change the words or options of a question or a checklist item, the reviewer has to answer it again.
 
 Pages are served by a background server that `open` starts and that ends after 30 unused minutes. `muse status`, `muse stop` and `muse doctor` show, end and check it. MDX files that import local modules keep the loaded version until `muse stop`.
 
 Muse saves a version each time the reviewer sends or approves. Before a large rewrite, save one yourself: `muse checkpoint <file> --summary "<what this is>"`. `muse versions <file>` lists them and `muse restore <file> <number>` puts one back; the current text is saved first, so nothing is lost. They are in `.muse-review/`, which git ignores.
 
+Muse checks for changes right before it writes, and waits for other Muse commands. An editor that writes in that same instant can still be overwritten, so do not save the file while the reviewer is sending.
+
 Comments block approval unless the reviewer marks them "Doesn't block". Required questions and checklist items block until done.
 
-The handoff's `approvalDigest` is the SHA-256 of the approved file. If `shasum -a 256 plan.mdx` gives another value, the file changed after approval, so ask again.
+The handoff's `approvalDigest` is the SHA-256 of the approved file. If `shasum -a 256 plan.mdx` gives another value, the file changed after approval, so ask again. The digest decides, not the word `approved` in the frontmatter: editing the file yourself does not change that word.
+
+After an approval, leave the file as it is and build from it. A reply or a resolved comment changes the file too and ends the approval. Read the open notes in the handoff's `notes`, and report on them in the chat.
 
 Muse needs Bun. Pages carry no framework and no remote code. Do not add Agent Native packages or a hosted plan service.

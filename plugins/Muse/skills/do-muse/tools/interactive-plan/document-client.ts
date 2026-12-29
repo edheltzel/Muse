@@ -146,7 +146,7 @@ export const feedbackScript = `(() => {
     } catch (problem) {
       if (problem.status !== 409 || ['answer', 'why', 'done', 'approve'].includes(body.action)) throw problem;
       await refresh();
-      if (body.place && passageMoved()) throw new Error('This text changed while you wrote. Nothing was sent.');
+      if ((body.place || body.lines) && passageMoved()) throw new Error('This text changed while you wrote. Nothing was sent.');
       return postOnce(body);
     }
   };
@@ -156,6 +156,9 @@ export const feedbackScript = `(() => {
   const keyOf = control => control.dataset.replyTo ? 'reply:' + control.dataset.replyTo
     : (control.dataset.answer ? 'answer:' : control.dataset.why ? 'why:' : 'check:') + idOf(control) + ':' + (control.type === 'radio' ? control.value : '');
   const statusOf = control => article.querySelector('[data-saved="' + (idOf(control)) + '"]');
+  /** The words the reader answered to. A live update can put others above the same field. */
+  const askedFor = new WeakMap();
+  const askedOf = control => askedFor.get(control) ?? control.dataset.asked;
   /** The saved text an unsent one started from. */
   const bases = new WeakMap();
   const savers = new WeakMap();
@@ -168,7 +171,7 @@ export const feedbackScript = `(() => {
       const focused = control === active;
       const edited = text && control.value !== control.defaultValue;
       if (!focused && !pending && !edited) return [];
-      return [{ key: keyOf(control), text, edited, base: bases.get(control) ?? control.defaultValue, value: control.value, checked: control.checked, pending, status: pending ? statusOf(control).textContent : '',
+      return [{ key: keyOf(control), text, edited, base: bases.get(control) ?? control.defaultValue, value: control.value, checked: control.checked, asked: askedOf(control), pending, status: pending ? statusOf(control).textContent : '',
         focus: focused ? [control.selectionStart, control.selectionEnd] : null }];
     });
   }
@@ -188,6 +191,7 @@ export const feedbackScript = `(() => {
         bases.set(control, draft.base);
       }
       else if (draft.pending) control.checked = draft.checked;
+      if ((draft.edited || draft.pending) && draft.asked !== control.dataset.asked) askedFor.set(control, draft.asked);
       if (draft.pending) statusOf(control).textContent = draft.status;
       if (draft.focus && document.activeElement !== control) {
         control.focus({ preventScroll: true });
@@ -325,8 +329,13 @@ export const feedbackScript = `(() => {
   function endReview() {
     if (ended) return;
     ended = true;
-    result.textContent = 'Approved. You can close this page.';
-    document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea, input, select)').forEach(control => { if (!control.matches('[data-copy-feedback]')) control.disabled = true; });
+    // Someone may approve from another tab while text is waiting here. It stays, so it can be copied.
+    const kept = unsentFields();
+    result.textContent = 'Approved. ' + (kept.length ? 'You have text that was not sent. Copy it before you close this page.' : 'You can close this page.');
+    document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea, input, select)').forEach(control => {
+      if (kept.includes(control)) control.readOnly = true;
+      else if (!control.matches('[data-copy-feedback], [data-passage-close], [data-keep], [data-discard]')) control.disabled = true;
+    });
   }
 ${chatScript}
   let lost;
@@ -347,6 +356,10 @@ ${chatScript}
     if (!version && !error) return;
     notice.hidden = !error;
     notice.textContent = error ? 'The file cannot be shown right now, so this is the last version that worked. ' + error : '';
+    if (version && ended && version !== document.body.dataset.version) {
+      notice.hidden = false;
+      notice.textContent = 'The file changed after you approved it. Your approval is for the text on this page. Reload to look at the new text.';
+    }
     if (version && !ended) queue(() => {}).then(() => { if (version !== document.body.dataset.version) return refresh(true); }).catch(problem => { result.textContent = problem.message; });
   };
 
@@ -364,6 +377,7 @@ ${chatScript}
         return true;
       }
       if (body.action === 'approve') {
+        if (find('overall').value === body.message) find('overall').value = '';
         endReview();
         if (warning) result.textContent += ' ' + warning;
       } else {
@@ -416,18 +430,28 @@ ${chatScript}
         const say = text => { const status = statusOf(control); if (status) status.textContent = text; };
         const base = bases.get(control);
         if (text && base !== undefined && base !== control.defaultValue && value !== control.defaultValue) return showAnswerConflict(control);
+        const asked = askedOf(control);
+        if (asked !== control.dataset.asked) {
+          // What they answered is not what stands there now. Saving it needs a second look.
+          askedFor.delete(control);
+          unsaved.add(id);
+          if (!text) control.checked = control.defaultChecked;
+          return say('Not saved. The wording changed while you answered. ' + (text ? 'Check your answer, then leave the field again to save it.' : 'Choose again.'));
+        }
+        const field = control.type === 'radio' ? control.closest('fieldset').querySelector('[data-why]') : null;
+        const reason = field?.value;
         say('Saving…');
         unsaved.add(id);
         try {
-          await post(control.dataset.check ? { action: 'check', targetId: id, message: String(control.checked) } : { action: control.dataset.why ? 'why' : 'answer', targetId: id, message: value });
+          await post(control.dataset.check ? { action: 'check', targetId: id, asked, message: String(control.checked) } : { action: control.dataset.why ? 'why' : 'answer', targetId: id, asked, message: value });
           // The saved text is the baseline now, so a later change by someone else shows.
           if (text) control.defaultValue = value;
           unsaved.delete(id);
           say('Saved');
           if (control.type === 'radio') {
             // The reason was for the other answer, and the file has dropped it.
-            const why = control.closest('fieldset').querySelector('[data-why]');
-            why.value = why.defaultValue = '';
+            field.defaultValue = '';
+            if (field.value === reason) field.value = '';
           }
           if (!control.dataset.check) await updateDecisions().catch(() => {});
           bases.delete(control);
@@ -520,7 +544,7 @@ ${chatScript}
     });
     if (!inside.length) return null;
     const lines = { block: figure.dataset.blockId, from: all.indexOf(inside[0]), to: all.indexOf(inside.at(-1)) };
-    return { quote: inside.map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n'), range, lines };
+    return { quote: inside.map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n'), range, lines, around: codeText(lines) };
   }
   ${versionScript}
   ${navigationScript}
@@ -555,7 +579,12 @@ ${chatScript}
     const at = all.indexOf(same[nth]);
     return same.length < 2 ? String(same.length) : JSON.stringify([same.length, ...[at - 1, at + 1].map(i => all[i] ? leafText(all[i]) : '')]);
   }
-  const passageMoved = () => Boolean(passage?.place) && around(passage.place.block, passage.place.nth) !== passage.around;
+  /** A listing as a whole. Lines can repeat, so only an unchanged one keeps its line numbers. */
+  const codeText = ({ block }) => {
+    const figure = [...article.querySelectorAll('.doc-code')].find(node => node.dataset.blockId === block);
+    return figure ? [...figure.querySelectorAll(LINE)].map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n') : null;
+  };
+  const passageMoved = () => Boolean(passage) && (passage.place ? around(passage.place.block, passage.place.nth) !== passage.around : passage.lines ? codeText(passage.lines) !== passage.around : false);
 
   let passage = null;
   let suggesting = false;
@@ -564,6 +593,12 @@ ${chatScript}
     const text = inPopover('passage-message').value.trim();
     return Boolean(passage && text && !(suggesting && text === passage.quote));
   };
+  /** Every field with text that the file or the chat does not have. */
+  const unsentFields = () => [
+    ...(unsent() ? [inPopover('passage-message')] : []),
+    ...[message, find('overall'), inChat('text')].filter(field => field.value.trim()),
+    ...controls().filter(control => control.tagName === 'TEXTAREA' && control.value !== control.defaultValue),
+  ];
   function placePopover() {
     const box = passage.range?.getBoundingClientRect() ?? { left: 12, bottom: 80, top: 80 };
     const { width, height } = popover.getBoundingClientRect();
@@ -610,10 +645,10 @@ ${chatScript}
     const { place } = passage;
     if (!passageMoved()) return;
     // With several places that read the same, only the reader knows which one is meant.
-    const several = everyLeaf().filter(leaf => leafText(leaf) === place.block).length > 0;
+    const several = !place || everyLeaf().some(leaf => leafText(leaf) === place.block);
     const leaf = several ? null : closestLeaf(place.block);
     inPopover('conflict').hidden = false;
-    inPopover('conflict-before').textContent = place.block;
+    inPopover('conflict-before').textContent = place ? place.block : passage.quote;
     inPopover('conflict-now').textContent = leaf ? leafText(leaf) : several ? 'The page around this text changed. Copy your comment, close this, and select the text again.' : 'This text is gone.';
     inPopover('conflict-move').hidden = !leaf;
     inPopover('passage-result').textContent = '';
@@ -684,7 +719,7 @@ ${chatScript}
   document.addEventListener('selectionchange', considerSelection);
   addEventListener('resize', () => { if (passage) placePopover(); });
   addEventListener('beforeunload', event => {
-    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || inChat('text').value.trim() || unsaved.size || controls().some(control => control.tagName === 'TEXTAREA' && control.value !== control.defaultValue))) event.preventDefault();
+    if (!leaving && (unsaved.size || unsentFields().length)) event.preventDefault();
   });
 
   // Choosing a passage with the keyboard: arrows move, Shift and arrows change the selection.
@@ -766,6 +801,10 @@ ${chatScript}
     }
   };
   find('done').onclick = () => send({ action: 'done', message: find('overall').value });
-  approve.onclick = () => send({ action: 'approve', message: find('overall').value });
+  approve.onclick = () => {
+    // After an approval nothing more can be sent, so text that is not sent yet would be lost.
+    if (unsentFields().some(field => field !== find('overall'))) return void (result.textContent = 'You have text that is not sent. Send it or clear it, then approve.');
+    return send({ action: 'approve', message: find('overall').value });
+  };
   restoreAfterReload();
 })();`;
