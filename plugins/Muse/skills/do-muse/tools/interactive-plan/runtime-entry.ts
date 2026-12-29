@@ -2,7 +2,7 @@ import { runThreadCommand } from "./agent-commands";
 import { checkFile } from "./check";
 import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
-import { openReview, reportDelivery, watchReview } from "./open-review";
+import { openReview, reportDelivery, sayInChat, watchReview } from "./open-review";
 import { renderPageFile } from "./render-page";
 import { runServer, serverStatus, startServer, stopServer } from "./server-lifecycle";
 
@@ -11,6 +11,7 @@ const USAGE = `Usage:
   muse watch <file or folder>           Wait for the next feedback on an open document
   muse reply <file> <id> --message ...  Answer a comment
   muse resolve <file> <id>              Mark a comment as resolved
+  muse say <file> --message ...         Write to the reviewer in the chat
   muse report <file> <number> <state>   Say that feedback is done, stopped or failed
   muse render <file or folder>          Write the page to dist/
   muse check <file or folder>           Report problems in a document
@@ -31,6 +32,7 @@ async function run(): Promise<void> {
   switch (command) {
     case "open": return openReview(args);
     case "watch": return watchReview(args);
+    case "say": return sayInChat(args);
     case "report": return reportDelivery(args);
     case "reply":
     case "resolve": return runThreadCommand(command, args);

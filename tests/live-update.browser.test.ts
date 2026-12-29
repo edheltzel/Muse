@@ -205,7 +205,7 @@ test("the event stream answers only its own Host and ends with the review", asyn
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     reader = response.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
     const next = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value).slice("data: ".length));
-    expect(await next()).toEqual({ version: version("# Notes\n"), agent: { listening: expect.any(Boolean), approved: false, sends: [] } });
+    expect(await next()).toEqual({ version: version("# Notes\n"), agent: { listening: expect.any(Boolean), approved: false, sends: [] }, chat: [] });
     await writeFile(file, "# Changed\n");
     expect(await next()).toEqual({ version: version("# Changed\n") });
   });

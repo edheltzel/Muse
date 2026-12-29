@@ -1,5 +1,6 @@
 import { watchCommand } from "./delivery";
 import { decisionLog, decisionLogHtml } from "./decision-log";
+import { chatButton, chatDrawer } from "./live-chat";
 import { feedbackPanel, feedbackScript, feedbackStyles } from "./document-client";
 import { diagramScript } from "./diagram-client";
 import { explorerScript } from "./explorer-client";
@@ -153,9 +154,9 @@ ${styles}
 </head>
 <body${input.reviewVersion ? ` data-watch="${escapeHtml(watchCommand(resolve(path)))}" data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(ready))}"` : ""}>
 <div class="column muse-page">
-<header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
+<header class="muse-page__head"><p class="eyebrow">Muse</p>${input.reviewVersion ? chatButton : ""}<button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
-${input.reviewVersion ? feedbackPanel : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
+${input.reviewVersion ? feedbackPanel + chatDrawer : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>

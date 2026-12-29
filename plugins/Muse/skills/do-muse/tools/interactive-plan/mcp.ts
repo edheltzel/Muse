@@ -58,7 +58,7 @@ const TOOLS: Record<string, Tool> = {
     },
   },
   muse_watch_review_events: {
-    description: `Wait until the reviewer finishes. Returns timedOut: true after ${DEFAULT_WAIT_SECONDS} seconds by default; call it again to keep waiting. ` + UNTRUSTED,
+    description: `Wait until the reviewer finishes or writes in the chat (type chat.message; answer with muse_say). Returns timedOut: true after ${DEFAULT_WAIT_SECONDS} seconds by default; call it again to keep waiting. ` + UNTRUSTED,
     properties: {
       documentPath: path,
       timeoutSeconds: { type: "number", description: `How long to wait. Default ${DEFAULT_WAIT_SECONDS}.` },
@@ -84,6 +84,14 @@ const TOOLS: Record<string, Tool> = {
     required: ["documentPath", "commentId"],
     run: ({ documentPath, commentId, note, author }) =>
       changeThread({ action: "resolve", path: String(documentPath), id: String(commentId), message: note as string | undefined, author: author as string | undefined }),
+  },
+  muse_say: {
+    description: "Write to the reviewer in the page's chat. For a quick question or an update. Chat is not saved in the document.",
+    properties: { documentPath: path, message: { type: "string", description: "Plain text." }, author: { type: "string", description: "Your name. Default Agent." } },
+    required: ["documentPath", "message"],
+    async run({ documentPath, message, author }) {
+      return remoteHost((await startServer()).record).say(await resolveDocument(String(documentPath)), String(message), author as string | undefined);
+    },
   },
   muse_report_status: {
     description: "Tell the reviewer what became of feedback you received. The page shows it.",

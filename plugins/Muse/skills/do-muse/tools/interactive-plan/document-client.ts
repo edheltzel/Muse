@@ -1,4 +1,5 @@
 import { INTENTS } from "./review-data";
+import { chatScript } from "./live-chat";
 import { INTENT_LABELS } from "./review-render";
 
 const kindFields = `<div class="muse-feedback__meta">
@@ -56,6 +57,19 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-feedback button, .muse-review-actions button { margin-block: .5rem; min-height: 44px; }
 .muse-live-notice { position: sticky; top: 0; z-index: 10; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--stop); border-radius: var(--r); background: var(--panel); color: var(--ink); overflow-wrap: anywhere; }
 .muse-live-notice[hidden] { display: none; }
+.muse-page__head [data-chat-open] { margin-left: auto; }
+.muse-chat { box-sizing: border-box; position: fixed; inset: 0 0 0 auto; width: min(24rem, 100vw); height: 100dvh; max-height: none; margin: 0; padding: 16px; border: 0; border-left: 1px solid var(--ink); background: var(--page); color: var(--ink); }
+.muse-chat:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.muse-chat header { display: flex; align-items: center; justify-content: space-between; }
+.muse-chat h2 { margin: 0; font-size: 20px; }
+.muse-chat ol { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.muse-chat li { padding: 10px 0 10px 12px; border-left: 2px solid transparent; }
+.muse-chat li[data-from="agent"] { border-left-color: var(--ink); }
+.muse-chat li p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.muse-chat .muse-chat__who { color: var(--muted); font-size: 13px; }
+.muse-chat textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: .6rem; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r); }
+.muse-chat button { min-height: 44px; margin-block: 8px; }
+.muse-chat form p { margin: 4px 0 0; }
 .muse-delivery { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .muse-delivery h3 { margin: 0 0 8px; }
 .muse-delivery pre { overflow-x: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
@@ -167,7 +181,7 @@ export const feedbackScript = `(() => {
 
   function reloadInPlace() {
     sessionStorage.setItem(stateKey, JSON.stringify({
-      drafts: takeDrafts(), anchors: anchors().map(({ node, ...rest }) => rest),
+      chat: { text: inChat('text').value, open: chatIsOpen() }, drafts: takeDrafts(), anchors: anchors().map(({ node, ...rest }) => rest),
       panel: { message: message.value, overall: find('overall').value, intent: find('intent').value, nonblocking: find('nonblocking').checked },
       passage: passage && { ...passage, range: undefined, message: inPopover('passage-message').value, intent: inPopover('intent').value, nonblocking: inPopover('nonblocking').checked, suggesting }
     }));
@@ -178,7 +192,9 @@ export const feedbackScript = `(() => {
     const saved = sessionStorage.getItem(stateKey);
     if (!saved) return;
     sessionStorage.removeItem(stateKey);
-    const { drafts, anchors: seen, panel: fields, passage: open } = JSON.parse(saved);
+    const { drafts, anchors: seen, panel: fields, passage: open, chat: talk } = JSON.parse(saved);
+    inChat('text').value = talk.text;
+    if (talk.open) chatOpen.click();
     message.value = fields.message;
     find('overall').value = fields.overall;
     find('intent').value = fields.intent;
@@ -256,6 +272,7 @@ export const feedbackScript = `(() => {
   const STATES = { waiting: 'waiting for an agent', taken: 'an agent has it', done: 'the agent is done', stopped: 'the agent stopped', failed: 'the agent could not do it' };
   function showAgent({ listening, approved, sends }) {
     find('delivery').hidden = false;
+    inChat('status').textContent = listening ? 'An agent is listening.' : 'No agent is listening. It gets your messages when it waits for feedback again.';
     find('listening').textContent = listening ? 'An agent is waiting for your feedback.'
       : sends.at(-1)?.state === 'taken' ? 'An agent is working on your feedback.' : 'No agent is listening right now.';
     find('no-agent').hidden = listening || approved || sends.at(-1)?.state === 'taken';
@@ -273,6 +290,7 @@ export const feedbackScript = `(() => {
     result.textContent = 'Approved. You can close this page.';
     document.querySelectorAll('.muse-page__doc :is(button, textarea, input), .muse-feedback :is(button, textarea, input, select)').forEach(control => { if (!control.matches('[data-copy-feedback]')) control.disabled = true; });
   }
+${chatScript}
   let lost;
   updates.onopen = () => { clearTimeout(lost); lost = undefined; if (notice.dataset.lost) { notice.hidden = true; delete notice.dataset.lost; } };
   // The browser connects again by itself, so only a server that stays away is worth a word.
@@ -285,7 +303,8 @@ export const feedbackScript = `(() => {
     }, 3000);
   };
   updates.onmessage = event => {
-    const { version, error, agent } = JSON.parse(event.data);
+    const { version, error, agent, chat: messages } = JSON.parse(event.data);
+    if (messages) showMessages(messages);
     if (agent) showAgent(agent);
     if (!version && !error) return;
     notice.hidden = !error;
@@ -540,7 +559,7 @@ export const feedbackScript = `(() => {
   document.addEventListener('selectionchange', considerSelection);
   addEventListener('resize', () => { if (passage) placePopover(); });
   addEventListener('beforeunload', event => {
-    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
+    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || inChat('text').value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
   });
 
   // Choosing a passage with the keyboard: arrows move, Shift and arrows change the selection.

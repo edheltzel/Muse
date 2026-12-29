@@ -32,7 +32,10 @@ function report(file: string, waited: Waited, json: boolean, stillOpen: boolean)
   if (waited.timedOut) process.exitCode = 1;
   if (json) console.log(JSON.stringify(waited));
   else if (waited.timedOut) console.error(stillOpen ? `No feedback yet. The page stays open. Continue with: muse watch ${JSON.stringify(file)}` : "Review timed out.");
-  else for (const { outcome } of waited.events) console.log(`Review completed${outcome ? ` (${outcome})` : ""}: ${file}`);
+  else for (const event of waited.events) {
+    if (event.type === "chat.message") console.log(`Message from the reviewer: ${event.text}`);
+    else console.log(`Review completed${event.outcome ? ` (${event.outcome})` : ""}: ${file}`);
+  }
 }
 
 export function openBrowser(url: string): void {
@@ -100,4 +103,15 @@ export async function reportDelivery(args: string[]): Promise<void> {
   if (found.state !== "running") throw new Error(`No review is open for ${file}, so nobody would see this.`);
   const send = await remoteHost(found.record).report(file, sequence, state, values.note);
   console.log(values.json ? JSON.stringify({ path: file, ...send }) : `Feedback ${sequence} on ${file}: ${state}`);
+}
+
+/** `muse say`: a chat message from the agent to the open page. */
+export async function sayInChat(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { message: { type: "string" }, author: { type: "string" }, json: { type: "boolean" } } });
+  if (positionals.length !== 1 || values.message === undefined) throw new Error("Usage: muse say <file> --message <text> [--author name] [--json]");
+  const file = await resolveDocument(positionals[0]);
+  const found = await findServer();
+  if (found.state !== "running") throw new Error(`No review is open for ${file}, so nobody would read this.`);
+  const message = await remoteHost(found.record).say(file, values.message, values.author);
+  console.log(values.json ? JSON.stringify({ path: file, ...message }) : "Sent");
 }

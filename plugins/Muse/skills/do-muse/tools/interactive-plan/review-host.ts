@@ -2,10 +2,11 @@ import { access, constants } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { isReported, type Reported, type Send } from "./delivery";
-import { createReview, reply, type Review, type ReviewEvent } from "./review-session";
+import { chatLog, type ChatMessage } from "./live-chat";
+import { createReview, reply, type ChatEvent, type Review, type ReviewEvent } from "./review-session";
 
 export interface Waited {
-  events: ReviewEvent[];
+  events: (ReviewEvent | ChatEvent)[];
   timedOut: boolean;
   /** Pass this to `muse watch --from` to get what comes next. */
   nextSequence: number;
@@ -35,11 +36,14 @@ export interface ReviewHost {
   wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited>;
   /** What became of feedback that was returned. */
   report(file: string, sequence: number, state: Reported, note?: string): Promise<Send>;
+  /** A chat message from the agent. */
+  say(file: string, text: string, author?: string): Promise<ChatMessage>;
 }
 
 interface Entry {
   review?: Review;
-  events: ReviewEvent[];
+  events: (ReviewEvent | ChatEvent)[];
+  chat: ReturnType<typeof chatLog>;
   sends: Send[];
   taken: number;
   waiting: Set<() => void>;
@@ -89,7 +93,7 @@ export function hostReviews(port: number, control: Control = async () => undefin
       await Promise.all([access(file, constants.W_OK), access(dirname(file), constants.W_OK)]).catch(() => {
         throw new Error(`Muse cannot write to ${dirname(file)}, so comments could not be saved. If you can write there yourself, the server was started in a sandbox: run muse stop, then open the document again.`);
       });
-      const entry = entries.get(file) ?? { events: [], sends: [], taken: 0, waiting: new Set() };
+      const entry = entries.get(file) ?? { events: [], chat: chatLog(), sends: [], taken: 0, waiting: new Set() };
       entries.set(file, entry);
       const unread = entry.events.length > entry.taken;
       if (!unread && !entry.review?.live) {
@@ -101,6 +105,14 @@ export function hostReviews(port: number, control: Control = async () => undefin
             entry.review?.showAgent();
             for (const wake of entry.waiting) wake();
           },
+          say(text) {
+            const message = entry.chat.add("reader", undefined, text);
+            entry.events.push({ type: "chat.message", sequence: entry.events.length + 1, path: file, text: message.text, sentAt: message.at });
+            entry.review?.showMessage(message);
+            for (const wake of entry.waiting) wake();
+            return message;
+          },
+          messages: () => entry.chat.messages,
           agent: () => ({ listening: entry.waiting.size > 0 || entry.lingering !== undefined, sends: entry.sends }),
         });
         // Two opens at the same time must end up on one page.
@@ -136,8 +148,8 @@ export function hostReviews(port: number, control: Control = async () => undefin
       if (events.length) {
         entry.taken = Math.max(entry.taken, events[events.length - 1].sequence);
         for (const { sequence } of events) {
-          const send = entry.sends[sequence - 1];
-          if (send.state === "waiting") send.state = "taken";
+          const send = entry.sends.find((candidate) => candidate.sequence === sequence);
+          if (send?.state === "waiting") send.state = "taken";
         }
         entry.review?.showAgent();
       }
@@ -145,13 +157,20 @@ export function hostReviews(port: number, control: Control = async () => undefin
     },
     async report(file: string, sequence: number, state: Reported, note?: string) {
       const entry = entries.get(file);
-      const send = entry?.sends[sequence - 1];
+      const send = entry?.sends.find((candidate) => candidate.sequence === sequence);
       if (!entry || !send) throw new Error(`There is no feedback number ${sequence} for ${file}.`);
       if (!isReported(state)) throw new Error("The state must be done, stopped or failed.");
       send.state = state;
       send.note = note?.trim() || undefined;
       entry.review?.showAgent();
       return send;
+    },
+    async say(file: string, text: string, author?: string) {
+      const entry = entries.get(file);
+      if (!entry) throw new Error(`No review is open for ${file}, so nobody would read this.`);
+      const message = entry.chat.add("agent", author, text);
+      entry.review?.showMessage(message);
+      return message;
     },
     async close(force: boolean) {
       for (const { lingering } of entries.values()) clearTimeout(lingering);

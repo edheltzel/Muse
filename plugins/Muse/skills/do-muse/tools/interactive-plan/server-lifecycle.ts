@@ -121,6 +121,7 @@ export async function stopServer() {
 export function remoteHost(record: ServerRecord): ReviewHost {
   return {
     open: (file, cwd) => control(record, "open", { file, cwd }) as ReturnType<ReviewHost["open"]>,
+    say: (file, text, author) => control(record, "say", { file, text, author }) as ReturnType<ReviewHost["say"]>,
     report: (file, sequence, state, note) => control(record, "report", { file, sequence, state, note }) as ReturnType<ReviewHost["report"]>,
     async wait(file, from, ms) {
       const end = Date.now() + ms;
@@ -156,7 +157,7 @@ export async function runServer(): Promise<void> {
     if (request.method !== "POST" || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
     const json = (value: object) => reply(JSON.stringify(value), 200, "application/json");
     try {
-      const body = await request.json() as { file: string; cwd: string; from?: number; ms: number; sequence: number; state: Reported; note?: string };
+      const body = await request.json() as { file: string; cwd: string; from?: number; ms: number; sequence: number; state: Reported; note?: string; text: string; author?: string };
       switch (pathname.slice("/control/".length)) {
         case "status": return json({});
         case "list": return json(host.list());
@@ -164,6 +165,7 @@ export async function runServer(): Promise<void> {
         case "wait":
           host.server.timeout(request, 0);
           return json(await host.wait(body.file, body.from, body.ms, request.signal));
+        case "say": return json(await host.say(body.file, body.text, body.author));
         case "report": return json(await host.report(body.file, body.sequence, body.state, body.note));
         case "stop":
           setTimeout(stop, 20);
