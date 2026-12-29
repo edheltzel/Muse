@@ -53,7 +53,9 @@ Technical choices made here:
 
 ## Rules for every unit
 
-- One unit, one PR. Branch from `master` in a worktree.
+- One unit, one PR. The units form one stack (`gh stack`), in listed order, bottom layer `muse/roadmap-plan`. Each branch is `muse/u<nn>-<topic>` and each PR shows only its own unit. Changed 2026-12-29 from "branch from `master`": units need the code of earlier units, and nothing merges without Ed.
+- Work from U4 on happens in the worktree `.worktrees/roadmap`. The main checkout stays on `muse/roadmap-plan`, which holds this plan and `todo.txt`.
+- Commit and push after every unit without asking (Ed, 2026-12-29). When all units are done: adversarial review, fixes, then a red team. PRs open after their review.
 - `vp run check` passes, and `runtime.mjs` is rebuilt with `vp run visual-plan:build` when runtime code changed.
 - Poncho only: no gradients, glow, shadow tiers, pill badges, syntax rainbows, red/green diff panels, accent body text, colour-only status, staggered animation or per-page fonts.
 - Server: bind `127.0.0.1` only, check `Host` on every route and `Origin` on every write, no CORS, no token readable by page scripts, no `allow-scripts` with `allow-same-origin`. Keep the parse5 allowlist.
