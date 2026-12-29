@@ -298,6 +298,8 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
       expect(text).toContain('lineEnd: "2"');
 
       await page.focus("[data-pick]");
+      // Picking starts at the first passage in view.
+      await page.evaluate(() => scrollTo(0, 0));
       await page.keyboard.press("Enter");
       await quote(page, "Launch");
       for (let i = 0; i < 9 && (await page.$eval("[data-quote]", (node) => node.textContent)) !== "const three = 3;"; i += 1) {
