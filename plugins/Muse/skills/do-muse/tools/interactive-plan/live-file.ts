@@ -2,11 +2,14 @@ import { watch } from "node:fs";
 import { dirname } from "node:path";
 
 const SETTLE_MS = 40;
+const BACKSTOP_MS = 2000;
 
 /**
  * Calls back when the file may have changed. Editors save by renaming a new
  * file over the old one, which ends a watch on the file itself, so this
  * watches its folder. The event may name either file, so its name is no use.
+ * Under load, and on network drives, events get lost, so it also calls back
+ * every two seconds.
  */
 export function watchFile(file: string, changed: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -14,8 +17,10 @@ export function watchFile(file: string, changed: () => void): () => void {
     clearTimeout(timer);
     timer = setTimeout(changed, SETTLE_MS);
   });
+  const backstop = setInterval(changed, BACKSTOP_MS);
   return () => {
     clearTimeout(timer);
+    clearInterval(backstop);
     watcher.close();
   };
 }

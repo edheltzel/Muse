@@ -83,7 +83,7 @@ export async function openReview(args: string[]) {
     },
   });
   const url = "http://127.0.0.1:" + server.port + path;
-  let told = "";
+  let told = JSON.stringify(await state());
   const unwatch = watchFile(file, async () => {
     const event = await state();
     const text = JSON.stringify(event);
