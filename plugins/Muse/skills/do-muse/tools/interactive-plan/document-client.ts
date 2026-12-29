@@ -323,7 +323,8 @@ export const feedbackScript = `(() => {
     return nodes;
   }
   const leafText = leaf => tidy(textNodes(leaf).map(node => node.data).join('')).trim();
-  const leaves = () => [...article.querySelectorAll(LEAF)].filter(leaf => !leaf.closest(NOT_TEXT) && leaf.getClientRects().length && leafText(leaf));
+  const everyLeaf = () => [...article.querySelectorAll(LEAF)].filter(leaf => !leaf.closest(NOT_TEXT) && leafText(leaf));
+  const leaves = () => everyLeaf().filter(leaf => leaf.getClientRects().length);
   function passageOf(range) {
     const first = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
     const all = leaves().filter(leaf => range.intersectsNode(leaf) && textNodes(leaf).some(node => range.intersectsNode(node)));
@@ -342,7 +343,7 @@ export const feedbackScript = `(() => {
     if (/^\\s/.test(inside)) before += ' ';
     const start = tidy(before + 'x').trimStart().length - 1;
     const block = leafText(leaf);
-    return { quote, range, place: { block, nth: leaves().filter(other => leafText(other) === block).indexOf(leaf), start, end: start + quote.length } };
+    return { quote, range, place: { block, nth: everyLeaf().filter(other => leafText(other) === block).indexOf(leaf), start, end: start + quote.length } };
   }
 
   let passage = null;
@@ -413,7 +414,7 @@ export const feedbackScript = `(() => {
   document.addEventListener('selectionchange', considerSelection);
   addEventListener('resize', () => { if (passage) placePopover(); });
   addEventListener('beforeunload', event => {
-    if (!leaving && !ended && (unsent() || message.value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
+    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
   });
 
   // Choosing a passage with the keyboard: arrows move, Shift and arrows change the selection.
@@ -442,7 +443,7 @@ export const feedbackScript = `(() => {
     if (event.key === 'Escape' && passage && popover.contains(document.activeElement)) { event.preventDefault(); return askToClose(); }
     if (event.target.closest?.('input, textarea, select, button, a, summary')) return;
     if (event.key === 'Enter' && passage) { event.preventDefault(); return inPopover('passage-message').focus(); }
-    if (event.key === 'Escape' && (passage || picked)) { event.preventDefault(); stopPicking(); return closePassage(); }
+    if (event.key === 'Escape' && (passage || picked)) { event.preventDefault(); return askToClose(); }
     if (picked && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
       const all = leaves();

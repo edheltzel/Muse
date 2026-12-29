@@ -193,6 +193,34 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
     });
   }, 25000);
 
+  test("Escape asks about unsent text wherever the focus is", async () => {
+    await withPage(async (page) => {
+      await drag(page, "first", "paragraph");
+      await quote(page, "first paragraph");
+      await page.type("[data-passage-message]", "Half");
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.keyboard.press("Escape");
+      expect([await isOpen(page), await page.$eval("[data-unsent]", (node) => (node as HTMLElement).hidden)]).toEqual([true, false]);
+      expect(await page.$eval("[data-passage-message]", (node) => (node as HTMLTextAreaElement).value)).toBe("Half");
+      await page.click("[data-discard]");
+      expect(await isOpen(page)).toBe(false);
+    });
+  }, 25000);
+
+  test("equal text in a hidden tab is not mistaken for the visible one", async () => {
+    await withPage(async (page, file) => {
+      await writeFile(file, '# Launch\n\n<Tabs label="T" id="t">\n<Tab label="One" id="one">\nEqual text.\n</Tab>\n<Tab label="Two" id="two">\nEqual text.\n</Tab>\n</Tabs>\n');
+      await page.waitForFunction(() => document.querySelectorAll('[role="tab"]').length === 2);
+      await (await page.$$('[role="tab"]'))[1].click();
+      await page.evaluate(() => getSelection()!.selectAllChildren([...document.querySelectorAll("article p")].filter((node) => node.textContent === "Equal text.")[1]));
+      await quote(page, "Equal text.");
+      await page.type("[data-passage-message]", "Second");
+      await page.click("[data-passage-comment]");
+      await threads(page, 1);
+      expect(await readFile(file, "utf8")).toMatch(/<Tab label="Two" id="two">\s+\{==Equal text\.==\}/);
+    });
+  }, 25000);
+
   test("a passage that changed is refused with the text kept", async () => {
     await withPage(async (page, file) => {
       await drag(page, "first", "paragraph");
