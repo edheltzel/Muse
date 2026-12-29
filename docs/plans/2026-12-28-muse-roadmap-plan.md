@@ -345,12 +345,12 @@ Changed from the plan: the board does not write `status:`. A write after approva
 
 ## Final reviews, 2026-12-29
 
-U1 to U3 were reviewed when they were built. For U4 to U27, GPT-6.1 reviewed the whole stack in five parts and then red-teamed it in four rounds. The code was written by Claude.
+U1 to U3 were reviewed when they were built. For U4 to U27, GPT-6.1 reviewed the whole stack in five parts and then red-teamed it in three rounds, the last two on the fixes. The code was written by Claude.
 
 | Round | Found | Fixed | Where |
 | --- | --- | --- | --- |
-| Adversarial review | 20 | 19 | `muse/review-fixes` |
-| Red team | 14 | 13 | `muse/red-team-fixes` |
+| Adversarial review | 23 | 21 | `muse/review-fixes` |
+| Red team | 14 | 12 | `muse/red-team-fixes` |
 
 The fixes are two layers on top of the units. Every layer changes `runtime.mjs`, so fixes inside the older layers would conflict in each layer above.
 
@@ -359,6 +359,7 @@ Not changed, with the reason:
 - `muse inline` refuses a deck that shows `fetch("https://...")` inside a JavaScript string. It names the address, and the deck is not damaged.
 - An editor that writes between Muse's last check and its rename is overwritten. The file system has no compare-and-rename. It is written down as a limit.
 - U19 says that each Done Reviewing or Approve saves a version. When `.muse-review` cannot be written, the review still counts and the reviewer and the agent see a warning. The document is the record; the version is a copy.
+- Answers and ticks saved by earlier builds of this stack have to be given again. No released Muse wrote them.
 
 ## Coverage
 
