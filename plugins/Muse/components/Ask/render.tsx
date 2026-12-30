@@ -1,0 +1,47 @@
+import type { z } from "zod";
+
+import { blockSeed, resolveId } from "../../design/patterns/document";
+import { claimReviewId, Policy, useReviewPage } from "../review-context";
+import type spec from "./schema";
+
+export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
+  const page = useReviewPage();
+  const bid = resolveId("ask", id, blockSeed(label));
+  return (
+    <section className="muse-part" id={bid} data-block-id={bid} data-block="ask" aria-label={page.plain(label)}>
+      <p className="muse-part__title">{label}</p>
+      {items.map((item) => {
+        claimReviewId(page, item.id);
+        const options = item.options?.map(page.plain);
+        page.parts.questions.push({ id: item.id, prompt: page.plain(item.prompt), required: item.required, options });
+        const saved = Object.hasOwn(page.data.answers, item.id) ? page.data.answers[item.id] : undefined;
+        const heading = <><span>{item.prompt}</span> <Policy required={item.required} /></>;
+        const status = page.live ? <p className="muse-part__saved" role="status" data-saved={item.id} /> : null;
+        if (!item.options || !options) {
+          return (
+            <div className="muse-part__row" key={item.id}>
+              <label className="muse-part__question">
+                <span>{heading}</span>
+                <textarea rows={2} name={item.id} data-answer={item.id} defaultValue={saved} disabled={!page.live} autoComplete="off" />
+              </label>
+              {status}
+            </div>
+          );
+        }
+        return (
+          <fieldset className="muse-part__row" key={item.id}>
+            <legend>{heading}</legend>
+            {item.options.map((option, index) => (
+              <label className="muse-part__choice" key={index}>
+                <input type="radio" name={item.id} value={options[index]} data-answer={item.id} defaultChecked={saved === options[index]} disabled={!page.live} autoComplete="off" />
+                <span>{option}</span>
+              </label>
+            ))}
+            {saved !== undefined && !options.includes(saved) ? <p className="muse-part__note">Saved answer is no longer an option: {saved}</p> : null}
+            {status}
+          </fieldset>
+        );
+      })}
+    </section>
+  );
+}

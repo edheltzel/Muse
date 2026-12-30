@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as runtime from "react/jsx-runtime";
 
 import { registry } from "../../../../components/registry.generated";
+import { ReviewContext, type ReviewPage, type ReviewParts } from "../../../../components/review-context";
 import { bindComponents, remarkValidateComponents, type MusePayload } from "../../../../components/validate";
 import { assertUniqueBlockIds } from "../../../../design/patterns/document";
 import { fontFaceCss, readFontNotices } from "./assets";
@@ -17,6 +18,7 @@ import { escapeHtml } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
 import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
+import { readReviewData } from "./review-data";
 
 export type PageFormat = "md" | "mdx";
 
@@ -58,6 +60,7 @@ async function renderContent(
   format: PageFormat,
   path: string,
   offset: number,
+  review: ReviewPage,
   prepared?: PreparedPageRender,
 ): Promise<string> {
   const payloads = prepared?.payloads ?? new Map<string, MusePayload>();
@@ -65,19 +68,26 @@ async function renderContent(
   const remarkPlugins = format === "mdx" ? [[remarkValidateComponents, { registry, payloads, path, lineOffset: offset }] as const] : [];
   const code = prepared?.code ?? String(await compile(body, { format, outputFormat: "function-body", remarkPlugins: remarkPlugins as never }));
   const { default: Content } = (await run(code, { ...runtime, baseUrl: pathToFileURL(resolve(path)).href })) as { default: ComponentType<{ components: typeof components }> };
-  return renderToStaticMarkup(createElement(Content, { components }));
+  return renderToStaticMarkup(createElement(ReviewContext.Provider, { value: review }, createElement(Content, { components })));
 }
 
 export interface RenderedPages {
   index: string;
   staticExport: string;
+  parts: ReviewParts;
 }
 
 export async function renderPages(input: Omit<PageInput, "staticMode">, prepared?: PreparedPageRender): Promise<RenderedPages> {
   const { source, view } = prepareReview(input.source, input.format);
   const { frontmatter, body } = parseFrontmatter(source);
   const title = reviewTitle(pageTitle(body, frontmatter, input.title), view);
-  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), prepared), view);
+  const review: ReviewPage = {
+    data: readReviewData(input.source),
+    parts: { questions: [], checks: [] },
+    live: Boolean(input.reviewVersion),
+    plain: (text) => reviewTitle(text, view),
+  };
+  const content = renderReview(await renderContent(body, input.format, input.path ?? `page.${input.format}`, lineOffset(source, body), review, prepared), view);
   assertUniqueBlockIds(content);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
@@ -126,7 +136,7 @@ ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </html>
 `;
   };
-  return { index: shell(false), staticExport: shell(true) };
+  return { index: shell(false), staticExport: shell(true), parts: review.parts };
 }
 
 export async function renderPage(input: PageInput): Promise<string> {

@@ -4,7 +4,24 @@ title: Muse components
 
 # Muse components
 
-22 parts, each rendered from its own `example.mdx`.
+25 parts, each rendered from its own `example.mdx`.
+
+## Approve
+
+States what approval of the document means.
+
+<Approve label="Approve the launch plan">
+Approval starts the first region on Monday.
+</Approve>
+
+## Ask
+
+Questions for the reviewer, answered in the page and saved in the file.
+
+<Ask label="Open questions">
+rollout | Which rollout do we use? | required | One region first; All regions at once
+owner | Who is on call for launch week? | advisory
+</Ask>
 
 ## Callout
 
@@ -19,6 +36,15 @@ Retries don't start until the billing QA pass is signed.
 A bar or line chart with an accessible description and a data table.
 
 <Chart kind="bar" title="Retries by day" summary="Retries fell from 12 on Monday to 4 on Tuesday." x="day" series={[{key:"retries",label:"Retries"}]} data={[{day:"Monday",retries:12},{day:"Tuesday",retries:4}]} />
+
+## Checklist
+
+Items the reviewer ticks off in the page, saved in the file.
+
+<Checklist label="Before launch">
+rehearsed | Rollback was rehearsed | required
+notified | Support team was told | advisory
+</Checklist>
 
 ## Code
 

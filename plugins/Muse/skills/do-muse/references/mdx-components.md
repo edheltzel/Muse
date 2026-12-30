@@ -1,14 +1,17 @@
 # MDX Components
 
-Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). The review components and older recipes below use the interactive plan renderer with the same Poncho tokens. Keep review blocks and document recipes in separate plans until the registries are unified.
+Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). The older recipes below use the interactive plan renderer with the same Poncho tokens. Keep them in separate plans from document components.
 
 ## Document component index
 
 <!-- registry:start -->
 | Component and props | Use |
 | --- | --- |
+| [Approve](../../../components/Approve/README.md) | States what approval of the document means. |
+| [Ask](../../../components/Ask/README.md) | Questions for the reviewer, answered in the page and saved in the file. |
 | [Callout](../../../components/Callout/README.md) | A note set apart from the text, with its tone word printed. |
 | [Chart](../../../components/Chart/README.md) | A bar or line chart with an accessible description and a data table. |
+| [Checklist](../../../components/Checklist/README.md) | Items the reviewer ticks off in the page, saved in the file. |
 | [Code](../../../components/Code/README.md) | A code listing with its file name and language, and highlighted lines. |
 | [DecisionMatrix](../../../components/DecisionMatrix/README.md) | A weighted comparison with an explicit choice. |
 | [Diff](../../../components/Diff/README.md) | A unified diff with added and removed lines marked by sign and by ins and del. |
@@ -74,6 +77,21 @@ Use [Chart](../../../components/Chart/README.md) for a bar or line chart. Each s
 </Timeline>
 ```
 
+## Questions, checklist and approval in a document
+
+Give [Ask](../../../components/Ask/README.md), [Checklist](../../../components/Checklist/README.md) and [Approve](../../../components/Approve/README.md) a `label` to use them next to any document component. `muse open` saves answers and ticks in the file. Without a `label` they are the older forms described below.
+
+```mdx
+<Ask label="Open questions">
+rollout | Which rollout do we use? | required | One region first; All regions at once
+owner | Who is on call for launch week? | advisory
+</Ask>
+
+<Checklist label="Before launch">
+rehearsed | Rollback was rehearsed | required
+</Checklist>
+```
+
 ## Review components
 
 - `ApprovalGate` — approve/needs-revision controls and handoff generation.
@@ -84,7 +102,7 @@ Use [Chart](../../../components/Chart/README.md) for a bar or line chart. Each s
 
 ### Readiness fields
 
-`Ask` and `Approve` are short names for `QuestionForm` and `ApprovalGate`. Use them with `Checklist` on the review route. Serve the plan to save answers and publish handoffs.
+With an `id` and `title` instead of a `label`, `Ask` and `Approve` are short names for `QuestionForm` and `ApprovalGate`. Use them with `Checklist` on the review route. Serve the plan to save answers and publish handoffs.
 
 Each `QuestionForm` line uses `id | prompt | mode | policy`; omitting the fourth field makes the question advisory. Each `Checklist` line uses `id | label | policy`; omitting the third field makes the item advisory. `policy` is exactly `required` or `advisory`.
 

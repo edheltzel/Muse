@@ -84,7 +84,10 @@ const PROTECTED_LEAVES = new Set([
 ]);
 const JSX_ELEMENTS = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+/** Endmatter keys Muse adds next to RFM's `comments` and `suggestions`. */
+export const MUSE_KEYS: ReadonlySet<string> = new Set(["answers", "checklist"]);
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -100,7 +103,25 @@ function hasDocumentLevelComment(parsed: Record<string, unknown>): boolean {
   );
 }
 
-function splitEndmatter(text: string, bodyStart: number): { body: string; endmatter: string } {
+function isMuseEndmatter(parsed: Record<string, unknown>): boolean {
+  const entries = Object.entries(parsed);
+  return (
+    entries.every(([key]) => MUSE_KEYS.has(key) || key === "comments" || key === "suggestions") &&
+    entries.some(([key, value]) => MUSE_KEYS.has(key) && isPlainObject(value))
+  );
+}
+
+interface SplitEndmatter {
+  body: string;
+  endmatter: string;
+  parsed?: Record<string, unknown>;
+}
+
+export function splitReviewEndmatter(text: string): SplitEndmatter {
+  return splitEndmatter(text, frontmatterLength(text));
+}
+
+function splitEndmatter(text: string, bodyStart: number): SplitEndmatter {
   const last = [...text.matchAll(ENDMATTER_DELIMITER)].at(-1);
   if (!last || last.index === undefined || last.index < bodyStart)
     return { body: text, endmatter: "" };
@@ -113,12 +134,12 @@ function splitEndmatter(text: string, bodyStart: number): { body: string; endmat
   } catch {
     return { body: text, endmatter: "" };
   }
-  if (!isPlainObject(parsed) || !("comments" in parsed || "suggestions" in parsed)) {
-    return { body: text, endmatter: "" };
-  }
+  if (!isPlainObject(parsed)) return { body: text, endmatter: "" };
+  if (isMuseEndmatter(parsed)) return { body: before, endmatter: raw, parsed };
+  if (!("comments" in parsed || "suggestions" in parsed)) return { body: text, endmatter: "" };
   if (!before.includes("{#") && !hasDocumentLevelComment(parsed))
     return { body: text, endmatter: "" };
-  return { body: before, endmatter: raw };
+  return { body: before, endmatter: raw, parsed };
 }
 
 function frontmatterLength(text: string): number {

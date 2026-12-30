@@ -102,7 +102,7 @@ Core source files:
 - `state-store.ts` persists local reviewer state.
 - `handoff.ts` generates agent handoff files.
 
-`Ask` and `Approve` normalize to `QuestionForm` and `ApprovalGate` before validation. Keep the source spelling for Copy MDX. `tests/review-controls.browser.test.ts` checks the live server, reload and approval handoffs. Run `tests/poncho-loader-regressions.test.ts` when changing routing, raw blocks or parse-error exports.
+`Ask`, `Checklist` and `Approve` with a `label` are registry parts (`components/*/`, shared state in `review-context.tsx`) and work next to any document part. `muse open` saves them under the `answers:` and `checklist:` endmatter keys through `review-data.ts`. RFM ignores endmatter without comments, so every RFM edit goes through `editWithoutMuseData`, or a file ends up with two endmatter blocks. Without a `label`, `Ask` and `Approve` normalize to `QuestionForm` and `ApprovalGate` before validation; keep the source spelling for Copy MDX. `tests/review-parts.test.ts` covers the new parts and `tests/review-controls.browser.test.ts` the old server. Run `tests/poncho-loader-regressions.test.ts` when changing routing, raw blocks or parse-error exports.
 
 ## Document registry
 

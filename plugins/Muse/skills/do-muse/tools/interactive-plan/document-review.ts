@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
+import type { ReviewParts } from "../../../../components/review-context";
 import { acquirePlanLock } from "./plan-lock";
+import { editWithoutMuseData, setReviewValue } from "./review-data";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
-import { reviewableIds } from "./review-render";
+import { hasReviewMarkSyntax, reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
 
 export function version(text: string) {
@@ -12,11 +14,24 @@ export function version(text: string) {
 }
 
 export interface Feedback {
-  action: "comment" | "suggest" | "reply" | "resolve" | "done";
+  action: "comment" | "suggest" | "reply" | "resolve" | "done" | "answer" | "check";
   message: string;
   selection?: string;
   targetId?: string;
   version: string;
+}
+
+function applyValue(text: string, { action, targetId, message }: Feedback, parts: ReviewParts) {
+  if (action === "check") {
+    if (!parts.checks.some((item) => item.id === targetId)) throw new Error("This checklist item is not in the document.");
+    return setReviewValue(text, "checklist", targetId!, message === "true" ? true : undefined);
+  }
+  const question = parts.questions.find((item) => item.id === targetId);
+  if (!question) throw new Error("This question is not in the document.");
+  if (question.options && message && !question.options.includes(message)) throw new Error("Choose one of the listed options.");
+  const answer = message.trim();
+  if (hasReviewMarkSyntax(answer)) throw new Error("Use plain text without review marks.");
+  return setReviewValue(text, "answers", question.id, answer || undefined);
 }
 
 function applyFeedback(text: string, file: string, input: Feedback) {
@@ -53,7 +68,7 @@ function applyFeedback(text: string, file: string, input: Feedback) {
   return next;
 }
 
-export async function saveFeedback(file: string, input: Feedback) {
+export async function saveFeedback(file: string, input: Feedback, parts: ReviewParts) {
   const dir = dirname(file);
   const lock = await acquirePlanLock(dir);
   try {
@@ -62,7 +77,9 @@ export async function saveFeedback(file: string, input: Feedback) {
     const bytes = await readFile(file);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (version(text) !== input.version) throw new Error("File changed. Reload before submitting feedback.");
-    const next = applyFeedback(text, file, input);
+    const next = input.action === "answer" || input.action === "check"
+      ? applyValue(text, input, parts)
+      : editWithoutMuseData(text, (bare) => applyFeedback(bare, file, input));
     const validation = validateRoughdraftMarkdown(next);
     if (!validation.ok) throw new Error(validation.errors[0].message);
     liftReviewLayer(next, file);

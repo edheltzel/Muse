@@ -20,3 +20,20 @@
 .muse-diagram.is-expanded { position: fixed; inset: 0; z-index: 20; background: var(--panel); padding: 16px; overflow: auto; }
 .muse-diagram.is-expanded .muse-diagram-view { max-height: 85vh; }
 .doc-figure__body details pre { overflow: auto; }
+
+.muse-part { min-width: 0; margin: 28px 0 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.muse-part__title { margin: 0; padding: 0; font-weight: 640; }
+legend.muse-part__title { float: left; width: 100%; }
+legend.muse-part__title + * { clear: both; }
+.muse-part__body > * { margin: 8px 0 0; }
+.muse-part__row { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
+.muse-part__row legend { padding: 0; }
+.muse-part__question { display: grid; gap: 8px; }
+.muse-part__question textarea { box-sizing: border-box; width: 100%; padding: 8px 10px; color: var(--ink); font: inherit; border: 1px solid var(--edge); border-radius: var(--r); background: var(--surface); field-sizing: content; min-height: 4lh; opacity: 1; resize: vertical; }
+.muse-part__choice { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; padding-block: 8px; box-sizing: border-box; }
+.muse-part__choice input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--ink); }
+.muse-part__choice:has(input:checked) > span { font-weight: 600; }
+.muse-part__choice .muse-part__policy { font-weight: 400; }
+.muse-part__policy { margin-left: 6px; color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+.muse-part__saved, .muse-part__note { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.muse-part__saved { min-height: 1lh; }
