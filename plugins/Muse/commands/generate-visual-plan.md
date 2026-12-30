@@ -18,6 +18,7 @@ The input is a feature request, a plan, a spec or an RFC. The result is one MDX 
 title: Retry failed charges
 slug: retry-failed-charges
 kind: plan
+status: review
 ---
 
 # Retry failed charges
@@ -72,6 +73,6 @@ Approval starts the work in the order above.
 5. Act on the result. Only `approved` and `approved_with_notes` mean go. For `changes_requested`, change the plan, answer each comment with `muse reply`, close it with `muse resolve`, and open it again.
 6. After approval, read `agent-handoff.json` and check that `approvalDigest` is still the SHA-256 of `plan.mdx`.
 
-For a long plan, open it early. Write the title, the summary and one `<Pending title="..." />` for each section that is still to come, and run `muse open` with `--no-watch`. Then replace each `Pending` with its section, in any order. The page fills in while people read. Run `muse open` with `--json` once none is left. A plan with a `Pending` cannot be approved.
+For a long plan, open it early, with `status: draft`. Write the title, the summary and one `<Pending title="..." />` for each section that is still to come, and run `muse open` with `--no-watch`. Then replace each `Pending` with its section, in any order. The page fills in while people read. Set `status: review` and run `muse open` with `--json` once none is left. A plan with a `Pending` cannot be approved.
 
 Ask only what changes the work, and offer the choices you can see. Use `Wireframe` for a proposed screen, and `Tabs` or `Diff` for before and after.

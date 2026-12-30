@@ -15,7 +15,9 @@ This file owns Empryo-specific installation, discovery, output location, and the
 - Empryo has no plugin or slash-command surface. The files under `plugins/Muse/commands/` are workflow reference material; read the matching file and follow it.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
 - Write pages to `.agents/diagrams/<slug>/page.mdx` and open them with `muse open`. Report the file path. Opening a browser depends on the session's permissions.
-- A small inline visual (one diagram, one table, a short comparison) belongs in Empryo's native `show` tool. Use `do-muse` when the result is a durable page, a deck, or a review with state, comments, approval, and agent handoff files.
+- A small inline visual (one diagram, one table, a short comparison) belongs in Empryo's native `show` tool. Use `do-muse` when the result is a durable page, a deck, or a review with comments, approval, and agent handoff files. A review can also appear as a card in the chat (`muse show-view`) and on a board.
+- `plugins/Muse/skills/do-muse/references/empryo.md` owns the steps for the card, the browser panel and the board, because GAP installs the skill folder without this one. `templates/empryo-plans.json` is the board.
+- A card or board never approves. Approval needs the page, which checks the blockers and writes the handoff. The board reads `status:` and does not write it: a write after approval would break `approvalDigest`.
 - Detect an Empryo session by its tools or by an ancestor process at `~/.empryo/bin/empryo`. `~/.empryo` existing only means Empryo is installed.
 
 ## Work Guidance
@@ -23,5 +25,7 @@ This file owns Empryo-specific installation, discovery, output location, and the
 Ask `Use do-muse to <task>`. Also reach for `do-muse` when the user says "visualize this", "visualize a plan", "make it visual", "show me this visually", or "explain this visually".
 
 ## Verification
+
+`vp run test tests/empryo-view.test.ts` checks the card data, `muse record`, the status and the board file. After a change to the card or the board, also show both in Empryo: `empryo cells list` in a project with the board must list it without a problem.
 
 ## Child DOX Index

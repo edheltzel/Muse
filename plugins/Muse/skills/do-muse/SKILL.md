@@ -63,6 +63,7 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 | `muse watch <file> --json` | Continue waiting after a timeout. |
 | `muse reply <file> <id> --message "<text>"` | Answer a comment. |
 | `muse resolve <file> <id> --note "<text>"` | Close a comment you handled. |
+| `muse record <file> --message "<text>"` | Save what the reviewer said outside the page. It cannot approve. |
 | `muse report <file> <sequence> done` | Tell the reviewer you finished a round. Also `stopped` and `failed`. |
 | `muse render <file>` | Write `dist/static-export.html`, one file that works offline. |
 | `muse check <file>` | Find cut-off, overlapping, covered or faint text, and mistakes in a walkthrough. |
@@ -71,6 +72,8 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 Read `./references/interactive-plans.md` before you wait for a review. It explains the JSON, approval and the handoff file. If the `muse_` MCP tools are available, use them instead.
 
 MDX runs code while it renders. Open only files you wrote or trust. Use `.md` for text from elsewhere.
+
+In Empryo, read `./references/empryo.md`: a plan can also show as a card in the chat and on a board.
 
 If the browser cannot open, run `muse open <file> --no-open` and give the user the printed address.
 

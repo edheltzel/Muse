@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 3,
+  "runtime": 3,
+  "minRuntime": 3,
+  "version": "1.0.0",
+  "fallbackText": "Muse plans: ask to open one for review.",
+  "requires": { "surfaces": ["desktop"] },
+  "name": "Muse plans",
+  "description": "Plans and recaps written with do-muse, by review status. Muse changes the status when a review is sent or approved.",
+  "instructions": "A card on the Muse plans board is a document in .agents/visual-plans or .agents/visual-recaps. Use the do-muse skill for it. Its status changes through a review, so do not write approved into the file yourself.",
+  "surface": {
+    "eyebrow": "Muse",
+    "title": "Plans",
+    "body": "{{pulses.plans.count | plural:plan}}",
+    "place": "canvas",
+    "icon": "clipboard-check",
+    "blocks": [
+      {
+        "kind": "kanban",
+        "lanes": [],
+        "columns": [
+          { "id": "draft", "label": "Draft" },
+          { "id": "review", "label": "In review", "tone": "warn" },
+          { "id": "approved", "label": "Approved", "tone": "ok" }
+        ]
+      }
+    ],
+    "rail": [
+      { "kind": "heading", "text": "Recaps", "level": "s", "caps": true },
+      { "kind": "list", "from": "recaps", "sort": "-updated", "limit": 20 }
+    ],
+    "inspector": [
+      { "kind": "heading", "text": "{{state.selected_text | default:Pick a plan}}", "level": "m" },
+      { "kind": "text", "text": "{{state.selected_path}}", "mono": true, "muted": true, "size": "s" },
+      { "kind": "button", "label": "Open for review", "tone": "primary", "width": "full", "send": true, "prompt": "Use do-muse to open {{state.selected_path}} for review in the browser panel, and act on the feedback." },
+      { "kind": "button", "label": "Show in the chat", "tone": "secondary", "width": "full", "send": true, "prompt": "Use do-muse to show {{state.selected_path}} as a card in this chat." },
+      { "kind": "field", "label": "What should change?", "placeholder": "Start with one region", "button": "Add", "prompt": "Use do-muse to record this feedback in {{state.selected_path}} word for word, then act on it: {{value}}" }
+    ]
+  },
+  "pulses": [
+    {
+      "id": "plans",
+      "url": "files://.agents/visual-plans/**/*.mdx",
+      "every": 3,
+      "limit": 200,
+      "map": { "id": "{{path}}", "text": "{{title}}", "group": "{{status | default:draft}}", "path": "{{path}}", "updated": "{{updated}}", "badge": "{{updated | ago}}" },
+      "actions": [
+        { "label": "Review", "send": true, "prompt": "Use do-muse to open {{path}} for review in the browser panel, and act on the feedback." }
+      ]
+    },
+    {
+      "id": "recaps",
+      "url": "files://.agents/visual-recaps/**/*.mdx",
+      "every": 15,
+      "limit": 200,
+      "paint": false,
+      "map": { "id": "{{path}}", "text": "{{title}}", "path": "{{path}}", "updated": "{{updated}}", "badge": "{{updated | ago}}" },
+      "actions": [
+        { "label": "Open", "send": true, "prompt": "Use do-muse to open {{path}} in the browser panel without waiting for feedback." }
+      ]
+    }
+  ]
+}
