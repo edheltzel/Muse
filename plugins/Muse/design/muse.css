@@ -3,6 +3,23 @@
 .muse-page__head .btn { --h: 40px; }
 .muse-page__doc { max-width: 880px; }
 
+.muse-outline { position: sticky; top: 0; z-index: 9; margin-bottom: 24px; background: var(--page); border-bottom: 1px solid var(--line); font-size: 14px; }
+.muse-outline summary { min-height: 44px; align-content: center; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muse-outline ol { max-height: 60vh; margin: 0; padding: 0 0 12px; overflow-y: auto; list-style: none; }
+.muse-outline a { display: block; padding: 6px 0 6px 12px; color: var(--ink); text-decoration: none; border-left: 2px solid transparent; }
+.muse-outline a:hover { text-decoration: underline; }
+.muse-outline a[aria-current] { border-left-color: var(--ink); font-weight: 600; }
+@media (min-width: 1200px) {
+  .muse-page:has(> .muse-outline), .has-margin .muse-page { max-width: 1400px; }
+  .muse-page:has(> .muse-outline) { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 40px; }
+  .muse-page:has(> .muse-outline) > * { grid-column: 2; min-width: 0; }
+  .muse-page > .muse-page__head { grid-column: 1 / -1; }
+  .muse-page > .muse-outline { grid-column: 1; grid-row: 2 / span 20; align-self: start; max-height: 100vh; margin: 0; padding-top: 8px; border: 0; }
+  .muse-outline ol { max-height: calc(100vh - 80px); }
+  .has-margin .muse-page__doc, .has-margin .muse-page > .muse-feedback { margin-right: 320px; }
+}
+@media print { .muse-outline { display: none; } }
+
 .muse-notices { margin-top: var(--stack); color: var(--muted); font-size: 14px; }
 .muse-notices pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 

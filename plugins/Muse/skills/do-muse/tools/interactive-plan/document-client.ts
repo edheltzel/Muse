@@ -1,5 +1,6 @@
 import { INTENTS } from "./review-data";
 import { chatScript } from "./live-chat";
+import { navigationPanel, navigationScript, navigationStyles } from "./navigation-client";
 import { versionPanel, versionScript, versionStyles } from "./version-client";
 import { INTENT_LABELS } from "./review-render";
 
@@ -8,7 +9,8 @@ const kindFields = `<div class="muse-feedback__meta">
 <label class="muse-part__choice"><input type="checkbox" data-nonblocking autocomplete="off"><span>Doesn't block approval</span></label>
 </div>`;
 
-export const feedbackPanel = `<section class="doc muse-feedback" id="muse-review-panel" aria-label="Review document">
+export const feedbackPanel = `${navigationPanel}
+<section class="doc muse-feedback" id="muse-review-panel" aria-label="Review document">
 <h2>Review</h2>
 <p>Select text in the document to comment on it. Comments here are about the whole document.</p>
 <label>Comment on the document<textarea rows="3" data-message></textarea></label>
@@ -77,6 +79,7 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-chat button { min-height: 44px; margin-block: 8px; }
 .muse-chat form p { margin: 4px 0 0; }
 ${versionStyles}
+${navigationStyles}
 .muse-delivery { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .muse-delivery h3 { margin: 0 0 8px; }
 .muse-delivery pre { overflow-x: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
@@ -263,6 +266,8 @@ export const feedbackScript = `(() => {
     }
     added.forEach(enhance);
     putDrafts(drafts);
+    const contents = next.ownerDocument.querySelector('.muse-outline ol');
+    document.querySelector('.muse-outline ol')?.replaceChildren(...[...(contents?.children ?? [])].map(entry => document.importNode(entry, true)));
     document.dispatchEvent(new Event('muse:updated'));
     putAnchor(seen);
   }
@@ -272,7 +277,8 @@ export const feedbackScript = `(() => {
     const next = new DOMParser().parseFromString(await response.text(), 'text/html');
     // News of a save made here can arrive after the next save. Then nothing is new.
     if (news && next.body.dataset.version === document.body.dataset.version) return;
-    if (assetsOf(next) !== assets || article.querySelector('[data-muse-explorer]')) return reloadInPlace();
+    const hadContents = Boolean(document.querySelector('.muse-outline'));
+    if (hadContents !== Boolean(next.querySelector('.muse-outline')) || assetsOf(next) !== assets || article.querySelector('[data-muse-explorer]')) return reloadInPlace();
     swapBlocks(next.querySelector('.muse-page__doc > article'));
     document.body.dataset.version = next.body.dataset.version;
     showReadiness(JSON.parse(next.body.dataset.readiness));
@@ -508,6 +514,7 @@ ${chatScript}
     return { quote: inside.map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n'), range, lines };
   }
   ${versionScript}
+  ${navigationScript}
 
   function passageOf(range) {
     const code = linesOf(range);
