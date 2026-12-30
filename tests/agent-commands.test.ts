@@ -80,29 +80,22 @@ test("bad input changes nothing", async () => {
 
 test("a file that changes during the write keeps both changes", async () => {
   const { file, id } = await commented();
-  const { log } = console;
-  console.log = () => {};
-  try {
-    // Another writer saves again and again while the replies are written.
-    let edits = 0;
-    const replies = (async () => {
-      for (const n of [1, 2, 3]) await changeThread("reply", [file, id, "--message", `Reply ${n}`]);
-    })();
-    const editor = (async () => {
-      while (edits < 3) {
-        const now = await readFile(file, "utf8");
-        const saved = await saveReview(file, { action: "comment", message: `Note ${edits + 1}` }).catch(() => undefined);
-        if (saved && saved.text !== now) edits += 1;
-      }
-    })();
-    await Promise.all([replies, editor]);
-  } finally {
-    console.log = log;
-  }
+  // Another writer saves again and again while the replies are written.
+  let edits = 0;
+  const replies = (async () => {
+    for (const n of [1, 2, 3]) await changeThread({ action: "reply", path: file, id, message: `Reply ${n}` });
+  })();
+  const editor = (async () => {
+    while (edits < 3) {
+      const now = await readFile(file, "utf8");
+      const saved = await saveReview(file, { action: "comment", message: `Note ${edits + 1}` }).catch(() => undefined);
+      if (saved && saved.text !== now) edits += 1;
+    }
+  })();
+  await Promise.all([replies, editor]);
   const text = await readFile(file, "utf8");
   for (const n of [1, 2, 3]) {
     expect(text).toContain(`Reply ${n}`);
     expect(text).toContain(`Note ${n}`);
   }
-  await writeFile(file, text);
 }, 30000);

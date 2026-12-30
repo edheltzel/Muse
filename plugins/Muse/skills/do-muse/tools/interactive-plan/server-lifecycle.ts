@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { acquirePlanLock } from "./plan-lock";
 import { isPlainObject } from "./review-layer";
-import { hostReviews, type ReviewHost, type Waited } from "./review-host";
+import { hostReviews, type OpenDocument, type ReviewHost, type Waited } from "./review-host";
 import { reply } from "./review-session";
 
 const IDLE_MS = 30 * 60_000;
@@ -133,6 +133,11 @@ export function remoteHost(record: ServerRecord): ReviewHost {
   };
 }
 
+export async function openDocuments(): Promise<OpenDocument[]> {
+  const found = await findServer();
+  return found.state === "running" ? await control(found.record, "list") as OpenDocument[] : [];
+}
+
 /** The background process behind `muse start`. */
 export async function runServer(): Promise<void> {
   const key = randomUUID() + randomUUID();
@@ -152,6 +157,7 @@ export async function runServer(): Promise<void> {
       const body = await request.json() as { file: string; cwd: string; from?: number; ms: number };
       switch (pathname.slice("/control/".length)) {
         case "status": return json({});
+        case "list": return json(host.list());
         case "open": return json(await host.open(body.file, body.cwd));
         case "wait":
           host.server.timeout(request, 0);

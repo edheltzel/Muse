@@ -19,7 +19,7 @@ import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
 import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
 import { readCommentMeta, readReviewData } from "./review-data";
-import { readiness, reviewItems } from "./review-readiness";
+import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { escapeHtml } from "./shared";
 
 export type PageFormat = "md" | "mdx";
@@ -88,6 +88,8 @@ export interface RenderedPages {
   /** The document as rendered, without the page around it. */
   content: string;
   parts: ReviewParts;
+  items: ReviewItem[];
+  readiness: Readiness;
 }
 
 export async function renderPages(input: Omit<PageInput, "staticMode">): Promise<RenderedPages> {
@@ -109,6 +111,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   });
   const content = renderReview(rendered, view);
   assertUniqueBlockIds(content);
+  const ready = readiness(items, review.parts, review.data);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
   if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
@@ -146,7 +149,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
 ${styles}
 <script>${themeScript}</script>
 </head>
-<body${input.reviewVersion ? ` data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(readiness(items, review.parts, review.data)))}"` : ""}>
+<body${input.reviewVersion ? ` data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(ready))}"` : ""}>
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p><button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>
@@ -157,7 +160,7 @@ ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </html>
 `;
   };
-  return { index: shell(false), staticExport: shell(true), content, parts: review.parts };
+  return { index: shell(false), staticExport: shell(true), content, parts: review.parts, items, readiness: ready };
 }
 
 export async function renderPage(input: PageInput): Promise<string> {

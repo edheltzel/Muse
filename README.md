@@ -49,6 +49,12 @@ For a headless session, add `--no-open`. The private loopback URL goes to stderr
 
 All of them take `--json`.
 
+`muse mcp` offers the same review loop as MCP tools: open a document, wait for feedback, read comments, reply, resolve and render. Add it to a host that uses MCP:
+
+```json
+{ "mcpServers": { "muse": { "command": "/path/to/plugins/Muse/muse", "args": ["mcp"] } } }
+```
+
 ## See it locally
 
 Render or serve a folder containing `plan.md` or `plan.mdx`. Poncho is the default: warm paper, ink rules, Inter Tight and JetBrains Mono. No renderer flag is needed. [Design guide](plugins/Muse/design/DESIGN.md).
