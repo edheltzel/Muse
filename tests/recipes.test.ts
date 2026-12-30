@@ -34,7 +34,7 @@ for (const [reason, source] of [
 
 describe("the example in every command", async () => {
   const folder = join(import.meta.dir, "../plugins/Muse/commands");
-  const kinds: Record<string, string> = { "generate-visual-plan.md": "plan", "generate-visual-recap.md": "recap" };
+  const kinds: Record<string, string> = { "generate-visual-plan.md": "plan", "generate-visual-recap.md": "recap", "pr-walkthrough.md": "walkthrough" };
   for (const name of await readdir(folder)) {
     test(name, async () => {
       const text = await readFile(join(folder, name), "utf8");
@@ -44,8 +44,8 @@ describe("the example in every command", async () => {
       expect(staticExport).toMatch(/<title>[^<]+<\/title>/);
       expect(staticExport).not.toContain("Diagram unavailable");
       if (kinds[name]) expect(examples[0]).toContain(`kind: ${kinds[name]}\n`);
-      // Only a plan has to be answered before it can be approved.
-      expect(readiness.blockers.length > 0).toBe(name === "generate-visual-plan.md");
+      // Only these ask for something before they can be approved.
+      expect(readiness.blockers.length > 0).toBe(["generate-visual-plan.md", "pr-walkthrough.md"].includes(name));
       expect(text.slice(text.lastIndexOf("```"))).toMatch(/`muse open \S+( --json| --no-watch)`/);
       expect(text).not.toMatch(/\.html|<style|css/i);
     });

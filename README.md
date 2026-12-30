@@ -33,7 +33,7 @@ muse is an agent skill for diagrams, visual plans, diff reviews, project recaps,
 
 From a checkout, run `plugins/Muse/muse open "Meeting notes.md" --json`. With the package executable on your path, use `muse open <file or folder>`. Open only trusted MDX: it runs locally during rendering.
 
-Select any text to comment on it or suggest a replacement; bold text, links, several lines and table cells work too. In a diagram, click a part or press **Comment**. If the text a comment was about changes, the comment says so; if it is gone, the comment moves to an Unplaced list. With a keyboard, press **Choose a passage**, move with the arrow keys and press Enter. The form below the document comments on all of it. Closing with unsent text asks first. Feedback, replies and resolutions are written directly into the file. The page follows the file: when an agent or editor changes it, the changed blocks update in place and your unsent text stays. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It never approves; if a blocking comment is open, the event says `"outcome": "changes_requested"`.
+Select any text to comment on it or suggest a replacement; bold text, links, several lines and table cells work too. In a diagram, click a part or press **Comment**. In code and diffs, select one or more lines. If the text a comment was about changes, the comment says so; if it is gone, the comment moves to an Unplaced list. With a keyboard, press **Choose a passage**, move with the arrow keys and press Enter. The form below the document comments on all of it. Closing with unsent text asks first. Feedback, replies and resolutions are written directly into the file. The page follows the file: when an agent or editor changes it, the changed blocks update in place and your unsent text stays. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It never approves; if a blocking comment is open, the event says `"outcome": "changes_requested"`.
 
 Every comment has a kind (issue, suggestion, question, nitpick, to do, praise) and blocks approval unless you mark it "Doesn't block". **Approve** opens once nothing blocks and every required question and checklist item is done. It writes `agent-handoff.json` and `agent-handoff.md` next to the plan (`<name>.agent-handoff.*` for other files). The handoff's `approvalDigest` is the SHA-256 of the approved file, so an agent can check with `shasum -a 256 plan.mdx` that nothing changed since.
 
@@ -44,6 +44,7 @@ For a headless session, add `--no-open`. The private loopback URL goes to stderr
 | `muse watch <file>` | Waits for the next feedback |
 | `muse reply <file> <id> --message <text>` | Answers a comment; an open page shows it |
 | `muse resolve <file> <id>` | Marks a comment as resolved |
+| `muse check <file>` | Checks a PR walkthrough: every section, a file for every claim, a result for every check |
 | `muse start`, `muse status`, `muse stop` | The background server. It ends itself after 30 unused minutes |
 | `muse doctor` | Checks Bun, the plugin files, the server and the browser |
 
@@ -78,6 +79,7 @@ vp run component-explorer:render
 > /generate-visual-plan ~/docs/refactor-plan.md
 > /generate-visual-recap main...HEAD
 > /project-recap --slides
+> /pr-walkthrough #42
 ```
 
 Every command writes one MDX file and opens it in the browser, where you can comment, answer and approve. `muse render <file>` turns it into one HTML file that works offline. Slides are written as HTML.
@@ -216,9 +218,10 @@ gap sync
 
 | Command                 | Human result                                                               |
 | ----------------------- | -------------------------------------------------------------------------- |
-| `/generate-web-diagram` | A styled HTML diagram for any topic                                        |
+| `/generate-web-diagram` | A page with the diagram or table that explains a topic                     |
 | `/generate-visual-plan` | An interactive MDX implementation plan with review state and handoff files |
 | `/generate-visual-recap` | A visual recap for a branch, commit, PR, or diff                          |
+| `/pr-walkthrough`       | A map of a pull request for a reviewer who was not there                   |
 | `/diff-review`          | A visual code-review page with architecture context                        |
 | `/plan-review`          | A plan-vs-codebase review with risks and gaps                              |
 | `/project-recap`        | A visual mental-model snapshot for returning to a project                  |

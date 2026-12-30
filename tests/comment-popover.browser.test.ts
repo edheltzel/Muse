@@ -283,6 +283,38 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
     });
   }, 25000);
 
+  test("lines of code get a comment by mouse and by keyboard", async () => {
+    await withPage(async (page, file) => {
+      await writeFile(file, '# Launch\n\n<Code file="src/a.ts" code={"const one = 1;\\nconst two = 2;\\nconst three = 3;"} />\n');
+      await page.waitForFunction(() => document.querySelectorAll(".doc-code__line").length === 3);
+      await drag(page, "one", "two");
+      await quote(page, "const one = 1;\nconst two = 2;");
+      expect(await page.$eval("[data-passage-suggest]", (node) => node.getClientRects().length)).toBe(0);
+      await page.type("[data-passage-message]", "Merge these");
+      await page.click("[data-passage-comment]");
+      await threads(page, 1);
+      const text = await readFile(file, "utf8");
+      expect(text).toContain('line: "1"');
+      expect(text).toContain('lineEnd: "2"');
+
+      await page.focus("[data-pick]");
+      // Picking starts at the first passage in view.
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.keyboard.press("Enter");
+      await quote(page, "Launch");
+      for (let i = 0; i < 9 && (await page.$eval("[data-quote]", (node) => node.textContent)) !== "const three = 3;"; i += 1) {
+        await page.keyboard.press("ArrowDown");
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      }
+      await quote(page, "const three = 3;");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Why three?");
+      await page.click("[data-passage-comment]");
+      await threads(page, 2);
+      expect(await readFile(file, "utf8")).toContain('line: "3"');
+    });
+  }, 25000);
+
   test("fits a phone screen", async () => {
     await withPage(async (page) => {
       await drag(page, "Inside", "part");

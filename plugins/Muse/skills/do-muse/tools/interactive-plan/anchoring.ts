@@ -5,7 +5,7 @@ import { isPlainObject } from "./review-layer";
 
 /**
  * What a comment is about when that text is built from data and so has no place
- * in the source for a mark: a table cell, a part of a diagram, or a line.
+ * in the source for a mark: a table cell, a part of a diagram, lines of code, or a line of text.
  */
 export interface Target {
   /** `data-block-id` of the diagram or table. A plain HTML table has none and is named by its order. */
@@ -13,6 +13,11 @@ export interface Target {
   /** Text of the first cell in the row. Repeats get " (2)", " (3)". */
   row?: string;
   column?: string;
+  /** Line number in a code listing: "12", or "old 12" for a removed line. The last one of a range is `lineEnd`. */
+  line?: string;
+  lineEnd?: string;
+  /** The file a listing says it is from. */
+  file?: string;
   /** Id of the diagram node. Empty for the whole diagram. */
   node?: string;
   quote: string;
@@ -57,6 +62,33 @@ function leafText(leaf: Element): string {
     return isElement(node) && isText(node) && !LEAF.has(node.tagName) ? node.childNodes.map(read).join("") : "";
   };
   return tidy(leaf.childNodes.map(read).join(""));
+}
+
+const hasClass = (node: Element, name: string) => (attr(node, "class") ?? "").split(" ").includes(name);
+
+function textOf(node: Node): string {
+  if ("value" in node) return node.value;
+  return isElement(node) && isText(node) ? node.childNodes.map(textOf).join("") : "";
+}
+
+function descendants(node: Element, name: string): Element[] {
+  return node.childNodes.filter(isElement).flatMap((child) => (hasClass(child, name) ? [child] : descendants(child, name)));
+}
+
+/** The lines of a listing or a diff, numbered as in the file it shows. */
+function readLines(figure: Element, block: string, html: string): Spot[] {
+  const file = descendants(figure, "doc-code__file").map(textOf)[0] || undefined;
+  let old = 0;
+  let current = 0;
+  return descendants(figure, "doc-code__line").map((node) => {
+    const quote = textOf(node).replace(/\n$/, "");
+    const kind = attr(node, "data-kind");
+    const hunk = kind === "hunk" ? quote.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/) : undefined;
+    if (hunk) [old, current] = [Number(hunk[1]) - 1, Number(hunk[2]) - 1];
+    const line = kind === "hunk" || kind === "meta" ? "" : kind === "del" ? `old ${(old += 1)}` : String(((old += kind === "add" ? 0 : 1), (current += 1)));
+    const end = node.sourceCodeLocation?.endTag?.startOffset ?? -1;
+    return { target: { block, line, ...(file ? { file } : {}), quote }, at: html[end - 1] === "\n" ? end - 1 : end };
+  });
 }
 
 /** Gives repeated names a number, so a name always means one thing. */
@@ -107,6 +139,7 @@ export function readSpots(html: string): Spot[] {
     const own = attr(node, "data-block-id") ?? block;
     const nodes = attr(node, "data-muse-nodes");
     if (nodes) for (const { id, label } of JSON.parse(nodes) as DiagramNode[]) spots.push({ target: { block: own, node: id, quote: label }, at: -1 });
+    if (hasClass(node, "doc-code")) spots.push(...readLines(node, own, html));
     if (node.tagName === "table") {
       node.childNodes.filter(isElement).filter((child) => child.tagName === "caption").forEach((child) => visit(child, own));
       return visitTable(node, unique(tables, own || "table"));
@@ -120,9 +153,38 @@ export function readSpots(html: string): Spot[] {
   return spots.filter((spot) => spot.at >= 0);
 }
 
+export interface Picked {
+  place?: Place;
+  /** A node of a diagram, or the whole diagram when `node` is empty. */
+  part?: { block: string; node: string };
+  /** First and last line of a listing, counted from zero. */
+  lines?: { block: string; from: number; to: number };
+}
+
+function joinLines(lines: Spot[]): Spot {
+  const last = lines[lines.length - 1];
+  return {
+    at: last.at,
+    target: { ...lines[0].target, ...(lines.length > 1 ? { lineEnd: last.target.line } : {}), quote: lines.map(({ target }) => target.quote).join("\n") },
+  };
+}
+
+/** Every run of lines as long as the commented one. */
+function lineRuns(spots: Spot[], target: Target): Spot[] {
+  const size = target.quote.split("\n").length;
+  return spots.flatMap((_, i) => {
+    const run = spots.slice(i, i + size);
+    return run.length === size && run.every((spot) => spot.target.line !== undefined && spot.target.block === run[0].target.block) ? [joinLines(run)] : [];
+  });
+}
+
 /** The spot a reader picked on the page. */
-export function findSpot(spots: Spot[], picked: { place?: Place; part?: { block: string; node: string } }): Spot | undefined {
-  const { place, part } = picked;
+export function findSpot(spots: Spot[], picked: Picked): Spot | undefined {
+  const { place, part, lines } = picked;
+  if (lines) {
+    const all = spots.filter(({ target }) => target.block === lines.block && target.line !== undefined);
+    return lines.from >= 0 && lines.from <= lines.to && lines.to < all.length ? joinLines(all.slice(lines.from, lines.to + 1)) : undefined;
+  }
   if (part) return spots.find(({ target }) => target.block === part.block && target.node === part.node);
   return place && spots.find(({ text, nth }) => text === place.block && nth === place.nth);
 }
@@ -130,9 +192,18 @@ export function findSpot(spots: Spot[], picked: { place?: Place; part?: { block:
 const KEYS = {
   node: ["block", "node", "quote"],
   cell: ["block", "row", "column", "quote"],
+  code: ["block", "line", "lineEnd", "quote"],
   line: ["quote", "nth"],
 } as const;
-const kindOf = (target: Target) => (target.node !== undefined ? "node" : target.row !== undefined ? "cell" : "line");
+const kindOf = (target: Target) => (target.node !== undefined ? "node" : target.row !== undefined ? "cell" : target.line !== undefined ? "code" : "line");
+
+/** What may differ for a comment to still count as found, in the order to try. A diff has a new id after every change. */
+const CHANGES: Record<keyof typeof KEYS, readonly (readonly (keyof Target)[])[]> = {
+  node: [["quote"], ["node"], ["block"]],
+  cell: [["quote"], ["column"], ["row"], ["block"]],
+  code: [["block"], ["line", "lineEnd"], ["block", "line", "lineEnd"], ["quote"]],
+  line: [["nth"]],
+};
 
 /**
  * Where a comment belongs now. It may be found with one thing changed, such as a
@@ -141,19 +212,19 @@ const kindOf = (target: Target) => (target.node !== undefined ? "node" : target.
  */
 export function resolveTarget(spots: Spot[], target: Target): Placement {
   const kind = kindOf(target);
-  const same = spots.filter((spot) => kindOf(spot.target) === kind);
+  const same = kind === "code" ? lineRuns(spots, target) : spots.filter((spot) => kindOf(spot.target) === kind);
   const matching = (keys: readonly (keyof Target)[]) => same.filter((spot) => keys.every((key) => spot.target[key] === target[key]));
   const exact = matching(KEYS[kind]);
   if (exact.length === 1) return { status: "exact", spot: exact[0] };
-  const changes: readonly (keyof Target)[] = { node: ["quote", "node", "block"], cell: ["quote", "column", "row", "block"], line: ["nth"] }[kind] as (keyof Target)[];
-  for (const changed of changes) {
-    const found = matching(KEYS[kind].filter((key) => key !== changed));
+  for (const changed of CHANGES[kind]) {
+    const found = matching(KEYS[kind].filter((key) => !changed.includes(key)));
     if (found.length === 1) return { status: "moved", spot: found[0] };
   }
   return { status: "orphaned" };
 }
 
-export function describeTarget({ row, column, node, quote }: Target): string {
+export function describeTarget({ row, column, node, quote, line, lineEnd, file }: Target): string {
+  if (line !== undefined) return `${file ?? "Code"}${line ? `, line ${line}${lineEnd ? ` to ${lineEnd}` : ""}` : ""}`;
   if (node !== undefined) return node ? `Diagram part: ${quote}` : `Diagram: ${quote}`;
   return [row, column === quote ? "" : column, quote].filter((part, i, all) => part && all.indexOf(part) === i).join(", ");
 }
@@ -161,7 +232,7 @@ export function describeTarget({ row, column, node, quote }: Target): string {
 export function readTarget(value: unknown): Target | undefined {
   if (!isPlainObject(value) || typeof value.quote !== "string") return undefined;
   const target: Target = { quote: value.quote };
-  for (const key of ["block", "row", "column", "node"] as const) if (typeof value[key] === "string") target[key] = value[key];
+  for (const key of ["block", "row", "column", "node", "line", "lineEnd", "file"] as const) if (typeof value[key] === "string") target[key] = value[key];
   if (Number.isInteger(value.nth)) target.nth = value.nth as number;
   return target;
 }

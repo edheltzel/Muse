@@ -3,14 +3,14 @@ import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
 import type { ReviewParts } from "../../../../components/review-context";
-import { findSpot, readSpots, type Target } from "./anchoring";
+import { findSpot, readSpots, type Picked, type Target } from "./anchoring";
 import { formatAgentHandoffMarkdown } from "./handoff";
 import { parseFrontmatter } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
 import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setReviewValue, type CommentMeta } from "./review-data";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
-import { findPassage, type Place } from "./passage";
+import { findPassage } from "./passage";
 import { hasReviewMarkSyntax, prepareReview, reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
 import { validateAgentHandoff, type AgentHandoff } from "./schema";
@@ -19,13 +19,9 @@ export function version(text: string) {
   return new Bun.CryptoHasher("sha256").update(text).digest("hex");
 }
 
-export interface Feedback {
+export interface Feedback extends Picked {
   action: "comment" | "suggest" | "reply" | "resolve" | "block" | "answer" | "check" | "approve" | "done";
   message: string;
-  /** The passage a comment or suggestion is about. Without it, a comment is about the document. */
-  place?: Place;
-  /** A node of a diagram, or the whole diagram when `node` is empty. */
-  part?: { block: string; node: string };
   targetId?: string;
   intent?: string;
   blocks?: boolean;
@@ -106,9 +102,9 @@ function applyMark(text: string, file: string, input: Feedback, id: string, auth
 }
 
 /** Text the page builds from data has no place in the source for a mark, so its comment stores where it was. */
-function builtTarget(text: string, file: string, { action, place, part }: Feedback, content: string): Target | undefined {
-  if (!part && (!place || findPassage(text, reviewSourceFormat(file), place))) return undefined;
-  const spot = findSpot(readSpots(content), { place, part });
+function builtTarget(text: string, file: string, { action, place, part, lines }: Feedback, content: string): Target | undefined {
+  if (!part && !lines && (!place || findPassage(text, reviewSourceFormat(file), place))) return undefined;
+  const spot = findSpot(readSpots(content), { place, part, lines });
   if (!spot) throw new Error("That passage changed or is not part of the text. Select it again.");
   if (action === "suggest") throw new Error("This cannot be replaced from here. Write a comment on it instead.");
   return spot.target;
