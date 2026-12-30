@@ -240,6 +240,49 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
     });
   }, 25000);
 
+  test("a table cell and a part of a diagram get comments", async () => {
+    await withPage(async (page, file) => {
+      await writeFile(file, '# Launch\n\n<Table id="costs" caption="Costs" columns={["Plan","Price"]} rows={[["Basic","$5"],["Team","$9"]]} />\n\n<Mermaid id="flow" caption="Flow" source={"flowchart LR\\n A[Start] --> B[Finish]"} />\n');
+      await page.waitForFunction(() => document.querySelector("[data-comment-diagram]"));
+      await drag(page, "$9", "$9");
+      await quote(page, "$9");
+      await page.type("[data-passage-message]", "Too much");
+      await page.click("[data-passage-comment]");
+      await threads(page, 1);
+      expect(await page.$eval(".muse-review-spot", (node) => node.closest("tr")!.textContent)).toContain("Team");
+
+      const about = () => page.$eval("[data-part]", (node) => (node as HTMLSelectElement).selectedOptions[0].textContent);
+      const node = await page.evaluate(() => {
+        const box = [...document.querySelectorAll(".muse-diagram-view img")].find((image) => image.getClientRects().length)!;
+        box.scrollIntoView({ block: "center", behavior: "instant" });
+        const { left, top, width, height } = box.getBoundingClientRect();
+        const part = JSON.parse((document.querySelector("[data-muse-nodes]") as HTMLElement).dataset.museNodes!).find(({ id }: { id: string }) => id === "B").box;
+        return { x: left + (part[0] + part[2] / 2) * width, y: top + (part[1] + part[3] / 2) * height };
+      });
+      await page.mouse.click(node.x, node.y);
+      await page.waitForFunction(() => document.querySelector(".muse-passage:popover-open"));
+      expect(await about()).toBe("Finish");
+      expect(await page.$eval("[data-passage-suggest]", (node) => node.getClientRects().length)).toBe(0);
+      await page.click("[data-passage-close]");
+
+      await page.focus("[data-comment-diagram]");
+      await page.keyboard.press("Enter");
+      expect(await about()).toBe("The whole diagram");
+      await page.select("[data-part]", "A");
+      await page.type("[data-passage-message]", "Where from?");
+      await page.click("[data-passage-comment]");
+      await threads(page, 2);
+      const text = await readFile(file, "utf8");
+      expect(text).toContain("node: A");
+      expect(text).toContain("row: Team");
+
+      await writeFile(file, text.replace('["Team","$9"]', '["Team","$8"]').replace("A[Start] --> ", ""));
+      await page.waitForFunction(() => document.querySelector(".muse-review-summary h3")?.textContent === "Unplaced");
+      expect(await page.$$eval(".muse-review-warning", (nodes) => nodes.map((item) => item.textContent))).toEqual(["This spot may have changed since the comment."]);
+      expect(await page.$$eval("[data-review-summary]", (nodes) => nodes.length)).toBe(2);
+    });
+  }, 25000);
+
   test("fits a phone screen", async () => {
     await withPage(async (page) => {
       await drag(page, "Inside", "part");

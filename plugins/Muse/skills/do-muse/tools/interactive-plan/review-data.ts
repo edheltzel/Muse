@@ -1,6 +1,7 @@
 import { stringify } from "yaml";
 
 import type { ReviewData } from "../../../../components/review-context";
+import { readTarget, type Target } from "./anchoring";
 import { isPlainObject, MUSE_KEYS, splitReviewEndmatter } from "./review-layer";
 
 export const INTENTS = ["issue", "suggestion", "question", "nitpick", "todo", "praise"] as const;
@@ -10,6 +11,7 @@ export type Intent = (typeof INTENTS)[number];
 export interface CommentMeta {
   intent?: Intent;
   blocks?: boolean;
+  target?: Target;
 }
 
 export function isIntent(value: unknown): value is Intent {
@@ -39,11 +41,15 @@ export function readReviewData(text: string): ReviewData {
 }
 
 export function readCommentMeta(text: string): Record<string, CommentMeta> {
-  return readValues(splitReviewEndmatter(text).parsed?.muse, (entry) =>
-    isPlainObject(entry)
-      ? { ...(isIntent(entry.intent) ? { intent: entry.intent } : {}), ...(typeof entry.blocks === "boolean" ? { blocks: entry.blocks } : {}) }
-      : undefined,
-  );
+  return readValues(splitReviewEndmatter(text).parsed?.muse, (entry) => {
+    if (!isPlainObject(entry)) return undefined;
+    const target = readTarget(entry.target);
+    return {
+      ...(isIntent(entry.intent) ? { intent: entry.intent } : {}),
+      ...(typeof entry.blocks === "boolean" ? { blocks: entry.blocks } : {}),
+      ...(target ? { target } : {}),
+    };
+  });
 }
 
 /**

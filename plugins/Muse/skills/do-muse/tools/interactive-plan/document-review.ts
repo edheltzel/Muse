@@ -3,6 +3,7 @@ import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
 import type { ReviewParts } from "../../../../components/review-context";
+import { findSpot, readSpots, type Target } from "./anchoring";
 import { formatAgentHandoffMarkdown } from "./handoff";
 import { parseFrontmatter } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
@@ -23,10 +24,18 @@ export interface Feedback {
   message: string;
   /** The passage a comment or suggestion is about. Without it, a comment is about the document. */
   place?: Place;
+  /** A node of a diagram, or the whole diagram when `node` is empty. */
+  part?: { block: string; node: string };
   targetId?: string;
   intent?: string;
   blocks?: boolean;
   version: string;
+}
+
+/** The page the feedback was written on. */
+export interface ReviewedPage {
+  parts: ReviewParts;
+  content: string;
 }
 
 export type Outcome = "approved" | "approved_with_notes" | "changes_requested";
@@ -55,8 +64,8 @@ function applyValue(text: string, { action, targetId, message }: Feedback, parts
 
 function setMeta(text: string, id: string, change: CommentMeta) {
   const meta = readCommentMeta(text);
-  const { intent, blocks } = { ...(Object.hasOwn(meta, id) ? meta[id] : {}), ...change };
-  const saved = { ...(intent ? { intent } : {}), ...(blocks === false ? { blocks } : {}) };
+  const { intent, blocks, target } = { ...(Object.hasOwn(meta, id) ? meta[id] : {}), ...change };
+  const saved = { ...(intent ? { intent } : {}), ...(blocks === false ? { blocks } : {}), ...(target ? { target } : {}) };
   return setReviewValue(text, "muse", id, Object.keys(saved).length ? saved : undefined);
 }
 
@@ -97,7 +106,16 @@ function applyMark(text: string, file: string, input: Feedback, id: string) {
   return next;
 }
 
-function applyFeedback(text: string, file: string, input: Feedback, parts: ReviewParts) {
+/** Text the page builds from data has no place in the source for a mark, so its comment stores where it was. */
+function builtTarget(text: string, file: string, { action, place, part }: Feedback, content: string): Target | undefined {
+  if (!part && (!place || findPassage(text, reviewSourceFormat(file), place))) return undefined;
+  const spot = findSpot(readSpots(content), { place, part });
+  if (!spot) throw new Error("That passage changed or is not part of the text. Select it again.");
+  if (action === "suggest") throw new Error("This cannot be replaced from here. Write a comment on it instead.");
+  return spot.target;
+}
+
+function applyFeedback(text: string, file: string, input: Feedback, { parts, content }: ReviewedPage) {
   const { action, targetId, intent } = input;
   if (action === "answer" || action === "check") return applyValue(text, input, parts);
   if (action === "block") {
@@ -106,9 +124,10 @@ function applyFeedback(text: string, file: string, input: Feedback, parts: Revie
   }
   if (intent !== undefined && !isIntent(intent)) throw new Error("Unknown kind of comment.");
   const id = "c" + randomUUID().replaceAll("-", "");
-  const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, input, id));
+  const target = action === "comment" || action === "suggest" ? builtTarget(text, file, input, content) : undefined;
+  const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, target ? { ...input, place: undefined } : input, id));
   if (next === text || action === "reply" || action === "resolve") return next;
-  return setMeta(next, id, { intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
+  return setMeta(next, id, { target, intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
 }
 
 /** `plan.md` and `plan.mdx` own `agent-handoff.*`; other files get their own name. */
@@ -150,7 +169,8 @@ function createHandoff(file: string, text: string, items: ReviewItem[], parts: R
   return handoff;
 }
 
-export async function saveFeedback(file: string, input: Feedback, parts: ReviewParts): Promise<SavedFeedback> {
+export async function saveFeedback(file: string, input: Feedback, page: ReviewedPage): Promise<SavedFeedback> {
+  const { parts } = page;
   const dir = dirname(file);
   const lock = await acquirePlanLock(dir);
   const replace = async (path: string, text: string, mode: number, check?: () => Promise<void>) => {
@@ -170,7 +190,7 @@ export async function saveFeedback(file: string, input: Feedback, parts: ReviewP
     const bytes = await readFile(file);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (version(text) !== input.version) throw new Error("File changed. Reload before submitting feedback.");
-    const next = applyFeedback(text, file, input, parts);
+    const next = applyFeedback(text, file, input, page);
     const validation = validateRoughdraftMarkdown(next);
     if (!validation.ok) throw new Error(validation.errors[0].message);
     liftReviewLayer(next, file);

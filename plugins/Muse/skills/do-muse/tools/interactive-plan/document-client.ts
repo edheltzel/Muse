@@ -21,6 +21,7 @@ ${kindFields}
 <div class="muse-passage muse-feedback" popover="manual" role="dialog" aria-label="Comment on the selected passage">
 <form>
 <blockquote data-quote></blockquote>
+<label data-part-label hidden>About<select data-part></select></label>
 <label><span data-passage-label>Comment</span><textarea rows="3" data-passage-message></textarea></label>
 ${kindFields}
 <button class="btn-primary" data-passage-comment>Comment</button> <button type="button" class="btn" data-passage-suggest aria-pressed="false">Suggest a replacement</button> <button type="button" class="btn" data-passage-close>Close</button>
@@ -36,6 +37,7 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-passage label:not(.muse-part__choice) { margin-block: 10px; }
 .muse-passage [data-unsent] { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .muse-passage p { margin: 6px 0 0; }
+.muse-passage [hidden] { display: none !important; }
 .muse-pick-hint { position: fixed; inset: auto 0 0; z-index: 11; margin: 0; padding: 12px 16px; background: var(--ink); color: var(--page); text-align: center; }
 .muse-pick-hint[hidden] { display: none; }
 ::highlight(muse-passage) { background: var(--soft); text-decoration: underline 2px; }
@@ -277,6 +279,12 @@ export const feedbackScript = `(() => {
       // Text put back after an update is not an edit to the browser, so it needs the blur.
       control.addEventListener(text ? 'blur' : 'change', save);
     });
+    block.querySelectorAll('[data-muse-nodes]').forEach(root => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Comment' });
+      button.dataset.commentDiagram = '';
+      button.onclick = () => commentOnDiagram(root);
+      root.querySelector('.muse-diagram-tools').append(button);
+    });
     block.querySelectorAll('[data-review-summary]').forEach(thread => {
       const id = thread.dataset.reviewSummary;
       const actions = document.createElement('div');
@@ -310,8 +318,9 @@ export const feedbackScript = `(() => {
   showReadiness(JSON.parse(document.body.dataset.readiness));
 
   // A passage is one block of text, described so the server can find it in the source.
-  const LEAF = 'p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption, legend, label';
-  const NOT_TEXT = '.muse-review-badge, .muse-review-thread, .muse-review-summary, .muse-review-actions, button, textarea, script, style';
+  const LEAF = 'p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, caption, figcaption, legend, label';
+  // Keep both in step with anchoring.ts.
+  const NOT_TEXT = '.muse-review-spot, .muse-review-badge, .muse-review-thread, .muse-review-summary, .muse-review-actions, button, textarea, script, style';
   const tidy = text => text.replace(/\\s+/g, ' ');
   function textNodes(leaf) {
     const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
@@ -372,13 +381,17 @@ export const feedbackScript = `(() => {
   function showPassage(next) {
     passage = next;
     inPopover('quote').textContent = next.quote;
+    inPopover('quote').hidden = Boolean(next.nodes);
+    inPopover('part-label').hidden = !next.nodes;
+    inPopover('passage-suggest').hidden = Boolean(next.nodes);
+    inPopover('part').replaceChildren(...(next.nodes ?? []).map(({ id, label }) => new Option(id ? label : 'The whole diagram', id, false, id === next.part.node)));
     inPopover('unsent').hidden = true;
     inPopover('passage-result').textContent = '';
     inPopover('passage-message').value = '';
     suggest(false);
     if (!popover.matches(':popover-open')) popover.showPopover();
     placePopover();
-    if (next.range && CSS.highlights) CSS.highlights.set('muse-passage', new Highlight(next.range));
+    if (next.range instanceof Range && CSS.highlights) CSS.highlights.set('muse-passage', new Highlight(next.range));
   }
   function closePassage() {
     if (popover.matches(':popover-open')) popover.hidePopover();
@@ -394,6 +407,26 @@ export const feedbackScript = `(() => {
     placePopover();
     inPopover('keep').focus();
   }
+  function commentOnDiagram(root, node = '') {
+    if (unsent() || ended) return;
+    showPassage({ range: root, nodes: JSON.parse(root.dataset.museNodes), part: { block: root.closest('[data-block-id]').dataset.blockId, node } });
+    inPopover('passage-message').focus({ preventScroll: true });
+  }
+  /** A click on a node in the picture. A drag moves the picture instead. */
+  function nodeAt(root, x, y) {
+    const picture = [...root.querySelectorAll('.muse-diagram-view img')].find(image => image.getClientRects().length)?.getBoundingClientRect();
+    if (!picture) return;
+    const left = (x - picture.left) / picture.width;
+    const top = (y - picture.top) / picture.height;
+    return JSON.parse(root.dataset.museNodes).find(({ box }) => box && left >= box[0] && left <= box[0] + box[2] && top >= box[1] && top <= box[1] + box[3]);
+  }
+  let pressed = [0, 0];
+  article.addEventListener('click', event => {
+    const root = event.target.closest('.muse-diagram-view')?.closest('[data-muse-nodes]');
+    if (!root || Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) > 4) return;
+    const node = nodeAt(root, event.clientX, event.clientY);
+    if (node) commentOnDiagram(root, node.id);
+  });
   let pointerDown = false;
   let settle;
   const considerSelection = () => {
@@ -407,6 +440,7 @@ export const feedbackScript = `(() => {
   };
   document.addEventListener('pointerdown', event => {
     pointerDown = true;
+    pressed = [event.clientX, event.clientY];
     if (passage && !popover.contains(event.target)) askToClose();
   });
   document.addEventListener('pointerup', () => { pointerDown = false; considerSelection(); });
@@ -453,13 +487,14 @@ export const feedbackScript = `(() => {
   });
   find('pick').onclick = startPicking;
   inPopover('passage-suggest').onclick = () => { suggest(!suggesting); inPopover('passage-message').focus(); };
+  inPopover('part').onchange = event => { passage.part.node = event.target.value; };
   inPopover('passage-close').onclick = askToClose;
   inPopover('keep').onclick = () => { inPopover('unsent').hidden = true; inPopover('passage-message').focus(); };
   inPopover('discard').onclick = closePassage;
   inPopover('passage-message').onkeydown = event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); inPopover('passage-comment').click(); } };
   popover.querySelector('form').onsubmit = async event => {
     event.preventDefault();
-    const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place,
+    const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place, part: passage.part,
       intent: suggesting ? undefined : inPopover('intent').value, blocks: !inPopover('nonblocking').checked });
     if (!sent) { inPopover('passage-result').textContent = result.textContent; return; }
     inPopover('nonblocking').checked = false;

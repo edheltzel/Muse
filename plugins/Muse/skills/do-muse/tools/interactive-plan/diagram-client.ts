@@ -36,7 +36,7 @@ const start = root => {
     stops[next].focus();
   };
   document.addEventListener('focusin', event => {
-    if (expanded() && !root.contains(event.target)) expand.focus();
+    if (expanded() && !root.contains(event.target) && !event.target.closest('[popover]')) expand.focus();
   });
   let drag;
   view.onpointerdown = event => {

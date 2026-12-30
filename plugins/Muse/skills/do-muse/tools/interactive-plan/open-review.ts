@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import type { ReviewParts } from "../../../../components/review-context";
 import { planParseError } from "./mdx-loader";
 import { pageFormat, refuseRetiredFiles, renderPages, resolveSource } from "./render-page";
 import { eventStreams, watchFile } from "./live-file";
-import { saveFeedback, version, type Feedback, type SavedFeedback } from "./document-review";
+import { saveFeedback, version, type Feedback, type ReviewedPage, type SavedFeedback } from "./document-review";
 
 const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
 
@@ -25,13 +24,13 @@ export async function openReview(args: string[]) {
   const file = await realpath(await resolveSource(positionals[0]));
   await refuseRetiredFiles(file);
   const format = pageFormat(file);
-  let cached: { source: string; html: string; version: string; parts: ReviewParts } | undefined;
+  let cached: ({ source: string; html: string; version: string } & ReviewedPage) | undefined;
   const page = async () => {
     const source = await readFile(file, "utf8");
     if (cached?.source === source) return cached;
     const fileVersion = version(source);
-    const { staticExport, parts } = await renderPages({ source, format, path: file, reviewVersion: fileVersion });
-    return cached = { source, html: staticExport, version: fileVersion, parts };
+    const { staticExport, parts, content } = await renderPages({ source, format, path: file, reviewVersion: fileVersion });
+    return cached = { source, html: staticExport, version: fileVersion, parts, content };
   };
   await page();
   const streams = eventStreams(HEADERS);
@@ -64,7 +63,7 @@ export async function openReview(args: string[]) {
         if (writing) return reply("Save in progress.", 409);
         writing = true;
         try {
-          const snapshot = await saveFeedback(file, input, (await page()).parts);
+          const snapshot = await saveFeedback(file, input, await page());
           if (input.action === "done" || input.action === "approve") {
             const { readiness: _, ...review } = snapshot;
             finished = true;
