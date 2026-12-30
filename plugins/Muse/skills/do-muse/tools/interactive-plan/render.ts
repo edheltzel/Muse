@@ -1,9 +1,9 @@
 import { renderReview, reviewStyles } from "./review-render";
-import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { randomUUID } from "node:crypto";
-import { copyFontAssets, fontFaceCss, mermaidRuntimeScript, readFontNotices } from "./assets";
+import { copyFontAssets, FONT_ASSETS, fontFaceCss, mermaidRuntimeScript, readFontNotices } from "./assets";
 import { interactivePlanClientScript, staticPlanClientScript } from "./client";
 import { escapeHtml, renderBlocks } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
@@ -206,7 +206,7 @@ export async function renderPlanFolder(
 ): Promise<{ indexPath: string; staticExportPath: string; parseError?: PlanParseError }> {
   const file = (await stat(rootDir)).isFile();
   const mdx = join(rootDir, "plan.mdx");
-  if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir, undefined, design);
+  if (file || !(await Bun.file(mdx).exists())) return (await import("./render-page")).renderPageFile(rootDir, design);
   try {
     return await renderInteractiveOrDocument(rootDir, mdx, design);
   } catch (error) {
@@ -224,7 +224,7 @@ async function renderInteractiveOrDocument(rootDir: string, mdx: string, design?
   const extraInteractivePart = canvas !== undefined ? "canvas.mdx" : manifest !== undefined ? "visual-explainer.json" : undefined;
   const decision = await (await import("./routing")).inspectPlanRenderer(source, mdx, extraInteractivePart);
   if (!decision.needsInteractiveRenderer) {
-    return (await import("./render-page")).renderPageFile(rootDir, undefined, design, {
+    return (await import("./render-page")).renderPageFile(rootDir, design, {
       source,
       code: decision.code,
       payloads: decision.payloads,
@@ -232,10 +232,17 @@ async function renderInteractiveOrDocument(rootDir: string, mdx: string, design?
   }
   const plan = await loadPlanFolderFromSources(rootDir, { plan: source, canvas, manifest }, { plan: decision.inspection });
   const distDir = join(rootDir, plan.manifest.dist);
-  await mkdir(distDir, { recursive: true });
-  await copyFontAssets(distDir);
   const indexPath = join(distDir, "index.html");
   const staticExportPath = join(distDir, "static-export.html");
+  const notices = await readdir(join(import.meta.dir, "assets", "notices"));
+  await assertNoSymlinkOutputs(rootDir, [
+    indexPath,
+    staticExportPath,
+    ...FONT_ASSETS.map(({ filename }) => join(distDir, "assets", filename)),
+    ...notices.map((notice) => join(distDir, "assets", "notices", notice)),
+  ]);
+  await mkdir(distDir, { recursive: true });
+  await copyFontAssets(distDir);
   const shell = await readShellTemplate();
   await writeFile(indexPath, await renderPlanHtml(plan, false, shell, design));
   await writeFile(staticExportPath, await renderPlanHtml(plan, true, shell, design));
@@ -252,7 +259,7 @@ async function assertNoSymlinkPath(rootDir: string, targetPath: string): Promise
   const rootPath = resolve(rootDir);
   const relativePath = relative(rootPath, resolve(targetPath));
   if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
-    throw new Error(`Parse-error output path is outside the plan root: ${targetPath}`);
+    throw new Error(`Render output path is outside the output root: ${targetPath}`);
   }
 
   let current = await realpath(rootDir);
@@ -260,7 +267,7 @@ async function assertNoSymlinkPath(rootDir: string, targetPath: string): Promise
     current = join(current, segment);
     try {
       if ((await lstat(current)).isSymbolicLink()) {
-        throw new Error(`Refusing to write parse-error output through a symbolic link: ${targetPath}`);
+        throw new Error(`Refusing to write render output through a symbolic link: ${targetPath}`);
       }
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") break;
@@ -268,6 +275,11 @@ async function assertNoSymlinkPath(rootDir: string, targetPath: string): Promise
     }
   }
 }
+
+export async function assertNoSymlinkOutputs(rootDir: string, targetPaths: readonly string[]): Promise<void> {
+  await Promise.all(targetPaths.map((path) => assertNoSymlinkPath(rootDir, path)));
+}
+
 async function writeAtomically(path: string, contents: string): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
   try {

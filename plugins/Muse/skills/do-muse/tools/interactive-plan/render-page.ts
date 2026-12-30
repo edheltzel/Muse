@@ -16,7 +16,7 @@ import { fontFaceCss, readFontNotices } from "./assets";
 import { escapeHtml } from "./components";
 import { loadDesignColors, type DesignResolveOptions } from "./design";
 import { parseFrontmatter, PlanParseError, planParseError, frontmatterLineCount } from "./mdx-loader";
-import { writeParseErrorPage } from "./render";
+import { assertNoSymlinkOutputs, writeParseErrorPage } from "./render";
 
 export type PageFormat = "md" | "mdx";
 
@@ -151,11 +151,10 @@ export function pageFormat(file: string): PageFormat {
 
 export async function renderPageFile(
   inputPath: string,
-  outDir?: string,
   design?: DesignResolveOptions, prepared?: PreparedPageRender
 ): Promise<{ indexPath: string; staticExportPath: string; parseError?: PlanParseError }> {
   const source = await resolveSource(inputPath);
-  const dist = outDir ?? source.outDir;
+  const dist = source.outDir;
   const format = pageFormat(source.file);
   const text = prepared?.source ?? await readFile(source.file, "utf8");
   const fallback = basename(source.file, extname(source.file));
@@ -165,19 +164,24 @@ export async function renderPageFile(
     pages = await renderPages({ source: text, format, title: fallback, path: relative(process.cwd(), source.file) || source.file, design }, prepared);
   } catch (error) {
     const parseError = planParseError(error, relative(process.cwd(), source.file) || source.file, frontmatterOffset);
-    if (outDir === undefined && resolve(inputPath) !== resolve(source.file)) {
+    if (resolve(inputPath) !== resolve(source.file)) {
       return writeParseErrorPage(dirname(source.file), parseError);
     }
     return writeParseErrorPage(dirname(resolve(dist)), parseError, [basename(resolve(dist))]);
   }
 
+  const indexPath = join(dist, "index.html");
+  const staticExportPath = join(dist, "static-export.html");
+  await assertNoSymlinkOutputs(dirname(resolve(dist)), [
+    indexPath,
+    staticExportPath,
+    ...PAGE_STYLESHEETS.map((file) => join(dist, "design", file)),
+  ]);
   await mkdir(join(dist, "design"), { recursive: true });
   await Promise.all(PAGE_STYLESHEETS.map(async (file) => {
     await mkdir(join(dist, "design", file, ".."), { recursive: true });
     await cp(join(DESIGN_DIR, file), join(dist, "design", file));
   }));
-  const indexPath = join(dist, "index.html");
-  const staticExportPath = join(dist, "static-export.html");
   await writeFile(indexPath, pages.index);
   await writeFile(staticExportPath, pages.staticExport);
   return { indexPath, staticExportPath };

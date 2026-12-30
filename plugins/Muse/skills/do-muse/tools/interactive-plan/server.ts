@@ -224,6 +224,15 @@ function validateCommentBody(body: Record<string, unknown>, idempotencyKey: stri
   };
 }
 
+function withSecurityHeaders(respond: (request: Request) => Promise<Response>): (request: Request) => Promise<Response> {
+  return async (request) => {
+    const response = await respond(request);
+    response.headers.set("x-frame-options", "DENY");
+    response.headers.set("referrer-policy", "no-referrer");
+    return response;
+  };
+}
+
 export async function servePlan(planDir: string, port = 0, signal?: AbortSignal) {
   planDir = await realpath(planDir);
   await renderPlanFolder(planDir);
@@ -233,7 +242,8 @@ export async function servePlan(planDir: string, port = 0, signal?: AbortSignal)
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
-    async fetch(request) {
+    maxRequestBodySize: 65_536,
+    fetch: withSecurityHeaders(async (request) => {
       const url = new URL(request.url);
       try {
         requireLoopbackHost(request, server.port ?? port);
@@ -345,7 +355,7 @@ export async function servePlan(planDir: string, port = 0, signal?: AbortSignal)
         }
         return new Response(error instanceof Error ? error.message : String(error), { status: 500 });
       }
-    },
+    }),
   });
   const originalStop = server.stop.bind(server);
   let stopped = false;
