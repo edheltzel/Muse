@@ -36,15 +36,12 @@ for (const ext of ["md", "mdx"]) {
         await page.goto(url);
         await writeFile(file, source + "\nAdditional note.\n");
         await page.waitForFunction(() => document.querySelector("article")?.textContent?.includes("Additional note."));
-        await page.evaluate(() => {
-          const range = document.createRange();
-          range.selectNodeContents(document.querySelector("article p")!);
-          window.getSelection()!.removeAllRanges();
-          window.getSelection()!.addRange(range);
-        });
-        await page.waitForFunction(() => document.querySelector("[data-selection]")?.textContent === "A careful launch.");
-        await page.type("[data-message]", "A phased launch.");
-        await page.click("[data-suggest]");
+        await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector("article p")!));
+        await page.waitForFunction(() => document.querySelector("[data-quote]")?.textContent === "A careful launch.");
+        await page.click("[data-passage-suggest]");
+        await page.$eval("[data-passage-message]", (field) => (field as HTMLTextAreaElement).select());
+        await page.type("[data-passage-message]", "A phased launch.");
+        await page.click("[data-passage-comment]");
         await page.waitForSelector("[data-review-summary]");
         expect(child.exitCode).toBeNull();
         const thread = "[data-review-summary]";
@@ -53,15 +50,10 @@ for (const ext of ["md", "mdx"]) {
         await page.waitForFunction(() => document.querySelector("[data-review-summary] [data-review-kind=reply]"));
         await page.click(thread + " [data-resolve]");
         await page.waitForFunction(() => !document.querySelector("[data-review-summary] [data-resolve]"));
-        await page.evaluate(() => {
-          const range = document.createRange();
-          range.selectNodeContents(document.querySelector("article h1")!);
-          window.getSelection()!.removeAllRanges();
-          window.getSelection()!.addRange(range);
-        });
-        await page.waitForFunction(() => document.querySelector("[data-selection]")?.textContent === "Decision");
-        await page.type("[data-message]", "Who decides?");
-        await page.click("[data-comment]");
+        await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector("article h1")!));
+        await page.waitForFunction(() => document.querySelector("[data-quote]")?.textContent === "Decision");
+        await page.type("[data-passage-message]", "Who decides?");
+        await page.click("[data-passage-comment]");
         await page.waitForFunction(() => document.querySelectorAll("[data-review-summary]").length === 2);
         expect(await page.$$eval("[data-review-summary]", items => items.length)).toBe(2);
         await page.type("[data-overall]", "Check timing");

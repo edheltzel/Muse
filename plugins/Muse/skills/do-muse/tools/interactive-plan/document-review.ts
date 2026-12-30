@@ -9,6 +9,7 @@ import { acquirePlanLock } from "./plan-lock";
 import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setReviewValue, type CommentMeta } from "./review-data";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
+import { findPassage, type Place } from "./passage";
 import { hasReviewMarkSyntax, prepareReview, reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
 import { validateAgentHandoff, type AgentHandoff } from "./schema";
@@ -20,7 +21,8 @@ export function version(text: string) {
 export interface Feedback {
   action: "comment" | "suggest" | "reply" | "resolve" | "block" | "answer" | "check" | "approve" | "done";
   message: string;
-  selection?: string;
+  /** The passage a comment or suggestion is about. Without it, a comment is about the document. */
+  place?: Place;
   targetId?: string;
   intent?: string;
   blocks?: boolean;
@@ -58,9 +60,11 @@ function setMeta(text: string, id: string, change: CommentMeta) {
   return setReviewValue(text, "muse", id, Object.keys(saved).length ? saved : undefined);
 }
 
+const REVIEW_DELIMITER = /\{(?:>>|\+\+|--|~~|==|#|@)|(?:<<|\+\+|--|~~|==)\}|~>/;
+
 function applyMark(text: string, file: string, input: Feedback, id: string) {
-  const { action, targetId, selection } = input;
-  const message = input.message.trim();
+  const { action, targetId, place } = input;
+  const message = input.message.trim().replace(/\s*\n\s*/g, " ");
   const format = reviewSourceFormat(file);
   const author = "Reviewer";
   const at = new Date().toISOString();
@@ -72,18 +76,19 @@ function applyMark(text: string, file: string, input: Feedback, id: string) {
   if (overall && !message) return text;
   if (!message) throw new Error("Enter feedback first.");
   if (action === "reply" && targetId) return appendMuseReply(text, { parentId: targetId, message, id, author, at }, format);
-  if (overall || (action === "comment" && !selection)) {
+  if (overall || (action === "comment" && !place)) {
     return appendRoughdraftDocumentComment(text, { message, author, at, id });
   }
-  if (!selection || (action !== "comment" && action !== "suggest")) throw new Error("Select a passage first.");
-  const offset = text.indexOf(selection);
-  if (offset < 0 || text.lastIndexOf(selection) !== offset || /[{}<>\r\n]/.test(selection)) {
-    throw new Error("Select a unique passage of plain text on one line.");
-  }
-  if (/[{}\r\n]|~>/.test(message)) throw new Error("Use plain text without review delimiters.");
+  if (!place || (action !== "comment" && action !== "suggest")) throw new Error("Select a passage first.");
+  if (REVIEW_DELIMITER.test(message)) throw new Error("Use plain text without review marks.");
+  const range = findPassage(text, format, place);
+  if (!range) throw new Error("That passage changed or is not part of the text. Select it again.");
+  const { start: offset, end } = range;
+  const selection = text.slice(offset, end);
+  if (REVIEW_DELIMITER.test(selection)) throw new Error("This passage already has a comment. Reply to it instead.");
   const mark = (action === "comment" ? "{==" + selection + "==}{>>" + message + "<<}" : "{~~" + selection + "~>" + message + "~~}") +
     '{id="' + id + '" by="' + author + '" at="' + at + '"}';
-  const next = text.slice(0, offset) + mark + text.slice(offset + selection.length);
+  const next = text.slice(0, offset) + mark + text.slice(end);
   const lifted = liftReviewLayer(next, format);
   if (!lifted.spans.some(span => span.origin === offset && span.raw === mark && span.placeholder === "component") ||
       !extractRoughdraftReviewIndex(next).items.some(item => item.id === id)) {
