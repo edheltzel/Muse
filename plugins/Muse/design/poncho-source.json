@@ -1,12 +1,8 @@
 {
   "repo": "https://github.com/edheltzel/Poncho",
   "version": "0.3.1",
-  "commit": "553cb75628293853ba741f4ec4dca74a90bdd45e",
-  "branches": {
-    "mito/poncho-status-chips": "00c6fa8f53aef4b161503afd827c519351067ccb",
-    "mito/poncho-charts": "553cb75628293853ba741f4ec4dca74a90bdd45e"
-  },
-  "note": "Copied from unmerged Poncho branches. mito/poncho-charts contains mito/poncho-status-chips; its head adds only a README note over 8cdf762. Re-copy from Poncho master when both merge. document.css also includes the recorded uncommitted upstream contrast patch; all other files remain byte-identical to the recorded source.",
+  "commit": "8ed4440da96319c4fba81030a13d905e6fc29c07",
+  "note": "Copied from Poncho master. document.css also includes the recorded uncommitted upstream contrast patch; all other files are byte-identical to the recorded commit.",
   "files": {
     "README.md": "9da0fcef140272bb2363e9521bc685dcc0f5971ba8db98bc981012ce01feaf26",
     "VERSION": "79e3f22ca37c7fdf4c29ae3648d6b008c3cb6547260a453409275470919dc674",
