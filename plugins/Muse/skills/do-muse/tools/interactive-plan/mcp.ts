@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { changeThread, readReview } from "./agent-commands";
+import { REPORTED, type Reported } from "./delivery";
 import { openBrowser, resolveDocument, waitForReview } from "./open-review";
 import { isPlainObject } from "./review-layer";
 import { renderPageFile } from "./render-page";
@@ -30,8 +31,8 @@ const TOOLS: Record<string, Tool> = {
     required: ["documentPath"],
     async run({ documentPath, openBrowser: show = true }) {
       const file = await resolveDocument(String(documentPath));
-      const { url, nextSequence, unread } = await remoteHost((await startServer()).record).open(file, process.cwd());
-      if (show && !unread) openBrowser(url);
+      const { url, nextSequence, unread, pageOpen } = await remoteHost((await startServer()).record).open(file, process.cwd());
+      if (show && !unread && !pageOpen) openBrowser(url);
       return { path: file, nextSequence, unreadFeedback: unread, ...(show ? {} : { url }) };
     },
   },
@@ -82,6 +83,19 @@ const TOOLS: Record<string, Tool> = {
     properties: { documentPath: path, commentId: { type: "string", description: "The id of the comment." } },
     required: ["documentPath", "commentId"],
     run: ({ documentPath, commentId }) => changeThread({ action: "resolve", path: String(documentPath), id: String(commentId) }),
+  },
+  muse_report_status: {
+    description: "Tell the reviewer what became of feedback you received. The page shows it.",
+    properties: {
+      documentPath: path,
+      sequence: { type: "number", description: "The sequence number of the event." },
+      state: { type: "string", description: "One of " + REPORTED.join(", ") + "." },
+      note: { type: "string", description: "One short sentence, if it helps." },
+    },
+    required: ["documentPath", "sequence", "state"],
+    async run({ documentPath, sequence, state, note }) {
+      return remoteHost((await startServer()).record).report(await resolveDocument(String(documentPath)), Number(sequence), state as Reported, note as string | undefined);
+    },
   },
   muse_render: {
     description: "Write a document as HTML pages in dist/ next to it. static-export.html works offline. MDX runs code while it renders, so render only trusted files.",

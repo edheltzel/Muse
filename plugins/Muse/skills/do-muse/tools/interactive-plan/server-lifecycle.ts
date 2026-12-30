@@ -4,6 +4,7 @@ import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import type { Reported } from "./delivery";
 import { acquirePlanLock } from "./plan-lock";
 import { isPlainObject } from "./review-layer";
 import { hostReviews, type OpenDocument, type ReviewHost, type Waited } from "./review-host";
@@ -120,6 +121,7 @@ export async function stopServer() {
 export function remoteHost(record: ServerRecord): ReviewHost {
   return {
     open: (file, cwd) => control(record, "open", { file, cwd }) as ReturnType<ReviewHost["open"]>,
+    report: (file, sequence, state, note) => control(record, "report", { file, sequence, state, note }) as ReturnType<ReviewHost["report"]>,
     async wait(file, from, ms) {
       const end = Date.now() + ms;
       for (;;) {
@@ -154,7 +156,7 @@ export async function runServer(): Promise<void> {
     if (request.method !== "POST" || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
     const json = (value: object) => reply(JSON.stringify(value), 200, "application/json");
     try {
-      const body = await request.json() as { file: string; cwd: string; from?: number; ms: number };
+      const body = await request.json() as { file: string; cwd: string; from?: number; ms: number; sequence: number; state: Reported; note?: string };
       switch (pathname.slice("/control/".length)) {
         case "status": return json({});
         case "list": return json(host.list());
@@ -162,6 +164,7 @@ export async function runServer(): Promise<void> {
         case "wait":
           host.server.timeout(request, 0);
           return json(await host.wait(body.file, body.from, body.ms, request.signal));
+        case "report": return json(await host.report(body.file, body.sequence, body.state, body.note));
         case "stop":
           setTimeout(stop, 20);
           return json({});

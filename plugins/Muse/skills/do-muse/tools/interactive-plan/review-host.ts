@@ -1,6 +1,7 @@
 import { access, constants } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import { isReported, type Reported, type Send } from "./delivery";
 import { createReview, reply, type Review, type ReviewEvent } from "./review-session";
 
 export interface Waited {
@@ -20,6 +21,8 @@ export interface OpenDocument {
 
 export interface Opened {
   url: string;
+  /** A browser shows the page already. */
+  pageOpen: boolean;
   nextSequence: number;
   /** Finished feedback that no command has returned yet. No new page was opened. */
   unread: boolean;
@@ -30,14 +33,21 @@ export interface ReviewHost {
   open(file: string, cwd: string): Promise<Opened>;
   /** Without `from`, returns the first feedback that no wait has returned yet. */
   wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited>;
+  /** What became of feedback that was returned. */
+  report(file: string, sequence: number, state: Reported, note?: string): Promise<Send>;
 }
 
 interface Entry {
   review?: Review;
   events: ReviewEvent[];
+  sends: Send[];
   taken: number;
   waiting: Set<() => void>;
+  /** Runs out shortly after a wait ends. A long wait is many short ones, and the page must not flicker between them. */
+  lingering?: ReturnType<typeof setTimeout>;
 }
+
+const LINGER_MS = 1500;
 
 type Control = (request: Request, pathname: string) => Promise<Response | undefined>;
 
@@ -54,7 +64,7 @@ export function hostReviews(port: number, control: Control = async () => undefin
       const handled = await control(request, pathname);
       if (handled) return handled;
       for (const { review } of entries.values()) {
-        if (review && (pathname === review.path || pathname === review.path + "/events")) return review.fetch(request, host);
+        if (review && pathname.startsWith(review.path)) return review.fetch(request, host);
       }
       return reply(null, 404);
     },
@@ -79,19 +89,25 @@ export function hostReviews(port: number, control: Control = async () => undefin
       await Promise.all([access(file, constants.W_OK), access(dirname(file), constants.W_OK)]).catch(() => {
         throw new Error(`Muse cannot write to ${dirname(file)}, so comments could not be saved. If you can write there yourself, the server was started in a sandbox: run muse stop, then open the document again.`);
       });
-      const entry = entries.get(file) ?? { events: [], taken: 0, waiting: new Set() };
+      const entry = entries.get(file) ?? { events: [], sends: [], taken: 0, waiting: new Set() };
       entries.set(file, entry);
-      const unread = !entry.review?.live && entry.events.length > entry.taken;
+      const unread = entry.events.length > entry.taken;
       if (!unread && !entry.review?.live) {
-        const review = await createReview(file, cwd, (event) => {
-          entry.events.push({ ...event, sequence: entry.events.length + 1 });
-          for (const wake of entry.waiting) wake();
+        const review = await createReview(file, cwd, {
+          send(event) {
+            const sequence = entry.events.length + 1;
+            entry.events.push({ ...event, sequence });
+            entry.sends.push({ sequence, sentAt: new Date().toISOString(), outcome: event.outcome, state: "waiting" });
+            entry.review?.showAgent();
+            for (const wake of entry.waiting) wake();
+          },
+          agent: () => ({ listening: entry.waiting.size > 0 || entry.lingering !== undefined, sends: entry.sends }),
         });
         // Two opens at the same time must end up on one page.
         if (entry.review?.live) review.close();
         else entry.review = review;
       }
-      return { url: origin + entry.review!.path, nextSequence: entry.events.length + 1, unread };
+      return { url: origin + entry.review!.path, nextSequence: entry.events.length + 1, unread, pageOpen: entry.review!.openPages() > 0 };
     },
     async wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal) {
       const entry = entries.get(file);
@@ -101,19 +117,44 @@ export function hostReviews(port: number, control: Control = async () => undefin
         await new Promise<void>((resolve) => {
           const wake = () => {
             clearTimeout(timer);
+            clearTimeout(entry.lingering);
             entry.waiting.delete(wake);
+            entry.lingering = setTimeout(() => {
+              entry.lingering = undefined;
+              if (!entry.waiting.size) entry.review?.showAgent();
+            }, LINGER_MS);
             resolve();
           };
           const timer = setTimeout(wake, ms);
+          const heard = entry.waiting.size > 0 || entry.lingering !== undefined;
           entry.waiting.add(wake);
+          if (!heard) entry.review?.showAgent();
           signal?.addEventListener("abort", wake);
         });
       }
       const events = signal?.aborted ? [] : pending();
-      entry.taken = Math.max(entry.taken, events.at(-1)?.sequence ?? 0);
+      if (events.length) {
+        entry.taken = Math.max(entry.taken, events[events.length - 1].sequence);
+        for (const { sequence } of events) {
+          const send = entry.sends[sequence - 1];
+          if (send.state === "waiting") send.state = "taken";
+        }
+        entry.review?.showAgent();
+      }
       return { events, timedOut: !events.length, nextSequence: entry.events.length + 1 };
     },
+    async report(file: string, sequence: number, state: Reported, note?: string) {
+      const entry = entries.get(file);
+      const send = entry?.sends[sequence - 1];
+      if (!entry || !send) throw new Error(`There is no feedback number ${sequence} for ${file}.`);
+      if (!isReported(state)) throw new Error("The state must be done, stopped or failed.");
+      send.state = state;
+      send.note = note?.trim() || undefined;
+      entry.review?.showAgent();
+      return send;
+    },
     async close(force: boolean) {
+      for (const { lingering } of entries.values()) clearTimeout(lingering);
       for (const { review } of entries.values()) review?.close();
       await server.stop(force);
     },
