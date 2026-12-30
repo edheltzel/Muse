@@ -81,6 +81,15 @@ describe("feedback given outside the page", () => {
   }, 20000);
 });
 
+test("an answer that is no longer offered is asked again", async () => {
+  const file = await reviewFile(plan);
+  await saveReview(file, { action: "answer", targetId: "rollout", message: "One region" });
+  await writeFile(file, (await readFile(file, "utf8")).replace("One region; All", "Canary; All"));
+  const { show, questions } = await showView(file);
+  expect(questions[0]).toEqual({ id: "rollout", label: "Where do we start?" });
+  expect(show.blocks.at(-1)).toMatchObject({ kind: "choices", questions: [{ options: ["Canary", "All regions"] }] });
+});
+
 describe("the status for the board", () => {
   const ready = "---\ntitle: T\nstatus: draft\n---\n\n# T\n\nstatus: draft\n";
   const status = async (file: string) => (await readFile(file, "utf8")).match(/^status:.*$/gm);
@@ -94,8 +103,14 @@ describe("the status for the board", () => {
     expect(JSON.parse(await readFile(handoff!.json, "utf8")).approvalDigest).toBe(version(await readFile(file, "utf8")));
   });
 
+  test("is found after a byte order mark", async () => {
+    const file = await reviewFile("\uFEFF" + ready, "plan.md");
+    await saveReview(file, { action: "done", message: "" });
+    expect(await status(file)).toEqual(["status: review", "status: draft"]);
+  });
+
   test("leaves files alone that have no status or use their own words", async () => {
-    for (const source of ["# T\n\nstatus: draft\n", "---\ntitle: T\n---\n\n# T\n", "---\nstatus: shipped\n---\n\n# T\n", "---\nstatus: draft later\n---\n\n# T\n"]) {
+    for (const source of ["# T\n\nstatus: draft\n", "---\ntitle: T\n---\n\n# T\n", "---\nstatus: shipped\n---\n\n# T\n", "---\nstatus: draft later\n---\n\n# T\n", "---\n\nstatus: draft\n\n---\n\nBody.\n", "---\nstatus:\n  status: draft\n---\n\n# T\n"]) {
       const file = await reviewFile(source, "plan.md");
       await saveReview(file, { action: "approve", message: "" });
       expect(await readFile(file, "utf8")).toBe(source);

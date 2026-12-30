@@ -7,6 +7,7 @@ import { diagnose } from "./doctor";
 import { runMcp } from "./mcp";
 import { openReview, reportDelivery, sayInChat, watchReview } from "./open-review";
 import { renderPageFile } from "./render-page";
+import { readGuide } from "./shipped";
 import { showView } from "./show-view";
 import { runServer, serverStatus, startServer, stopServer } from "./server-lifecycle";
 
@@ -25,6 +26,8 @@ const USAGE = `Usage:
   muse check <file, folder or deck>     Report problems, and text that is cut off, covered or too faint
   muse show-view <file or folder>       Print a review card for Empryo's show tool
   muse inline <deck.html>               Put all assets of a slide deck into its file
+  muse recipe [name]                    Print how to write a kind of page; without a name, list them
+  muse part [Name]                      Print the props and an example of a part
   muse start | status | stop            The background server
   muse doctor                           Check that Muse can run
   muse mcp                              MCP server on standard input and output
@@ -62,6 +65,10 @@ async function run(): Promise<void> {
       if (parseError) throw new Error(`Plan did not parse: ${parseError.message}`);
       return;
     }
+    case "recipe":
+    case "part":
+      if (args.length > 1) throw new Error(USAGE);
+      return console.log(readGuide(command, args[0]));
     case "inline": {
       const [path, ...rest] = args;
       if (!path?.endsWith(".html") || rest.length) throw new Error("Usage: muse inline <deck.html>");

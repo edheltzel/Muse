@@ -6,7 +6,7 @@ import { diagramScript } from "./diagram-client";
 import { explorerScript } from "./explorer-client";
 import { prepareReview, renderReview, reviewTitle, reviewStyles } from "./review-render";
 import { compile, run } from "@mdx-js/mdx";
-import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createElement, type ComponentType } from "react";
@@ -25,6 +25,7 @@ import { addOutline, outlineHtml } from "./outline";
 import { readCommentMeta, readReviewData } from "./review-data";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { escapeHtml } from "./shared";
+import { shipped } from "./shipped";
 import { pathsOf, readSources, sourceDrawer, sourceScript, sourcesHtml } from "./source-preview";
 import { tableScript } from "./table-client";
 
@@ -41,15 +42,9 @@ export interface PageInput {
 }
 
 
-export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
-const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
 export const PAGE_STYLESHEETS = ["patterns/tokens.css", "patterns/patterns.css", "patterns/document.css", "diagram-viewer.css", "muse.css"] as const;
 
 const THEME_SCRIPT = `(()=>{const k="muse-theme",r=document.documentElement;let t="light";try{t=localStorage.getItem(k)||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}r.dataset.theme=t;document.addEventListener("DOMContentLoaded",()=>{const b=document.querySelector("[data-theme-toggle]");if(!b)return;const sync=()=>b.setAttribute("aria-pressed",String(r.dataset.theme==="dark"));sync();b.hidden=false;b.addEventListener("click",()=>{r.dataset.theme=r.dataset.theme==="dark"?"light":"dark";sync();try{localStorage.setItem(k,r.dataset.theme)}catch{}})})})();`;
-
-async function readAsset(path: string): Promise<string> {
-  return (await readFile(path, "utf8")).replace(/\r\n?/g, "\n");
-}
 
 function sha256(text: string): string {
   return `'sha256-${new Bun.CryptoHasher("sha256").update(text).digest("base64")}'`;
@@ -132,8 +127,8 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   if (content.includes('data-block="table"')) scripts.push(tableScript);
   if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
   if (content.includes("data-muse-explorer")) scripts.push(explorerScript);
-  if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
-  const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
+  if (content.includes("<poncho-tabs")) scripts.push(shipped("design/patterns/tabs.js"));
+  const styleSources = PAGE_STYLESHEETS.map((file) => shipped("design/" + file));
   const colors = await loadDesignColors(input.design);
   const accentOverride = `${input.reviewVersion ? feedbackStyles : ""}${view || input.reviewVersion ? reviewStyles : ""}:root { --primary: ${colors.primary}; --accent: ${colors.primary}; }\n:root[data-theme="dark"] { --primary: ${colors.primary}; --accent: ${colors.primary}; }`;
   const fonts = await fontFaceCss();
@@ -240,7 +235,7 @@ export async function renderPageFile(
     ...PAGE_STYLESHEETS.map((name) => join(dist, "design", name)),
   ]);
   await mkdir(join(dist, "design", "patterns"), { recursive: true });
-  await Promise.all(PAGE_STYLESHEETS.map((name) => cp(join(DESIGN_DIR, name), join(dist, "design", name))));
+  await Promise.all(PAGE_STYLESHEETS.map((name) => writeFile(join(dist, "design", name), shipped("design/" + name))));
   await writeFile(indexPath, pages.index);
   await writeFile(staticExportPath, pages.staticExport);
   return { indexPath, staticExportPath };

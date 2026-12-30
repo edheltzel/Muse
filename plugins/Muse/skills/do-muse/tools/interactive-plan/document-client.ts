@@ -136,6 +136,7 @@ export const feedbackScript = `(() => {
     const saved = await response.json();
     document.body.dataset.version = saved.fileVersion;
     showReadiness(saved.readiness);
+    return saved;
   });
 
   /** Someone else saved first. Most changes do not depend on what they wrote, so they go on top of it. */
@@ -145,6 +146,7 @@ export const feedbackScript = `(() => {
     } catch (problem) {
       if (problem.status !== 409 || ['answer', 'why', 'done', 'approve'].includes(body.action)) throw problem;
       await refresh();
+      if (body.place && passageMoved()) throw new Error('This text changed while you wrote. Nothing was sent.');
       return postOnce(body);
     }
   };
@@ -355,17 +357,19 @@ ${chatScript}
     try {
       await last;
       if (unsaved.size) throw new Error('Some answers are not saved yet. Check the notes next to them.');
-      await post(body);
+      const { warning } = await post(body);
       if (body.action !== 'done' && body.action !== 'approve') {
         result.textContent = 'Saved.';
         busy = false;
         return true;
       }
-      if (body.action === 'approve') endReview();
-      else {
+      if (body.action === 'approve') {
+        endReview();
+        if (warning) result.textContent += ' ' + warning;
+      } else {
         busy = false;
-        result.textContent = 'Review sent.';
-        find('overall').value = '';
+        result.textContent = 'Review sent.' + (warning ? ' ' + warning : '');
+        if (find('overall').value === body.message) find('overall').value = '';
         await refresh();
         await listVersions().catch(() => {});
       }
@@ -461,8 +465,11 @@ ${chatScript}
         button.dataset[name] = '';
         button.textContent = label;
         button.onclick = async () => {
-          if (!await send(body())) return;
-          if (name !== 'block') field.value = '';
+          const sent = body();
+          if (!await send(sent)) return;
+          // What was typed while it was saved is not sent yet. The field may be a new one by now.
+          const current = controls().find(other => other.dataset.replyTo === id) ?? field;
+          if (name !== 'block' && current.value === sent.message) current.value = '';
           await refresh();
         };
         actions.append(button, ' ');
@@ -538,8 +545,17 @@ ${chatScript}
     if (/^\\s/.test(inside)) before += ' ';
     const start = tidy(before + 'x').trimStart().length - 1;
     const block = leafText(leaf);
-    return { quote, range, place: { block, nth: everyLeaf().filter(other => leafText(other) === block).indexOf(leaf), start, end: start + quote.length } };
+    const nth = everyLeaf().filter(other => leafText(other) === block).indexOf(leaf);
+    return { quote, range, place: { block, nth, start, end: start + quote.length }, around: around(block, nth) };
   }
+  /** How often the text is on the page, and what stands next to this one when it is there more than once. */
+  function around(block, nth) {
+    const all = everyLeaf();
+    const same = all.filter(leaf => leafText(leaf) === block);
+    const at = all.indexOf(same[nth]);
+    return same.length < 2 ? String(same.length) : JSON.stringify([same.length, ...[at - 1, at + 1].map(i => all[i] ? leafText(all[i]) : '')]);
+  }
+  const passageMoved = () => Boolean(passage?.place) && around(passage.place.block, passage.place.nth) !== passage.around;
 
   let passage = null;
   let suggesting = false;
@@ -592,11 +608,13 @@ ${chatScript}
   }
   function showPassageConflict() {
     const { place } = passage;
-    if (!place || everyLeaf().filter(leaf => leafText(leaf) === place.block)[place.nth]) return;
-    const leaf = closestLeaf(place.block);
+    if (!passageMoved()) return;
+    // With several places that read the same, only the reader knows which one is meant.
+    const several = everyLeaf().filter(leaf => leafText(leaf) === place.block).length > 0;
+    const leaf = several ? null : closestLeaf(place.block);
     inPopover('conflict').hidden = false;
     inPopover('conflict-before').textContent = place.block;
-    inPopover('conflict-now').textContent = leaf ? leafText(leaf) : 'This text is gone.';
+    inPopover('conflict-now').textContent = leaf ? leafText(leaf) : several ? 'The page around this text changed. Copy your comment, close this, and select the text again.' : 'This text is gone.';
     inPopover('conflict-move').hidden = !leaf;
     inPopover('passage-result').textContent = '';
     inPopover('conflict-move').onclick = () => {
@@ -666,7 +684,7 @@ ${chatScript}
   document.addEventListener('selectionchange', considerSelection);
   addEventListener('resize', () => { if (passage) placePopover(); });
   addEventListener('beforeunload', event => {
-    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || inChat('text').value.trim() || controls().some(control => control.dataset.replyTo && control.value.trim()))) event.preventDefault();
+    if (!leaving && !ended && (unsent() || message.value.trim() || find('overall').value.trim() || inChat('text').value.trim() || unsaved.size || controls().some(control => control.tagName === 'TEXTAREA' && control.value !== control.defaultValue))) event.preventDefault();
   });
 
   // Choosing a passage with the keyboard: arrows move, Shift and arrows change the selection.
@@ -712,8 +730,12 @@ ${chatScript}
   inPopover('passage-message').onkeydown = event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); inPopover('passage-comment').click(); } };
   popover.querySelector('form').onsubmit = async event => {
     event.preventDefault();
+    if (passageMoved()) return showPassageConflict();
+    const field = inPopover('passage-message');
+    field.readOnly = true;
     const sent = await send({ action: suggesting ? 'suggest' : 'comment', message: inPopover('passage-message').value, place: passage.place, part: passage.part, lines: passage.lines,
       intent: suggesting ? undefined : inPopover('intent').value, blocks: !inPopover('nonblocking').checked });
+    field.readOnly = false;
     if (!sent) { inPopover('passage-result').textContent = result.textContent; showPassageConflict(); return; }
     inPopover('nonblocking').checked = false;
     inPopover('intent').value = 'issue';
@@ -723,8 +745,9 @@ ${chatScript}
   };
 
   find('comment').onclick = async () => {
-    if (!await send({ action: 'comment', message: message.value, intent: find('intent').value, blocks: !find('nonblocking').checked })) return;
-    message.value = '';
+    const text = message.value;
+    if (!await send({ action: 'comment', message: text, intent: find('intent').value, blocks: !find('nonblocking').checked })) return;
+    if (message.value === text) message.value = '';
     await refresh();
   };
   for (const box of [panel, popover]) {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import puppeteer, { type Page } from "puppeteer";
 
@@ -71,13 +71,14 @@ describe("versions", () => {
 
     const blocked = await reviewFile("# Plan\n");
     await writeFile(join(dirname(blocked), ".muse-review"), "a file");
-    const { error } = console;
-    console.error = () => {};
-    try {
-      expect((await saveReview(blocked, { action: "approve", message: "" })).outcome).toBe("approved");
-    } finally {
-      console.error = error;
-    }
+    expect(await saveReview(blocked, { action: "approve", message: "" })).toMatchObject({ outcome: "approved", warning: expect.stringContaining("could not save a version") });
+  });
+
+  test("versions are as private as the document may be", async () => {
+    const file = await reviewFile("secret\n", "plan.md");
+    await saveVersion(file, "secret\n", by);
+    const mode = async (...path: string[]) => (await stat(join(dirname(file), ...path))).mode & 0o777;
+    expect([await mode(".muse-review"), await mode(".muse-review", "plan.md"), await mode(".muse-review", "plan.md", "1.json")]).toEqual([0o700, 0o700, 0o600]);
   });
 
   test("a linked folder is refused", async () => {

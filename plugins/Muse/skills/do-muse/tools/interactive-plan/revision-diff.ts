@@ -27,7 +27,10 @@ const MAX_PAIRS = 4_000_000;
 /** The document's own text in parts that start at each `##`. Comments are not part of it. */
 function readSections(source: string, format: ReviewSourceFormat): Section[] {
   const { source: anchored, view } = prepareReview(source, format);
-  const body = reviewTitle(parseFrontmatter(anchored).body, view);
+  const { body: rest } = parseFrontmatter(anchored);
+  const body = reviewTitle(rest, view);
+  // Muse writes the status itself, so it is not a change to the text.
+  const details = reviewTitle(anchored.slice(0, anchored.length - rest.length), view).split("\n").filter((line) => !/^(?:---|status:.*)?\s*$/.test(line)).join("\n");
   const parts: { title: string; lines: string[] }[] = [{ title: "Beginning", lines: [] }];
   let fence = "";
   for (const line of body.split("\n")) {
@@ -39,11 +42,12 @@ function readSections(source: string, format: ReviewSourceFormat): Section[] {
     parts[parts.length - 1].lines.push(line);
   }
   const seen = new Map<string, number>();
-  return parts.map(({ title, lines }) => {
+  const sections = parts.map(({ title, lines }) => {
     const nth = seen.get(title) ?? 0;
     seen.set(title, nth + 1);
     return { key: `${nth}:${title}`, title, text: lines.join("\n").trim() };
-  }).filter(({ text }) => text);
+  });
+  return [{ key: "details", title: "Page details", text: details }, ...sections].filter(({ text }) => text);
 }
 
 /** Row lengths of the longest common run, for two short lists. */
@@ -98,8 +102,10 @@ export function diffWords(before: string, after: string): Change[] {
 }
 
 export function diffVersions(before: string, after: string, format: ReviewSourceFormat): SectionChange[] {
-  const old = readSections(before, format);
-  const now = readSections(after, format);
+  const both = [readSections(before, format), readSections(after, format)];
+  // The details at the top are worth a line only when they changed.
+  const [was, is] = both.map((sections) => sections.find(({ key }) => key === "details")?.text);
+  const [old, now] = was === is ? both.map((sections) => sections.filter(({ key }) => key !== "details")) : both;
   const oldKeys = new Map(old.map((section) => [section.key, section]));
   const newKeys = new Set(now.map(({ key }) => key));
   // Kept sections that are still in the old order did not move. The fewest possible count as moved.

@@ -3,6 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { parseFrontmatter } from "./mdx-loader";
 import { pageFormat, renderPages, resolveSource } from "./render-page";
 import { readReviewData } from "./review-data";
+import { isChecked, savedAnswer } from "../../../../components/review-context";
 
 /** The blocks of Empryo's `show` tool that Muse uses. */
 type Block =
@@ -32,10 +33,10 @@ export async function showView(path: string): Promise<ShowView> {
   const { items, readiness, parts, title: name } = await renderPages({ source, format: pageFormat(file), path: file });
   const { frontmatter } = parseFrontmatter(source);
   const title = plain(name);
-  const { answers, checklist } = readReviewData(source);
+  const data = readReviewData(source);
   const open = items.filter((item) => item.status === "open");
-  const asked = parts.questions.filter(({ id }) => !(Object.hasOwn(answers, id) && answers[id].trim()));
-  const unchecked = parts.checks.filter(({ id }) => !(Object.hasOwn(checklist, id) && checklist[id]));
+  const asked = parts.questions.filter((question) => savedAnswer(data, question) === undefined);
+  const unchecked = parts.checks.filter((check) => !isChecked(data, check));
   const listed = <T>(all: T[], line: (item: T) => string) => [...all.slice(0, MAX_LISTED).map((item) => `- ${line(item)}`), ...(all.length > MAX_LISTED ? [`- and ${all.length - MAX_LISTED} more`] : [])].join("\n");
   const choices = asked.filter(({ options }) => options?.length);
   const written = asked.filter(({ options }) => !options?.length);

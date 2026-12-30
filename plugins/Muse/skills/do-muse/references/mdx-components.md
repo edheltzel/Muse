@@ -1,6 +1,6 @@
 # MDX Components
 
-Poncho is the default for render and serve. For document components, see the [generated showcase](../../../components/showcase.generated.mdx). Any part can be used next to any other in one file.
+Poncho is the default for render and serve. `muse part <Name>` prints the props and an example of a part. In a checkout, the [generated showcase](../../../components/showcase.generated.mdx) shows them all. Any part can be used next to any other in one file.
 
 ## Document component index
 

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { acquirePlanLock } from "./plan-lock";
 import { isPlainObject } from "./review-layer";
 import { hostReviews, type LocalHost, type OpenDocument, type ReviewHost, type Waited } from "./review-host";
 import { reply } from "./review-session";
+import { VERSION } from "./shipped";
 
 /** The usual port. What a browser remembers, such as seen sections, belongs to an address, so it should not change. */
 const PORT = 7376;
@@ -22,6 +23,8 @@ interface ServerRecord {
   port: number;
   startedAt: string;
   key: string;
+  /** Version of Muse that runs there. */
+  version?: string;
 }
 
 export const stateDir = () => join(homedir(), ".muse");
@@ -39,9 +42,21 @@ async function readRecord(): Promise<ServerRecord | undefined> {
   return undefined;
 }
 
-async function control(record: ServerRecord, action: string, body: object = {}, ms = POLL_MS + 10_000): Promise<unknown> {
+const proofOf = (key: string, nonce: string) => createHmac("sha256", key).update(nonce).digest();
+
+/** Only the server that wrote the record can prove that it knows the key. The key itself is not sent. */
+async function isOurs({ port, key }: ServerRecord, ms: number): Promise<boolean> {
+  const nonce = randomUUID();
+  const response = await fetch(`http://127.0.0.1:${port}/control/hello`, { method: "POST", signal: AbortSignal.timeout(ms), redirect: "error", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nonce }) });
+  const proof = Buffer.from((await response.text()).slice(0, 64), "hex");
+  const wanted = proofOf(key, nonce);
+  return response.ok && proof.length === wanted.length && timingSafeEqual(proof, wanted);
+}
+
+async function control(record: ServerRecord, action: string, body: object = {}, signal?: AbortSignal): Promise<unknown> {
+  const late = AbortSignal.timeout(POLL_MS + 10_000);
   const response = await fetch(`http://127.0.0.1:${record.port}/control/${action}`, {
-    method: "POST", signal: AbortSignal.timeout(ms), redirect: "error",
+    method: "POST", signal: signal ? AbortSignal.any([signal, late]) : late, redirect: "error",
     headers: { authorization: "Bearer " + record.key, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const text = await response.text();
@@ -53,14 +68,13 @@ export type Found = { state: "running" | "silent"; record: ServerRecord } | { st
 
 /**
  * The server in the record, if it is really there. Another program may have its
- * process id or its port by now, so only a server that accepts the key counts.
+ * process id or its port by now, so only a server that knows the key counts.
  */
 export async function findServer(): Promise<Found> {
   const record = await readRecord();
   if (!record) return { state: "none" };
   try {
-    await control(record, "status", {}, 3000);
-    return { state: "running", record };
+    return await isOurs(record, 3000) ? { state: "running", record } : { state: "stale" };
   } catch (error) {
     return error instanceof DOMException && error.name === "TimeoutError" ? { state: "silent", record } : { state: "stale" };
   }
@@ -121,15 +135,19 @@ export async function stopServer() {
 }
 
 export function remoteHost(record: ServerRecord): ReviewHost {
+  if (record.version !== VERSION) {
+    throw new Error(`The Muse server that runs is version ${record.version ?? "unknown"} and this is ${VERSION}. Run muse stop, then try again. Comments are in the files; chat messages and feedback nobody has read are lost.`);
+  }
   return {
     open: (file, cwd) => control(record, "open", { file, cwd }) as ReturnType<ReviewHost["open"]>,
     say: (file, text, author) => control(record, "say", { file, text, author }) as ReturnType<ReviewHost["say"]>,
     report: (file, sequence, state, note) => control(record, "report", { file, sequence, state, note }) as ReturnType<ReviewHost["report"]>,
-    async wait(file, from, ms) {
+    async wait(file, from, ms, signal) {
       const end = Date.now() + ms;
       for (;;) {
         const left = end - Date.now();
-        const waited = await control(record, "wait", { file, from, ms: Math.max(0, Math.min(left, POLL_MS)) }).catch((error: Error) => {
+        const waited = await control(record, "wait", { file, from, ms: Math.max(0, Math.min(left, POLL_MS)) }, signal).catch((error: Error) => {
+          signal?.throwIfAborted();
           throw error.message.startsWith("No review") ? error : new Error("The Muse server stopped. Comments are in the file. Run muse open again to continue.");
         }) as Waited;
         if (waited.events.length || left <= POLL_MS) return waited;
@@ -156,12 +174,16 @@ export async function runServer(): Promise<void> {
   const serve = (port: number) => hostReviews(port, async (request, pathname) => {
     if (!pathname.startsWith("/control/")) return undefined;
     // Pages send an Origin. Only the command line may control the server.
-    if (request.method !== "POST" || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
+    if (request.method !== "POST" || request.headers.has("origin")) return reply(null, 403);
+    if (pathname === "/control/hello") {
+      const { nonce } = await request.json().catch(() => ({})) as { nonce?: unknown };
+      return typeof nonce === "string" ? reply(proofOf(key, nonce).toString("hex"), 200) : reply(null, 400);
+    }
+    if (request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
     const json = (value: object) => reply(JSON.stringify(value), 200, "application/json");
     try {
       const body = await request.json() as { file: string; cwd: string; from?: number; ms: number; sequence: number; state: Reported; note?: string; text: string; author?: string };
       switch (pathname.slice("/control/".length)) {
-        case "status": return json({});
         case "list": return json(host.list());
         case "open": return json(await host.open(body.file, body.cwd));
         case "wait":
@@ -187,7 +209,7 @@ export async function runServer(): Promise<void> {
   const timer = setInterval(() => { if (host.idleMs() >= idleMs) void stop(); }, Math.min(30_000, idleMs / 4));
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
-  const record: ServerRecord = { pid: process.pid, port: host.server.port!, startedAt: new Date().toISOString(), key };
+  const record: ServerRecord = { pid: process.pid, port: host.server.port!, startedAt: new Date().toISOString(), key, version: VERSION };
   const temp = stateFile() + "." + process.pid;
   await writeFile(temp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
   await rename(temp, stateFile());

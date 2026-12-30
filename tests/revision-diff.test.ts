@@ -30,6 +30,12 @@ describe("sections", () => {
     expect(short(doc("A:```\n## not a heading\n```"), doc("A:```\n## not a heading!\n```"))).toEqual(["Beginning same", "A changed"]);
   });
 
+  test("details at the top show when they change, but not the status Muse writes", () => {
+    const page = (title: string, status: string) => `---\ntitle: ${title}\nstatus: ${status}\n---\n\nText.\n`;
+    expect(short(page("Deploy to staging", "review"), page("Deploy to production", "approved"))).toEqual(["Page details changed", "Beginning same"]);
+    expect(short(page("A", "review"), page("A", "approved"))).toEqual(["Beginning same"]);
+  });
+
   test("comments are not a change", async () => {
     const file = await reviewFile(doc("A", "B"));
     const before = await readFile(file, "utf8");

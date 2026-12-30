@@ -260,8 +260,31 @@ describe("coding-agent packaging", () => {
     expect(codexGuide).not.toContain("copy the skill to `~/.codex/skills/Muse`");
   });
 
+  test("the skill folder alone is a working install", async () => {
+    const root = await mkdtemp(join(tmpdir(), "muse-skill-only-"));
+    try {
+      const skill = join(root, "skills/do-muse");
+      await cp(join(repoRoot, "plugins/Muse/skills/do-muse"), skill, { recursive: true });
+      const muse = (...args: string[]) => run([process.execPath, "--no-install", join(skill, "tools/interactive-plan/runtime.mjs"), ...args], { cwd: root });
+      const recipe = await muse("recipe", "generate-visual-plan");
+      expect(`${recipe.stdout.trimEnd()}\n`).toBe(await readFile(join(repoRoot, "plugins/Muse/commands/generate-visual-plan.md"), "utf8"));
+      await writeFile(join(root, "plan.mdx"), recipe.stdout.match(/^```mdx\n([\s\S]*?)^```$/m)![1]);
+      expect(await muse("render", "plan.mdx")).toMatchObject({ exitCode: 0, stderr: "" });
+      expect(await readFile(join(root, "dist/static-export.html"), "utf8")).toContain("--page:");
+      expect(await readFile(join(root, "dist/design/patterns/document.css"), "utf8")).toContain(".doc");
+      await cp(join(skill, "templates/slide-deck.html"), join(root, "deck.html"));
+      expect(await muse("inline", "deck.html")).toMatchObject({ exitCode: 0, stderr: "" });
+      expect((await muse("part", "Ask")).stdout).toContain("# Ask");
+      expect((await muse("part")).stdout).toContain("Wireframe");
+      expect((await muse("recipe", "../DESIGN")).stderr).toContain("There is no recipe");
+      expect((await muse("doctor")).stdout).toMatch(/ok +runtime: Muse \d/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test("ships DESIGN.md as the Muse default and resolves project then home then shipped", async () => {
-    const { loadDesignColors, parseDesignColors, resolveDesignMdPath, SHIPPED_DESIGN_MD } = await import(
+    const { loadDesignColors, parseDesignColors, resolveDesignMdPath } = await import(
       "../plugins/Muse/skills/do-muse/tools/interactive-plan/design.ts"
     );
     const design = await readFile(join(repoRoot, "plugins/Muse/DESIGN.md"), "utf8");
@@ -274,10 +297,9 @@ describe("coding-agent packaging", () => {
     expect(skill).toContain("plugins/Muse/DESIGN.md");
     expect(skill).toContain("~/.agents/DESIGN.md");
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");
-    expect(SHIPPED_DESIGN_MD).toBe(join(repoRoot, "plugins/Muse/DESIGN.md"));
     expect((await loadDesignColors({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).primary).toBe("#e94e1b");
     expect(parseDesignColors(design).primary).toBe("#e94e1b");
-    expect(await resolveDesignMdPath({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).toBe(SHIPPED_DESIGN_MD);
+    expect(await resolveDesignMdPath({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).toBeUndefined();
 
     const fixtureRoot = await mkdtemp(join(tmpdir(), "muse-design-"));
     try {

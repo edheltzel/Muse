@@ -29,7 +29,7 @@ Ask for it the same way on every host: `Use do-muse to <task>`. Host-specific sy
 
 When the user names no output, make one page with the diagram or table that answers the question.
 
-The recipes are in the plugin's `commands/` folder. Hosts without slash commands read the file and follow it. Each one has a complete example to start from.
+`muse recipe <name>` prints a recipe. Without a slash command, read it that way and follow it. Each one has a complete example to start from. `muse part <Name>` prints the props of one part.
 
 When you are about to print a table with four or more rows or three or more columns in the terminal, make a page instead. Say the answer in one sentence in the chat and give the path.
 

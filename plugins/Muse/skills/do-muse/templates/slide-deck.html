@@ -803,7 +803,8 @@ graph LR
     document.addEventListener('keydown',function(e){
       // Keys on a drawing that has nothing to scroll would scroll the deck instead.
       if(e.target.matches('.muse-diagram-view')&&e.target.scrollHeight<=e.target.clientHeight&&['ArrowDown','ArrowUp',' ','PageDown','PageUp','Home','End'].indexOf(e.key)>-1)e.preventDefault();
-      if(e.target.closest('.muse-diagram,.table-scroll,.code-scroll,input,textarea,[contenteditable]'))return;
+      if(e.defaultPrevented||e.target.closest('.muse-diagram,.table-scroll,.code-scroll,input,textarea,select,[contenteditable]'))return;
+      if(e.key===' '&&e.target.closest('button,a,summary'))return;
       if(['ArrowDown','ArrowRight',' ','PageDown'].indexOf(e.key)>-1){e.preventDefault();self.next();}
       else if(['ArrowUp','ArrowLeft','PageUp'].indexOf(e.key)>-1){e.preventDefault();self.prev();}
       else if(e.key==='Home'){e.preventDefault();self.goTo(0);}
@@ -816,7 +817,9 @@ graph LR
   };
   // #slide-<name> follows a slide when the deck is reordered. #slide-<number> is a position. An id wins over a number.
   SlideEngine.prototype.openLink=function(){
-    var link=/^#slide-(.+?)(\.only)?$/.exec(decodeURIComponent(location.hash));
+    var hash=location.hash;
+    try{hash=decodeURIComponent(hash);}catch(e){}
+    var link=/^#slide-(.+?)(\.only)?$/.exec(hash);
     document.documentElement.classList.toggle('only',Boolean(link&&link[2]));
     if(!link)return;
     var named=this.slides.findIndex(function(s){return s.id==='slide-'+link[1];});
@@ -838,7 +841,7 @@ graph LR
     var c=this.current;this.dots.forEach(function(d,i){d.classList.toggle('active',i===c);});
     this.counter.textContent=(this.current+1)+' / '+this.total;
     var only=document.documentElement.classList.contains('only')?'.only':'';
-    history.replaceState(null,'','#'+(this.slides[c].id||'slide-'+(c+1))+only);
+    history.replaceState(null,'','#'+encodeURIComponent(this.slides[c].id||'slide-'+(c+1))+only);
   };
   SlideEngine.prototype.fadeHints=function(){clearTimeout(this.hintTimer);this.hints.classList.add('faded');};
 </script>

@@ -130,19 +130,22 @@ function widen(range: Range, inline: Range[], file: string): Range {
   return { start, end };
 }
 
-function locate(leaves: Leaf[], { block, nth, start, end }: Place): { leaf: Leaf; start: number; end: number } | undefined {
+function locate(leaves: Leaf[], { block, nth, start, end }: Place, page?: string[]): { leaf: Leaf; start: number; end: number } | undefined {
   if (!(start >= 0 && start < end && end <= block.length)) return undefined;
   const same = leaves.filter((leaf) => leaf.text === block);
-  if (same.length) return same[nth] && { leaf: same[nth], start, end };
+  // Text built from data can read the same as text in the file. Then the order says nothing about which one was picked.
+  if (same.length) return page && page.filter((text) => text === block).length !== same.length ? undefined : same[nth] && { leaf: same[nth], start, end };
   // Pipe rows are one paragraph in the source but many blocks on the page.
   const holders = leaves.filter((leaf) => leaf.text.includes(block));
   const at = holders[0]?.text.indexOf(block);
   if (holders.length !== 1 || holders[0].text.includes(block, at + 1)) return undefined;
+  // A paragraph that the page shows as it is does not hold rows.
+  if (page?.includes(holders[0].text)) return undefined;
   return { leaf: holders[0], start: at + start, end: at + end };
 }
 
-/** The part of the file a selected passage came from, or undefined when it is not plain document text. */
-export function findPassage(text: string, format: ReviewSourceFormat, place: Place): Range | undefined {
+/** The part of the file a selected passage came from, or undefined when it is not plain document text. `page` holds every text block the page shows. */
+export function findPassage(text: string, format: ReviewSourceFormat, place: Place, page?: string[]): Range | undefined {
   const lifted = liftReviewLayer(text, format);
   const { body } = parseFrontmatter(lifted.source);
   const base = lifted.source.length - body.length;
@@ -155,7 +158,7 @@ export function findPassage(text: string, format: ReviewSourceFormat, place: Pla
   };
   collect(tree);
   const read = leaves.map((node) => readLeaf(node, lifted, body, base));
-  const found = locate(read, place);
+  const found = locate(read, place, page);
   if (!found) return undefined;
   const { leaf, start, end } = found;
   const picked = leaf.origins.slice(start, end);

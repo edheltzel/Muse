@@ -10,7 +10,7 @@ afterEach(removeReviewFiles);
 
 async function commented(name = "plan.mdx") {
   const file = await reviewFile("# Plan\n\nA careful launch.\n", name);
-  const { items, text } = await saveReview(file, { action: "comment", message: "When?", place: passage("careful") });
+  const { items, text } = await saveReview(file, { action: "comment", message: "When?", place: passage("careful", "A careful launch.") });
   return { file, id: items[0].id, text };
 }
 

@@ -17,6 +17,7 @@ Put `title`, `slug` and `kind` (`plan` or `recap`) in the frontmatter. `canvas.m
 `muse open <file or folder> --json` opens the page and waits. When the reviewer finishes it prints `{ "events": [event], "timedOut": false, "nextSequence": 2 }`. The event has:
 
 - `outcome`: `approved`, `approved_with_notes` or `changes_requested`. It is absent when the reviewer finished without approving and nothing blocks. That is not approval.
+- `warning`: something beside the review went wrong, such as a version that could not be saved. The review itself is in the file.
 - `items`: every comment. `requiredAction` says what it asks for. `answer_without_editing` means a question: reply, and do not change the document for it. Each has `id`, `anchor`, `intent`, `blocks`, `requiredAction`, `status`, `owner`, `text` and `replies`.
 - `handoff`: the two file paths, after approval.
 
@@ -29,6 +30,8 @@ The page has a chat. When the reader writes there, the wait returns an event wit
 After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id> --note "<what was done>"` when it is fully done. Both update the open page.
 
 If the `muse_` MCP tools are available, use them instead of these commands: `muse_open_document`, then `muse_watch_review_events` until it returns events.
+
+An answer or a tick counts only for the words it was given to. If you reword a question or a checklist item, the reviewer has to answer it again.
 
 Pages are served by a background server that `open` starts and that ends after 30 unused minutes. `muse status`, `muse stop` and `muse doctor` show, end and check it. MDX files that import local modules keep the loaded version until `muse stop`.
 

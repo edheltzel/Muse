@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import { blockSeed, resolveId } from "../../design/patterns/document";
-import { claimReviewId, Policy, useReviewPage } from "../review-context";
+import { claimReviewId, Policy, savedAnswer, useReviewPage } from "../review-context";
 import type spec from "./schema";
 
 export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
@@ -13,8 +13,11 @@ export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
       {items.map((item) => {
         claimReviewId(page, item.id);
         const options = item.options?.map(page.plain);
-        page.parts.questions.push({ id: item.id, prompt: page.plain(item.prompt), required: item.required, options });
-        const saved = Object.hasOwn(page.data.answers, item.id) ? page.data.answers[item.id] : undefined;
+        const question = { id: item.id, prompt: page.plain(item.prompt), required: item.required, options };
+        page.parts.questions.push(question);
+        const saved = savedAnswer(page.data, question);
+        const old = saved === undefined && Object.hasOwn(page.data.answers, item.id) ? page.data.answers[item.id] : undefined;
+        const outdated = old ? <p className="muse-part__note">{options && !options.includes(old) ? "Saved answer is no longer an option" : "The question changed after this answer"}: {old}</p> : null;
         const heading = <><span>{item.prompt}</span> <Policy required={item.required} /></>;
         const status = page.live ? <p className="muse-part__saved" role="status" data-saved={item.id} /> : null;
         if (!item.options || !options) {
@@ -24,6 +27,7 @@ export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
                 <span>{heading}</span>
                 <textarea rows={2} name={item.id} data-answer={item.id} defaultValue={saved} disabled={!page.live} autoComplete="off" />
               </label>
+              {outdated}
               {status}
             </div>
           );
@@ -37,7 +41,7 @@ export default function Ask({ id, label, items }: z.infer<typeof spec.props>) {
                 <span>{option}</span>
               </label>
             ))}
-            {saved !== undefined && !options.includes(saved) ? <p className="muse-part__note">Saved answer is no longer an option: {saved}</p> : null}
+            {outdated}
             {page.live ? (
               <label className="muse-part__question muse-part__why">
                 <span>Why? <Policy required={false} /></span>

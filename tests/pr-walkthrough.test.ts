@@ -94,6 +94,13 @@ describe("muse check on a walkthrough", () => {
     await expect(problems("<Callout>\n")).rejects.toThrow("line 1");
   });
 
+  test("a link by name counts, and leads to a file that exists", async () => {
+    const named = example.replace("[charge.ts](../../../src/charge.ts)", "[charge.ts][charge]");
+    expect(named).not.toBe(example);
+    expect(await problems(`${named}\n[charge]: ../../../src/charge.ts\n`)).toEqual([]);
+    expect((await problems(`${named}\n[charge]: ../../../src/gone.ts\n`)).join()).toContain("The linked file does not exist: ../../../src/gone.ts");
+  });
+
   test("the command prints file and line and fails", async () => {
     process.env.MUSE_CHROME = await puppeteer.executablePath();
     await writeFile(page, change("3f2a9c1", "latest"));

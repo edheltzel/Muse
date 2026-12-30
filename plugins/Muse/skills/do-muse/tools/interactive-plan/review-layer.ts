@@ -150,7 +150,7 @@ function splitEndmatter(text: string, bodyStart: number): SplitEndmatter {
   return accept();
 }
 
-function frontmatterLength(text: string): number {
+export function frontmatterLength(text: string): number {
   const bom = text.startsWith("\uFEFF") ? 1 : 0;
   const match = FRONTMATTER.exec(text.slice(bom));
   if (!match) return 0;
