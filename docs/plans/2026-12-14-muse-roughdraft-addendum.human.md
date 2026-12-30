@@ -2,6 +2,8 @@
 
 Full version: [2026-12-14-muse-roughdraft-addendum.md](2026-12-14-muse-roughdraft-addendum.md)
 
+Order of the remaining work: [2026-12-28-muse-roadmap-plan.human.md](2026-12-28-muse-roadmap-plan.human.md)
+
 ## Decisions (2026-12-14)
 
 - Copy Roughdraft's format core and tests; build the page on Poncho.

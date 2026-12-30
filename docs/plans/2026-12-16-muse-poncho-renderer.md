@@ -1,7 +1,7 @@
 ---
 title: "Muse rd-p3: the renderer on Poncho"
 date: 2026-12-16
-status: approved by Ed on 2026-12-16; S0 in progress
+status: S0 to S7 built (Poncho PRs 3 and 4 still open); S8 moved to docs/plans/2026-12-28-muse-roadmap-plan.md (U4, U6)
 extends: docs/plans/2026-12-14-muse-roughdraft-addendum.md (phase 3), docs/plans/2026-12-14-muse-revival-scope.md (section 6)
 human: docs/plans/2026-12-16-muse-poncho-renderer.human.md
 todo: rd-p3 (Muse todo.txt)

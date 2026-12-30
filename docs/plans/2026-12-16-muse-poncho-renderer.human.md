@@ -2,6 +2,8 @@
 
 Short version for Ed. Full plan: `docs/plans/2026-12-16-muse-poncho-renderer.md`.
 
+**Status (28 Dec)** S0 to S7 are built. S8, removing the old renderer, is now U4 and U6 in `docs/plans/2026-12-28-muse-roadmap-plan.human.md`.
+
 **TL;DR** Muse pages get rendered with Poncho's look and nothing else: no pink, purple or cyan, no Space Grotesk. Shared parts (status chips, charts, timeline) go into Poncho 0.3.0 first; review-only parts stay in Muse.
 
 ## See it

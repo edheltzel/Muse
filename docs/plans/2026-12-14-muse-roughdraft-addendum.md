@@ -195,6 +195,8 @@ Compatibility limit: Roughdraft's server only opens `.md` (`packages/server/src/
 
 ## 6. Revised phases
 
+Phases 3 to 8 are now sequenced in [the combined plan](2026-12-28-muse-roadmap-plan.md) (2026-12-28). The decisions and file format here still apply.
+
 Replaces phases 2-7 of the scope doc. Phase 0 (tags, security patch) and phase 1 (Poncho document layer) stay as written.
 
 | Phase | Goal | Milestone (done when) | Effort |
