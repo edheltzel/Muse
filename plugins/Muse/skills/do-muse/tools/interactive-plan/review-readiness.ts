@@ -1,12 +1,12 @@
 import type { ReviewData, ReviewParts } from "../../../../components/review-context";
 import { describeTarget, type Target } from "./anchoring";
-import { type CommentMeta, type Intent } from "./review-data";
+import { type CommentMeta, type Intent, type Resolution } from "./review-data";
 import type { ReviewThread } from "./review-render";
 
 const ACTIONS: Record<Intent, string> = {
   issue: "fix",
   suggestion: "apply_or_decline",
-  question: "answer",
+  question: "answer_without_editing",
   nitpick: "consider",
   todo: "do",
   praise: "none",
@@ -25,6 +25,9 @@ export interface ReviewItem {
   owner: "agent" | "reviewer" | null;
   text: string;
   replacement?: string;
+  /** Set for a question: someone else than the person who asked has replied. */
+  answered?: boolean;
+  resolution?: Resolution;
   replies: { author: string | null; text: string }[];
 }
 
@@ -45,6 +48,8 @@ export function reviewItems(threads: ReviewThread[], meta: Record<string, Commen
       owner: !open ? null : last && last.author !== root.author ? "reviewer" : "agent",
       text: root.text,
       ...(root.replacementText !== undefined ? { replacement: root.replacementText } : {}),
+      ...(intent === "question" ? { answered: replies.some(({ author }) => author !== root.author) } : {}),
+      ...(!open && saved.resolution ? { resolution: saved.resolution } : {}),
       replies: replies.map(({ author, text }) => ({ author, text })),
     };
   });

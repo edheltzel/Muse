@@ -126,7 +126,7 @@ test("wrong reports are refused", async () => {
 }, 30000);
 
 test("the prompt names file, place and what to do, and quotes the path for the shell", () => {
-  const item = { id: "c1", anchor: "A careful launch.", intent: "question" as const, blocks: true, requiredAction: "answer", status: "open" as const, owner: "agent" as const, text: "When?", replies: [{ author: "Ann", text: "Soon?" }] };
+  const item = { id: "c1", anchor: "A careful launch.", intent: "question" as const, blocks: true, requiredAction: "answer_without_editing", status: "open" as const, owner: "agent" as const, text: "When?", replies: [{ author: "Ann", text: "Soon?" }] };
   const prompt = feedbackPrompt("/a/it's here.md", [item, { ...item, id: "c2", status: "resolved" as const }, { ...item, id: "c3", anchor: null, text: "x", replacement: "y", requiredAction: "apply_or_decline", blocks: false, replies: [] }]);
   expect(prompt).toContain('1. c1, question, on "A careful launch.": When?\n   Ann replied: Soon?\n   What to do: answer this, do not edit the document for it. Blocks approval.');
   expect(prompt).toContain('2. c3, question, on the document: replace it with "y"');

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { writeFile } from "node:fs/promises";
 import { appendRoughdraftDocumentComment } from "../plugins/Muse/vendor/rfm/src/index";
+import { changeThread } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/agent-commands";
 import { appendMuseReply } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-write";
 
 const root = join(import.meta.dir, "..");
@@ -98,6 +99,17 @@ try {
   await page.waitForFunction(() => document.body.textContent?.includes("doc reply visible"), {
     timeout: 30000,
   });
+
+  const askFile = join(home, "question.md");
+  await writeFile(askFile, 'We launch in {==August==}{>>Why August?<<}{id="c1" by="Ann" at="2026-04-28T12:00:00Z"}.\n\n---\nmuse:\n  c1:\n    intent: question\n');
+  await changeThread({ action: "reply", path: askFile, id: "c1", message: "The contract ends in July.", author: "Claude" });
+  await changeThread({ action: "resolve", path: askFile, id: "c1", message: "Answered.", author: "Claude" });
+  const askUrl = (await roughdraft(["open", askFile, "--print-url", "--no-watch"])).split("\n").map((line) => line.trim()).filter((line) => line.startsWith("http")).at(-1);
+  assert.ok(askUrl, "no URL for the file with an agent reply");
+  // Roughdraft sometimes shows nothing when one tab opens a third document.
+  const askPage = await browser.newPage();
+  await askPage.goto(askUrl, { waitUntil: "domcontentloaded" });
+  await askPage.waitForFunction(() => document.body.textContent?.includes("We launch in") && document.body.textContent.includes("The contract ends in July."), { timeout: 30000 });
 
   const after = await readFile(file, "utf8");
   assert.equal(after, await readFile(golden, "utf8"), "Roughdraft rewrote the golden file on open");

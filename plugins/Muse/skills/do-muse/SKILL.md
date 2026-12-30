@@ -62,7 +62,7 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 | `muse open <file> --json` | Show a page and wait for comments or approval. |
 | `muse watch <file> --json` | Continue waiting after a timeout. |
 | `muse reply <file> <id> --message "<text>"` | Answer a comment. |
-| `muse resolve <file> <id>` | Close a comment you handled. |
+| `muse resolve <file> <id> --note "<text>"` | Close a comment you handled. |
 | `muse report <file> <sequence> done` | Tell the reviewer you finished a round. Also `stopped` and `failed`. |
 | `muse render <file>` | Write `dist/static-export.html`, one file that works offline. |
 | `muse check <file>` | Find problems in a walkthrough before you show it. |

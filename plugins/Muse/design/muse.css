@@ -36,6 +36,8 @@ legend.muse-part__title + * { clear: both; }
 .muse-part__row legend { padding: 0; }
 .muse-part__question { display: grid; gap: 8px; }
 .muse-part__question textarea { box-sizing: border-box; width: 100%; padding: 8px 10px; color: var(--ink); font: inherit; border: 1px solid var(--edge); border-radius: var(--r); background: var(--surface); field-sizing: content; min-height: 4lh; opacity: 1; resize: vertical; }
+.muse-part__row:not(:has(input:checked)) > .muse-part__why { display: none; }
+.muse-part__why textarea { min-height: 2lh; }
 .muse-part__choice { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; padding-block: 8px; box-sizing: border-box; }
 .muse-part__choice input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--ink); }
 .muse-part__choice:has(input:checked) > span { font-weight: 600; }

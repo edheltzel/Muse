@@ -23,10 +23,18 @@ export interface ReviewParts {
   risks: string[];
 }
 
+/** Who answered a question and when, and why if they said so. */
+export interface Decision {
+  by: string;
+  at: string;
+  why?: string;
+}
+
 /** Values the reviewer saved in the file's endmatter. */
 export interface ReviewData {
   answers: Record<string, string>;
   checklist: Record<string, boolean>;
+  decisions: Record<string, Decision>;
 }
 
 export interface ReviewPage {

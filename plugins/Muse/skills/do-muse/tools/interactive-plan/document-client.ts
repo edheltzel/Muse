@@ -114,16 +114,17 @@ export const feedbackScript = `(() => {
     showReadiness(saved.readiness);
   });
 
-  const controls = () => [...article.querySelectorAll('[data-answer], [data-check], [data-reply-to]')];
+  const controls = () => [...article.querySelectorAll('[data-answer], [data-why], [data-check], [data-reply-to]')];
+  const idOf = control => control.dataset.answer || control.dataset.why || control.dataset.check;
   const keyOf = control => control.dataset.replyTo ? 'reply:' + control.dataset.replyTo
-    : (control.dataset.answer ? 'answer:' : 'check:') + (control.dataset.answer || control.dataset.check) + ':' + (control.type === 'radio' ? control.value : '');
-  const statusOf = control => article.querySelector('[data-saved="' + (control.dataset.answer || control.dataset.check) + '"]');
+    : (control.dataset.answer ? 'answer:' : control.dataset.why ? 'why:' : 'check:') + idOf(control) + ':' + (control.type === 'radio' ? control.value : '');
+  const statusOf = control => article.querySelector('[data-saved="' + (idOf(control)) + '"]');
   /** Text and choices the file does not have yet, and where the reader is typing. */
   function takeDrafts() {
     const active = document.activeElement;
     return controls().flatMap(control => {
       const text = control.tagName === 'TEXTAREA';
-      const pending = unsaved.has(control.dataset.answer || control.dataset.check);
+      const pending = unsaved.has(idOf(control));
       const focused = control === active;
       const edited = text && control.value !== control.defaultValue;
       if (!focused && !pending && !edited) return [];
@@ -236,6 +237,20 @@ export const feedbackScript = `(() => {
     document.body.dataset.version = next.body.dataset.version;
     showReadiness(JSON.parse(next.body.dataset.readiness));
   });
+  /** The record of decisions follows an answer. The rest of the page stays as it is, so nobody loses their place. */
+  const updateDecisions = () => queue(async () => {
+    const response = await fetch(location.pathname);
+    if (!response.ok) return;
+    const next = new DOMParser().parseFromString(await response.text(), 'text/html');
+    if (next.body.dataset.version !== document.body.dataset.version) return;
+    const fresh = next.querySelector('.muse-decisions');
+    const shown = article.querySelector('.muse-decisions');
+    if (!fresh) return shown?.remove();
+    const node = document.importNode(fresh, true);
+    remember(node);
+    if (shown) shown.replaceWith(node);
+    else article.insertBefore(node, article.querySelector('.muse-review-summary'));
+  });
   const updates = new EventSource(location.pathname + '/events');
   const OUTCOMES = { approved: 'Approved', approved_with_notes: 'Approved with notes', changes_requested: 'Changes requested' };
   const STATES = { waiting: 'waiting for an agent', taken: 'an agent has it', done: 'the agent is done', stopped: 'the agent stopped', failed: 'the agent could not do it' };
@@ -307,8 +322,8 @@ export const feedbackScript = `(() => {
   }
 
   function enhance(block) {
-    block.querySelectorAll('[data-answer], [data-check]').forEach(control => {
-      const id = control.dataset.answer || control.dataset.check;
+    block.querySelectorAll('[data-answer], [data-why], [data-check]').forEach(control => {
+      const id = idOf(control);
       const text = control.tagName === 'TEXTAREA';
       const save = async () => {
         if (swapping || ended || (text && control.value === control.defaultValue && !unsaved.has(id))) return;
@@ -317,11 +332,17 @@ export const feedbackScript = `(() => {
         say('Saving…');
         unsaved.add(id);
         try {
-          await post(control.dataset.check ? { action: 'check', targetId: id, message: String(control.checked) } : { action: 'answer', targetId: id, message: value });
+          await post(control.dataset.check ? { action: 'check', targetId: id, message: String(control.checked) } : { action: control.dataset.why ? 'why' : 'answer', targetId: id, message: value });
           // The saved text is the baseline now, so a later change by someone else shows.
           if (text) control.defaultValue = value;
           unsaved.delete(id);
           say('Saved');
+          if (control.type === 'radio') {
+            // The reason was for the other answer, and the file has dropped it.
+            const why = control.closest('fieldset').querySelector('[data-why]');
+            why.value = why.defaultValue = '';
+          }
+          if (!control.dataset.check) await updateDecisions().catch(() => {});
         } catch (error) {
           say('Not saved. ' + error.message);
         }
@@ -340,7 +361,7 @@ export const feedbackScript = `(() => {
       const actions = document.createElement('div');
       actions.className = 'muse-review-actions';
       const field = document.createElement('textarea');
-      field.setAttribute('aria-label', 'Reply to ' + id);
+      field.setAttribute('aria-label', 'Reply to comment ' + thread.querySelector('.muse-review-summary-number').textContent + ', or a note when you resolve it');
       field.dataset.replyTo = id;
       actions.append(field);
       const add = (name, label, body) => {
@@ -350,7 +371,7 @@ export const feedbackScript = `(() => {
         button.textContent = label;
         button.onclick = async () => {
           if (!await send(body())) return;
-          if (name === 'reply') field.value = '';
+          if (name !== 'block') field.value = '';
           await refresh();
         };
         actions.append(button, ' ');
@@ -358,7 +379,7 @@ export const feedbackScript = `(() => {
       add('reply', 'Reply', () => ({ action: 'reply', targetId: id, message: field.value }));
       if (thread.dataset.blocks) {
         const blocks = thread.dataset.blocks === 'true';
-        add('resolve', 'Resolve', () => ({ action: 'resolve', targetId: id, message: '' }));
+        add('resolve', 'Resolve', () => ({ action: 'resolve', targetId: id, message: field.value }));
         add('block', blocks ? "Doesn't block" : 'Blocks approval', () => ({ action: 'block', targetId: id, message: '', blocks: !blocks }));
       }
       thread.querySelector('div')?.append(actions);

@@ -82,7 +82,7 @@ describe("saved values", () => {
     const text = await save(file, { action: "check", targetId: "tested", message: "true" });
     expect(text.startsWith(source)).toBe(true);
     expect(endmatterBlocks(text)).toBe(1);
-    expect(readReviewData(text)).toEqual({ answers: { rollout: "One region first", owner: 'Ann: "yes"\n---\nand Bo' }, checklist: { tested: true } });
+    expect(readReviewData(text)).toEqual({ answers: { rollout: "One region first", owner: 'Ann: "yes"\n---\nand Bo' }, checklist: { tested: true }, decisions: expect.any(Object) });
     expect(validateRoughdraftMarkdown(text).errors).toEqual([]);
     const html = (await render(text)).staticExport;
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="One region first"|<input[^>]*value="One region first"[^>]*checked=""/);
@@ -96,7 +96,7 @@ describe("saved values", () => {
     await save(file, { action: "comment", message: "Check timing" });
     const text = await save(file, { action: "check", targetId: "tested", message: "true" });
     expect(endmatterBlocks(text)).toBe(1);
-    expect(readReviewData(text)).toEqual({ answers: { owner: "Ann" }, checklist: { tested: true } });
+    expect(readReviewData(text)).toEqual({ answers: { owner: "Ann" }, checklist: { tested: true }, decisions: expect.any(Object) });
     const [comment] = extractRoughdraftReviewIndex(text).items;
     expect(comment.text).toBe("Check timing");
     const resolved = await save(file, { action: "resolve", targetId: comment.id, message: "" });
@@ -115,7 +115,7 @@ describe("saved values", () => {
     await Bun.write(file, both);
     const text = await save(file, { action: "check", targetId: "tested", message: "true" });
     expect(endmatterBlocks(text)).toBe(1);
-    expect(readReviewData(text)).toEqual({ answers: { owner: "Ann" }, checklist: { tested: true } });
+    expect(readReviewData(text)).toEqual({ answers: { owner: "Ann" }, checklist: { tested: true }, decisions: expect.any(Object) });
     expect(extractRoughdraftReviewIndex(text).items[0].text).toBe("From Roughdraft");
   });
 
@@ -148,7 +148,7 @@ describe("saved values", () => {
 
   test("a document that only talks about answers is left alone", async () => {
     const text = "# Notes\n\nIntro.\n\n---\nanswers: none yet\n";
-    expect(readReviewData(text)).toEqual({ answers: {}, checklist: {} });
+    expect(readReviewData(text)).toEqual({ answers: {}, checklist: {}, decisions: expect.any(Object) });
     expect((await render(text)).staticExport).toContain("answers: none yet");
   });
 });
