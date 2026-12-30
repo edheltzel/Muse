@@ -1,5 +1,6 @@
 import { feedbackPanel, feedbackScript, feedbackStyles } from "./document-client";
 import { diagramScript } from "./diagram-client";
+import { explorerScript } from "./explorer-client";
 import { prepareReview, renderReview, reviewTitle, reviewStyles } from "./review-render";
 import { compile, run } from "@mdx-js/mdx";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -95,6 +96,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">, prepared
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
   if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
+  if (content.includes("data-muse-explorer")) scripts.push(explorerScript);
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
   const styleSources = await Promise.all(PAGE_STYLESHEETS.map((file) => readAsset(join(DESIGN_DIR, file))));
   const colors = await loadDesignColors(input.design);

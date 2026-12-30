@@ -37,3 +37,20 @@ legend.muse-part__title + * { clear: both; }
 .muse-part__policy { margin-left: 6px; color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
 .muse-part__saved, .muse-part__note { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
 .muse-part__saved { min-height: 1lh; }
+
+.muse-explorer__tools { display: grid; gap: 12px; margin: 24px 0; }
+.muse-explorer__tools label { display: grid; gap: 6px; max-width: 420px; }
+.muse-explorer__tools .input { box-sizing: border-box; height: 44px; font: inherit; }
+.muse-explorer__kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.muse-explorer__kinds [aria-pressed="true"] { background: var(--ink); color: var(--page); }
+.muse-explorer__count { margin: 0; color: var(--muted); }
+.muse-explorer > ul:not([class]) { columns: 9rem; margin: 0; padding: 0; list-style: none; }
+.muse-explorer li { break-inside: avoid; }
+.muse-explorer li a { display: inline-block; padding-block: 6px; }
+.muse-example { padding-block: 32px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+.muse-example[hidden], .muse-explorer li[hidden] { display: none; }
+.muse-example > h2 { margin-top: 0; }
+.muse-example details { margin-top: 20px; }
+.muse-example summary { min-height: 40px; align-content: center; cursor: pointer; }
+.muse-example details pre { margin: 12px 0 0; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
+.muse-example details pre code { padding: 0; background: none; }

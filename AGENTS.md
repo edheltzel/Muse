@@ -112,7 +112,7 @@ The document route identifies PlanSummary by label and DecisionMatrix/RiskRegist
 
 ## Component-library fixture
 
-Two part sets exist until the old renderer is removed (plan unit U6). A registry part in `plugins/Muse/components/` follows "Document registry" above: its fixture is the generated `showcase.generated.mdx`, checked by `tests/component-registry.test.ts`. The list below is only for the older parts named in `shared.ts`. When adding, removing, or materially changing one of those, update:
+Two part sets exist until the old renderer is removed (plan unit U6). A registry part in `plugins/Muse/components/` follows "Document registry" above: its fixture is the generated `showcase.generated.mdx`, checked by `tests/component-registry.test.ts`. That file is also the component explorer: `scripts/component-explorer.ts` serves a temporary copy through `muse open` (port 7375) because a review writes into the file it opens, and `explorer-client.ts` adds search, filters and Copy MDX to any page with `data-muse-explorer`. `vp run component-explorer:test-browser` checks both. The list below is only for the older parts named in `shared.ts`. When adding, removing, or materially changing one of those, update:
 
 - `plugins/Muse/skills/do-muse/tools/interactive-plan/shared.ts`
 - `plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts`

@@ -133,11 +133,11 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
   }
 }
 
-async function waitForPort(child: LifecycleProcess, capture: OutputCapture, options: ServerOptions): Promise<number> {
+async function waitForPort(child: LifecycleProcess, stdout: OutputCapture, stderr: OutputCapture, options: ServerOptions): Promise<number> {
   while (true) {
-    const parsed = options.parsePort(capture.text);
+    const parsed = options.parsePort(stdout.text + stderr.text);
     if (parsed !== undefined) return Number(parsed);
-    if (capture.complete) {
+    if (stdout.complete) {
       const exitCode = await child.exited;
       throw new Error(`${options.label} exited with ${exitCode} before publishing a port`);
     }
@@ -147,18 +147,20 @@ async function waitForPort(child: LifecycleProcess, capture: OutputCapture, opti
   }
 }
 
-export async function startServerProcess(options: ServerOptions): Promise<{ port: number; stop(): Promise<void> }> {
+export async function startServerProcess(options: ServerOptions): Promise<{ port: number; output(): string; exited: Promise<number>; stop(): Promise<void> }> {
   const child = options.spawn(options.command);
   const stdout = captureOutput(child.stdout);
   const stderr = captureOutput(child.stderr);
   try {
     const port = await bounded(
-      waitForPort(child, stdout, options),
+      waitForPort(child, stdout, stderr, options),
       options.startupTimeoutMs,
       `${options.label} did not start within ${options.startupTimeoutMs}ms`,
     );
     return {
       port,
+      output: () => stdout.text + stderr.text,
+      exited: child.exited,
       async stop() {
         const cleanupErrors = await terminateThenDrain(child, options.label, options.cleanupTimeoutMs, [["stdout", stdout], ["stderr", stderr]]);
         if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, `${options.label} cleanup failed`);

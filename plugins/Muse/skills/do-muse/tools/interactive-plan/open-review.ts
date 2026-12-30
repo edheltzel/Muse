@@ -7,11 +7,12 @@ import { saveFeedback, version, type Feedback, type SavedFeedback } from "./docu
 
 export async function openReview(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" },
+    "print-url": { type: "boolean" }, "no-open": { type: "boolean" }, json: { type: "boolean" }, timeout: { type: "string" }, port: { type: "string" },
   } });
   const seconds = Number(values.timeout ?? 0);
-  if (positionals.length !== 1 || !Number.isFinite(seconds) || seconds < 0 || seconds > 2147483) {
-    throw new Error("Usage: muse open <file.md|file.mdx> [--json] [--no-open] [--print-url] [--timeout seconds]");
+  const port = Number(values.port ?? 0);
+  if (positionals.length !== 1 || !Number.isInteger(port) || port < 0 || port > 65535 || !Number.isFinite(seconds) || seconds < 0 || seconds > 2147483) {
+    throw new Error("Usage: muse open <file.md|file.mdx> [--json] [--no-open] [--print-url] [--port number] [--timeout seconds]");
   }
   const file = await realpath(positionals[0]);
   const format = pageFormat(file);
@@ -28,7 +29,7 @@ export async function openReview(args: string[]) {
   let writing = false;
   let finished = false;
   const server = Bun.serve({
-    hostname: "127.0.0.1", port: 0, maxRequestBodySize: 65536,
+    hostname: "127.0.0.1", port, maxRequestBodySize: 65536,
     async fetch(request, host) {
       const authority = "127.0.0.1:" + host.port;
       if (request.headers.get("host") !== authority || new URL(request.url).pathname !== path) return new Response(null, { status: 404 });
