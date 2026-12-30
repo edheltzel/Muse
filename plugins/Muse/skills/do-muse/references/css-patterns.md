@@ -4,48 +4,48 @@ Reusable patterns for layout, connectors, theming, and visual effects in self-co
 
 ## Theme Setup
 
-Always define both light and dark palettes via custom properties. Start with whichever fits the chosen aesthetic, ensure both work.
+Always define both light and dark palettes via custom properties. These are the shipped Poncho values; replace them with the resolved DESIGN.md tokens when a project has its own.
 
 ```css
 :root {
-  --font-body: 'Outfit', system-ui, sans-serif;
-  --font-mono: 'Space Mono', 'SF Mono', Consolas, monospace;
+  --font-body: 'Inter Tight', 'Helvetica Neue', Arial, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  --bg: #f8f9fa;
-  --surface: #ffffff;
-  --surface-elevated: #ffffff;
-  --border: rgba(0, 0, 0, 0.08);
-  --border-bright: rgba(0, 0, 0, 0.15);
-  --text: #1a1a2e;
-  --text-dim: #6b7280;
-  --accent: #0891b2;
-  --accent-dim: rgba(8, 145, 178, 0.1);
+  --bg: #f3f1ea;
+  --surface: #faf9f4;
+  --surface-elevated: #fffefa;
+  --border: #d8d4c8;
+  --border-bright: #b9b4a5;
+  --text: #121210;
+  --text-dim: #6d6a60;
+  --accent: #e94e1b;
+  --accent-dim: color-mix(in srgb, #e94e1b 10%, transparent);
   /* Semantic accents for diagram elements */
-  --node-a: #0891b2;
-  --node-a-dim: rgba(8, 145, 178, 0.1);
-  --node-b: #059669;
-  --node-b-dim: rgba(5, 150, 105, 0.1);
-  --node-c: #d97706;
-  --node-c-dim: rgba(217, 119, 6, 0.1);
+  --node-a: #1d5fbf;
+  --node-a-dim: color-mix(in srgb, #1d5fbf 10%, transparent);
+  --node-b: #1f7a3d;
+  --node-b-dim: color-mix(in srgb, #1f7a3d 10%, transparent);
+  --node-c: #9a5b00;
+  --node-c-dim: color-mix(in srgb, #9a5b00 10%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1117;
-    --surface: #161b22;
-    --surface-elevated: #1c2333;
-    --border: rgba(255, 255, 255, 0.06);
-    --border-bright: rgba(255, 255, 255, 0.12);
-    --text: #e6edf3;
-    --text-dim: #8b949e;
-    --accent: #22d3ee;
-    --accent-dim: rgba(34, 211, 238, 0.12);
-    --node-a: #22d3ee;
-    --node-a-dim: rgba(34, 211, 238, 0.12);
-    --node-b: #34d399;
-    --node-b-dim: rgba(52, 211, 153, 0.12);
-    --node-c: #fbbf24;
-    --node-c-dim: rgba(251, 191, 36, 0.12);
+    --bg: #0d0d0c;
+    --surface: #141413;
+    --surface-elevated: #1b1b19;
+    --border: #2a2926;
+    --border-bright: #46443e;
+    --text: #eceadf;
+    --text-dim: #8f8c82;
+    --accent: #ff7043;
+    --accent-dim: color-mix(in srgb, #ff7043 10%, transparent);
+    --node-a: #7fb2ff;
+    --node-a-dim: color-mix(in srgb, #7fb2ff 10%, transparent);
+    --node-b: #5fd38a;
+    --node-b-dim: color-mix(in srgb, #5fd38a 10%, transparent);
+    --node-c: #f5c542;
+    --node-c-dim: color-mix(in srgb, #f5c542 10%, transparent);
   }
 }
 ```
@@ -1639,21 +1639,21 @@ Use `data-theme` attribute for user-controllable light/dark modes. Random initia
 
 ```css
 :root, [data-theme="light"] {
-  --bg: #fafaf9;
-  --surface: #ffffff;
-  --text: #1c1917;
-  --text-dim: #78716c;
-  --border: #e7e5e4;
-  --accent: #0d9488;
+  --bg: #f3f1ea;
+  --surface: #faf9f4;
+  --text: #121210;
+  --text-dim: #6d6a60;
+  --border: #d8d4c8;
+  --accent: #e94e1b;
 }
 
 [data-theme="dark"] {
-  --bg: #0c0a09;
-  --surface: #1c1917;
-  --text: #fafaf9;
-  --text-dim: #a8a29e;
-  --border: #292524;
-  --accent: #14b8a6;
+  --bg: #0d0d0c;
+  --surface: #141413;
+  --text: #eceadf;
+  --text-dim: #8f8c82;
+  --border: #2a2926;
+  --accent: #ff7043;
 }
 ```
 

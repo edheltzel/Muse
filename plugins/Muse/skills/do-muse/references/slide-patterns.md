@@ -117,12 +117,12 @@ Slide typography is 2–3× larger than scrollable pages. Page-sized text on a v
 | Headings | 28–48px | `5vw` preferred, weight 700 |
 | Body / bullets | 16–24px | `2.2vw` preferred, 1.6 line-height |
 | Code blocks | 14–18px | `1.8vw` preferred, mono |
-| Quotes | 24–48px | `4vw` preferred, serif italic |
+| Quotes | 24–48px | `4vw` preferred, italic |
 | Labels / captions | 10–14px | Mono, uppercase, dimmed |
 
-## Cinematic Transitions
+## Slide Transitions
 
-IntersectionObserver adds `.visible` when a slide enters the viewport. Slides animate in once and stay visible when scrolling back.
+IntersectionObserver adds `.visible` when a slide enters the viewport. Each slide animates in once, as a whole, and stays visible when scrolling back. Don't stagger its children.
 
 ```css
 /* Slide entrance — fade + lift + subtle scale */
@@ -139,31 +139,8 @@ IntersectionObserver adds `.visible` when a slide enters the viewport. Slides an
   transform: none;
 }
 
-/* Staggered child reveals — add .reveal to each content element */
-.slide .reveal {
-  opacity: 0;
-  transform: translateY(20px);
-  transition:
-    opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.slide.visible .reveal {
-  opacity: 1;
-  transform: none;
-}
-
-/* Stagger delays — up to 6 children per slide */
-.slide.visible .reveal:nth-child(1) { transition-delay: 0.1s; }
-.slide.visible .reveal:nth-child(2) { transition-delay: 0.2s; }
-.slide.visible .reveal:nth-child(3) { transition-delay: 0.3s; }
-.slide.visible .reveal:nth-child(4) { transition-delay: 0.4s; }
-.slide.visible .reveal:nth-child(5) { transition-delay: 0.5s; }
-.slide.visible .reveal:nth-child(6) { transition-delay: 0.6s; }
-
 @media (prefers-reduced-motion: reduce) {
-  .slide,
-  .slide .reveal {
+  .slide {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
@@ -209,19 +186,17 @@ All navigation is `position: fixed` with high z-index, layered above slides. Sty
   height: 8px;
   border-radius: 50%;
   background: var(--text-dim);
-  opacity: 0.3;
   border: none;
   padding: 0;
   cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: transform 0.2s ease;
 }
 
 .deck-dot:hover {
-  opacity: 0.6;
+  transform: scale(1.25);
 }
 
 .deck-dot.active {
-  opacity: 1;
   transform: scale(1.5);
   background: var(--accent);
 }
@@ -255,7 +230,6 @@ Auto-fade after first interaction or after 4 seconds.
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-dim);
-  opacity: 0.6;
   z-index: 100;
   transition: opacity 0.5s ease;
   white-space: nowrap;
@@ -269,29 +243,22 @@ Auto-fade after first interaction or after 4 seconds.
 
 ### Chrome Visibility on Mixed Backgrounds
 
-For decks where some slides are light and some dark (especially full-bleed slides), nav chrome needs to remain visible. Two approaches:
+Nav chrome sits over light, dark and full-bleed slides. Give it a solid surface and a border so it stays readable on all of them. Don't use blur or text shadows.
 
 ```css
-/* Approach A: subtle backdrop on chrome elements */
 .deck-dots,
-.deck-counter {
-  background: color-mix(in srgb, var(--bg) 70%, transparent 30%);
-  padding: 6px;
-  border-radius: 20px;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-}
-
-/* Approach B: text shadow for legibility on any background */
 .deck-counter,
 .deck-hints {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
 }
 ```
 
 ## SlideEngine JavaScript
 
-Add once at the end of the page. Handles navigation, chrome updates, and scroll-triggered reveals. Event delegation ensures slide-internal interactions (Mermaid zoom, scrollable code, overflow tables) don't trigger slide navigation.
+Add once at the end of the page. Handles navigation, chrome updates, and the slide transition. Event delegation ensures slide-internal interactions (Mermaid zoom, scrollable code, overflow tables) don't trigger slide navigation.
 
 ```javascript
 class SlideEngine {
@@ -467,14 +434,14 @@ Each type has a defined HTML structure and CSS layout. The agent can adapt color
 
 ### Title Slide
 
-Full-viewport hero. Background treatment via gradient, texture, or impeccable-generated image. 80–120px display type.
+Full-viewport hero on the flat page background, or on an impeccable-generated image. 80–120px display type in the text color.
 
 ```html
 <section class="slide slide--title">
   <svg class="slide__decor" ...><!-- optional decorative accent --></svg>
-  <div class="slide__content reveal">
+  <div class="slide__content">
     <h1 class="slide__display">Deck Title</h1>
-    <p class="slide__subtitle reveal">Subtitle or date</p>
+    <p class="slide__subtitle">Subtitle or date</p>
   </div>
 </section>
 ```
@@ -495,8 +462,8 @@ Oversized decorative number (200px+, ultra-light weight) with heading. Breathing
 <section class="slide slide--divider">
   <span class="slide__number">02</span>
   <div class="slide__content">
-    <h2 class="slide__heading reveal">Section Title</h2>
-    <p class="slide__subtitle reveal">Optional subheading</p>
+    <h2 class="slide__heading">Section Title</h2>
+    <p class="slide__subtitle">Optional subheading</p>
   </div>
 </section>
 ```
@@ -528,13 +495,13 @@ Heading + bullets or paragraphs. Asymmetric layout — content offset to one sid
 <section class="slide slide--content">
   <div class="slide__inner">
     <div class="slide__text">
-      <h2 class="slide__heading reveal">Heading</h2>
+      <h2 class="slide__heading">Heading</h2>
       <ul class="slide__bullets">
-        <li class="reveal">First point</li>
-        <li class="reveal">Second point</li>
+        <li>First point</li>
+        <li>Second point</li>
       </ul>
     </div>
-    <div class="slide__aside reveal">
+    <div class="slide__aside">
       <!-- optional: illustration, icon, mini-diagram, accent SVG -->
     </div>
   </div>
@@ -584,8 +551,8 @@ Asymmetric two-panel (60/40 or 70/30). Before/after, text+diagram, text+image. E
 <section class="slide slide--split">
   <div class="slide__panels">
     <div class="slide__panel slide__panel--primary">
-      <h2 class="slide__heading reveal">Left Panel</h2>
-      <div class="slide__body reveal">Content...</div>
+      <h2 class="slide__heading">Left Panel</h2>
+      <div class="slide__body">Content...</div>
     </div>
     <div class="slide__panel slide__panel--secondary">
       <!-- diagram, image, code block, or contrasting content -->
@@ -635,8 +602,8 @@ Full-viewport Mermaid diagram. Max 8–10 nodes (presentation scale — fewer, l
 
 ```html
 <section class="slide slide--diagram">
-  <h2 class="slide__heading reveal">Diagram Title</h2>
-  <div class="mermaid-wrap reveal" style="flex:1; min-height:0;">
+  <h2 class="slide__heading">Diagram Title</h2>
+  <div class="mermaid-wrap" style="flex:1; min-height:0;">
     <div class="zoom-controls">
       <button onclick="zoomDiagram(this,1.2)" title="Zoom in">+</button>
       <button onclick="zoomDiagram(this,0.8)" title="Zoom out">&minus;</button>
@@ -712,10 +679,10 @@ Full-viewport Mermaid diagram. Max 8–10 nodes (presentation scale — fewer, l
 For simple linear flows (build steps, deployment stages, data pipelines) where Mermaid would render too small. CSS cards with arrow connectors give full control over sizing and fill the viewport naturally. Each step card expands to fill available space via `flex: 1`.
 
 ```html
-<section class="slide" style="background-image:radial-gradient(...);">
-  <p class="slide__label reveal">Pipeline Label</p>
-  <h2 class="slide__heading reveal">Pipeline Title</h2>
-  <div class="pipeline reveal">
+<section class="slide">
+  <p class="slide__label">Pipeline Label</p>
+  <h2 class="slide__heading">Pipeline Title</h2>
+  <div class="pipeline">
     <div class="pipeline__step" style="border-top-color:var(--accent);">
       <div class="pipeline__num">01</div>
       <div class="pipeline__name">Step Name</div>
@@ -757,7 +724,7 @@ For simple linear flows (build steps, deployment stages, data pipelines) where M
 .pipeline__num {
   font-size: clamp(10px, 1.2vw, 13px);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--text-dim);
   letter-spacing: 1px;
 }
 
@@ -776,8 +743,9 @@ For simple linear flows (build steps, deployment stages, data pipelines) where M
 
 .pipeline__file {
   font-size: clamp(10px, 1.1vw, 12px);
-  color: var(--accent);
-  background: var(--accent-dim);
+  color: var(--text);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   padding: 3px 8px;
   border-radius: 4px;
   margin-top: clamp(8px, 1.5vh, 16px);
@@ -788,9 +756,8 @@ For simple linear flows (build steps, deployment stages, data pipelines) where M
   display: flex;
   align-items: center;
   padding: 0 clamp(3px, 0.4vw, 6px);
-  color: var(--accent);
+  color: var(--text-dim);
   flex-shrink: 0;
-  opacity: 0.4;
 }
 
 @media (max-width: 768px) {
@@ -807,10 +774,10 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
 
 ```html
 <section class="slide slide--dashboard">
-  <h2 class="slide__heading reveal">Metrics Overview</h2>
+  <h2 class="slide__heading">Metrics Overview</h2>
   <div class="slide__kpis">
-    <div class="slide__kpi reveal">
-      <div class="slide__kpi-val" style="color:var(--accent)">247</div>
+    <div class="slide__kpi">
+      <div class="slide__kpi-val">247</div>
       <div class="slide__kpi-label">Lines Added</div>
     </div>
     <!-- more KPI cards -->
@@ -862,8 +829,8 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
 
 ```html
 <section class="slide slide--table">
-  <h2 class="slide__heading reveal">Data Title</h2>
-  <div class="table-wrap reveal" style="flex:1; min-height:0;">
+  <h2 class="slide__heading">Data Title</h2>
+  <div class="table-wrap" style="flex:1; min-height:0;">
     <div class="table-scroll">
       <table class="data-table"> ... </table>
     </div>
@@ -892,12 +859,12 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
 
 ### Code Slide
 
-18px mono on a recessed dark background. Max 10 lines. Floating filename label. Centered on the viewport for focus.
+18px mono on the card surface. Max 10 lines. Floating filename label. Centered on the viewport for focus. Mark key words with weight, not color.
 
 ```html
 <section class="slide slide--code">
-  <h2 class="slide__heading reveal">What Changed</h2>
-  <div class="slide__code-block reveal">
+  <h2 class="slide__heading">What Changed</h2>
+  <div class="slide__code-block">
     <span class="slide__code-filename">worker.ts</span>
     <pre><code>function processQueue(items) {
   // highlighted code here
@@ -912,7 +879,7 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
 }
 
 .slide__code-block {
-  background: var(--code-bg, #1a1a2e);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: clamp(24px, 4vh, 48px) clamp(24px, 4vw, 48px);
@@ -930,8 +897,9 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
   font-weight: 600;
   padding: 4px 12px;
   border-radius: 4px;
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--surface-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .slide__code-block pre {
@@ -943,21 +911,21 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
   font-family: var(--font-mono);
   font-size: clamp(14px, 1.6vw, 18px);
   line-height: 1.7;
-  color: var(--code-text, #e6edf3);
+  color: var(--text);
 }
 ```
 
 ### Quote Slide
 
-36–48px serif with dramatic line-height. Oversized quotation mark as SVG or typographic decoration. Generous whitespace is the design.
+24–48px italic with generous line-height. Oversized quotation mark as SVG or typographic decoration. Generous whitespace is the design.
 
 ```html
 <section class="slide slide--quote">
-  <div class="slide__quote-mark reveal">&ldquo;</div>
-  <blockquote class="reveal">
+  <div class="slide__quote-mark">&ldquo;</div>
+  <blockquote>
     The best code is the code you don't have to write.
   </blockquote>
-  <cite class="reveal">&mdash; Someone Wise</cite>
+  <cite>&mdash; Someone Wise</cite>
 </section>
 ```
 
@@ -973,7 +941,7 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
   font-size: clamp(80px, 14vw, 180px);
   line-height: 0.5;
   opacity: 0.08;
-  font-family: Georgia, serif;
+  font-family: var(--font-headline);
   pointer-events: none;
   margin-bottom: -20px;
 }
@@ -1000,15 +968,14 @@ KPI cards at presentation scale (48–64px hero numbers). Mini-charts via Chart.
 
 ### Full-Bleed Slide
 
-Background image (impeccable-generated or CSS gradient) dominates the viewport. Text overlay with gradient scrim ensuring contrast. Zero slide padding.
+An impeccable-generated image fills the viewport and the text sits on a solid band at the bottom, so its contrast never depends on the image. Zero slide padding. Without an image, drop `.slide__bg` and keep the flat page background.
 
 ```html
 <section class="slide slide--bleed">
   <div class="slide__bg" style="background-image:url('data:image/png;base64,...')"></div>
-  <div class="slide__scrim"></div>
   <div class="slide__content">
-    <h2 class="slide__heading reveal">Headline Over Image</h2>
-    <p class="slide__subtitle reveal">Supporting text</p>
+    <h2 class="slide__heading">Headline Over Image</h2>
+    <p class="slide__subtitle">Supporting text</p>
   </div>
 </section>
 ```
@@ -1017,7 +984,6 @@ Background image (impeccable-generated or CSS gradient) dominates the viewport. 
 .slide--bleed {
   padding: 0;
   justify-content: flex-end;
-  color: #ffffff;
 }
 
 .slide__bg {
@@ -1028,22 +994,11 @@ Background image (impeccable-generated or CSS gradient) dominates the viewport. 
   z-index: 0;
 }
 
-.slide__scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.1) 50%, transparent 100%);
-  z-index: 1;
-}
-
 .slide--bleed .slide__content {
   position: relative;
-  z-index: 2;
-  padding: clamp(40px, 6vh, 80px) clamp(40px, 8vw, 120px);
-}
-
-/* When no generated image, use a bold CSS gradient background */
-.slide__bg--gradient {
-  background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 60%, var(--bg) 40%) 100%);
+  z-index: 1;
+  background: var(--bg);
+  padding: clamp(24px, 4vh, 48px) clamp(40px, 8vw, 120px);
 }
 ```
 
@@ -1085,36 +1040,9 @@ Inline SVG accents lift slides from functional to editorial. Use sparingly — o
 </svg>
 ```
 
-### Geometric Background Pattern
+### Backgrounds
 
-```css
-/* Faint grid dots behind a slide */
-.slide--with-grid::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
-  background-size: 32px 32px;
-  opacity: 0.5;
-  pointer-events: none;
-  z-index: 0;
-}
-```
-
-### Per-Slide Background Variation
-
-Vary gradient direction and accent glow position across slides to create visual rhythm. Don't use a uniform background for every slide.
-
-```css
-/* Vary these per slide via inline style or nth-child */
-.slide:nth-child(odd) {
-  background-image: radial-gradient(ellipse at 20% 80%, var(--accent-dim) 0%, transparent 50%);
-}
-
-.slide:nth-child(even) {
-  background-image: radial-gradient(ellipse at 80% 20%, var(--accent-dim) 0%, transparent 50%);
-}
-```
+Use the flat `--bg` on every slide, or `--surface` for a panel. Get rhythm from composition and whitespace, not from gradients, glow or patterns.
 
 ## Proactive Imagery
 
@@ -1130,7 +1058,7 @@ Slides should reach for visuals before defaulting to text alone. If a slide coul
 
 **Prompt craft for slides:** Be specific about style, dominant DESIGN.md hex values, and mood. Do not invent a second palette.
 
-**When image gen fails or isn't available:** Degrade gracefully to CSS gradients and SVG decorations from DESIGN.md tokens. The deck should stand on its own visually without generated images — they enhance, they don't carry.
+**When image gen fails or isn't available:** Use the flat background and the SVG decorations above. The deck should stand on its own visually without generated images — they enhance, they don't carry.
 
 **Inline data visualizations:** Proactively add SVG sparklines next to numbers, mini-charts on dashboard slides, and small Mermaid diagrams on split slides even when not explicitly requested. A number with a sparkline next to it tells a better story than a number alone. Theme Chart.js from CSS variables.
 
@@ -1157,7 +1085,7 @@ Slides get projected, screen-shared, viewed at distance. Design accordingly:
 - **Minimum body text: 16px.** Nothing smaller except labels and captions.
 - **One focal point per slide.** Not three competing elements.
 - **Higher contrast than pages.** Dimmed text (`--text-dim`) should still be easily readable at distance — test against the background.
-- **Nav chrome opacity.** Dots and progress bar must be visible on any slide background (light or dark) without being distracting. Use the backdrop blur or text-shadow approach from the Nav Chrome section.
+- **Nav chrome.** Dots, counter and progress bar must be visible on any slide background (light or dark) without being distracting. Use the solid surface from the Navigation Chrome section.
 - **Simpler Mermaid diagrams.** Max 8–10 nodes, 18px+ labels, 2px+ edges. The diagram should be readable without zoom at presentation distance. Zoom controls remain available for detail inspection.
 
 ## Content Density Limits
@@ -1209,6 +1137,7 @@ Height-based scaling is more critical for slides than width. Each breakpoint pro
 
 /* Width breakpoint for grids */
 @media (max-width: 768px) {
+  .deck-dots { display: none; }
   .slide--content .slide__inner { grid-template-columns: 1fr; }
   .slide--content .slide__aside { display: none; }
   .slide--split .slide__panels { grid-template-columns: 1fr; }

@@ -36,7 +36,7 @@
     --border: #d8d4c8;
     --border-bright: #b9b4a5;
     --text: #121210;
-    --text-dim: color-mix(in srgb, #121210 10%, transparent);
+    --text-dim: #6d6a60;
     --accent: #e94e1b;
     --accent-dim: color-mix(in srgb, #e94e1b 10%, transparent);
     --primary: #121210;
@@ -73,7 +73,7 @@
       --border: #2a2926;
       --border-bright: #46443e;
       --text: #eceadf;
-      --text-dim: color-mix(in srgb, #eceadf 10%, transparent);
+      --text-dim: #8f8c82;
       --accent: #ff7043;
       --accent-dim: color-mix(in srgb, #ff7043 10%, transparent);
       --primary: #eceadf;
@@ -249,7 +249,7 @@
   }
 
   .data-table tbody tr:hover {
-    background: var(--border);
+    background: color-mix(in srgb, var(--text) 4%, var(--surface));
   }
 
   /* Code in cells */
@@ -257,7 +257,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--text);
     padding: 1px 5px;
     border-radius: 3px;
   }
@@ -286,17 +286,17 @@
 
   .status--match {
     background: var(--green-dim);
-    color: var(--green);
+    --mark: var(--green);
   }
 
   .status--gap {
     background: var(--red-dim);
-    color: var(--red);
+    --mark: var(--red);
   }
 
   .status--partial {
     background: var(--orange-dim);
-    color: var(--orange);
+    --mark: var(--orange);
   }
 
   /* Dot before status text */
@@ -305,7 +305,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: currentColor;
+    background: var(--mark);
   }
 
   /* ============ FOOTER ROW ============ */
@@ -413,7 +413,7 @@
     font-family: var(--font-mono);
     font-size: 11px;
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--text);
     padding: 1px 5px;
     border-radius: 3px;
   }
@@ -448,7 +448,7 @@
       <div class="kpi-card__label">Gap</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-card__value" style="color:var(--accent)">93%</div>
+      <div class="kpi-card__value">93%</div>
       <div class="kpi-card__label">Coverage</div>
     </div>
   </div>
