@@ -83,5 +83,5 @@ support | Should support see the first failure too? | advisory | Yes; No
 </Ask>
 ```
 
-5. Run `muse check .agents/diagrams/pr-<number>/page.mdx` and fix every problem. It finds missing sections, claims without a file, links to files that do not exist, and checks without a result.
+5. Run `muse check .agents/diagrams/pr-<number>/page.mdx` and fix every problem. It finds missing sections, claims without a file, links to files that do not exist, checks without a result, and text that is cut off or too faint. Exit code 2 means Chrome is missing and the layout was not checked: say so.
 6. Run `muse open .agents/diagrams/pr-<number>/page.mdx --json` and wait for the reviewer.

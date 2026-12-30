@@ -65,7 +65,7 @@ bun "$MUSE_SKILL_DIR/tools/interactive-plan/runtime.mjs"
 | `muse resolve <file> <id> --note "<text>"` | Close a comment you handled. |
 | `muse report <file> <sequence> done` | Tell the reviewer you finished a round. Also `stopped` and `failed`. |
 | `muse render <file>` | Write `dist/static-export.html`, one file that works offline. |
-| `muse check <file>` | Find problems in a walkthrough before you show it. |
+| `muse check <file>` | Find cut-off, overlapping, covered or faint text, and mistakes in a walkthrough. |
 | `muse doctor` | Find out why Muse does not start. |
 
 Read `./references/interactive-plans.md` before you wait for a review. It explains the JSON, approval and the handoff file. If the `muse_` MCP tools are available, use them instead.
@@ -111,7 +111,9 @@ Only when the user passes `--slides` or asks for slides. Slides are the only out
 2. Collect the facts exactly as the command would for a page.
 3. List every section, decision and number in the source and give each one a slide. Add slides instead of cutting content.
 4. One slide is one screen, with no scrolling. Type is two to three times larger than on a page. Vary the layout from slide to slide.
-5. Write `.agents/diagrams/<name>.html`, give every slide an `id`, keep the `data-muse-inline` places, run `muse inline <file>` to fill them, and open it in the browser. `muse inline` stops when the deck loads anything from the network.
+5. Write `.agents/diagrams/<name>.html`, give every slide an `id`, keep the `data-muse-inline` places, run `muse inline <file>` to fill them. `muse inline` stops when the deck loads anything from the network.
+6. Run `muse check <file> --sheet <name>.png`. Fix every problem at the slide it links to, then look at the sheet. Mark pure decoration with `aria-hidden="true"`. Exit code 2 means Chrome is missing and nothing was checked: tell the user.
+7. Open the deck in the browser.
 
 ## Share
 

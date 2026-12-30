@@ -48,7 +48,7 @@ For a headless session, add `--no-open`. The private loopback URL goes to stderr
 | `muse report <file> <number> done` | Tells the reviewer the feedback is handled; also `stopped` and `failed` |
 | `muse checkpoint <file> --summary <text>` | Saves a version. Sending and approving a review save one too |
 | `muse versions <file>`, `muse restore <file> <number>` | Lists versions; puts one back after saving the current text |
-| `muse check <file>` | Checks a PR walkthrough: every section, a file for every claim, a result for every check |
+| `muse check <file>` | Opens a page or slide deck in your Chrome and reports text that is cut off, overlapping, covered or too faint. `--sheet <file.png>` saves a picture of all slides. A PR walkthrough is also checked for missing sections, claims without a file and checks without a result |
 | `muse start`, `muse status`, `muse stop` | The background server. It ends itself after 30 unused minutes |
 | `muse doctor` | Checks Bun, the plugin files, the server and the browser |
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import puppeteer from "puppeteer";
 
 import { checkFile } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/check";
 import { readCommentMeta } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-data";
@@ -15,7 +16,10 @@ const example = command.match(/^```mdx\n([\s\S]*?)^```$/m)![1];
 let root: string;
 let page: string;
 
+const chrome = process.env.MUSE_CHROME;
 beforeEach(async () => {
+  // The rules of a walkthrough need no browser. tests/layout-audit.browser.test.ts covers the layout.
+  process.env.MUSE_CHROME = "";
   root = await mkdtemp(join(tmpdir(), "muse-walkthrough-"));
   await mkdir(join(root, "src"));
   for (const name of ["charge.ts", "retry.ts"]) await writeFile(join(root, "src", name), "");
@@ -23,13 +27,15 @@ beforeEach(async () => {
   page = join(root, ".agents/diagrams/pr-1/page.mdx");
 });
 afterEach(async () => {
+  if (chrome === undefined) delete process.env.MUSE_CHROME;
+  else process.env.MUSE_CHROME = chrome;
   await rm(root, { recursive: true, force: true });
   await removeReviewFiles();
 });
 
 async function problems(source: string): Promise<string[]> {
   await writeFile(page, source);
-  return (await checkFile(page)).problems.map(({ line, message }) => `${line}: ${message}`);
+  return (await checkFile(page)).problems.map(({ at, message }) => `${at.split(":").at(-1)}: ${message}`);
 }
 const change = (from: string | RegExp, to: string) => {
   const next = example.replace(from, to);
@@ -89,6 +95,7 @@ describe("muse check on a walkthrough", () => {
   });
 
   test("the command prints file and line and fails", async () => {
+    process.env.MUSE_CHROME = await puppeteer.executablePath();
     await writeFile(page, change("3f2a9c1", "latest"));
     await withHome(async ({ muse }) => {
       const result = await muse("check", page);
