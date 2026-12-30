@@ -33,7 +33,7 @@ muse is an agent skill for diagrams, visual plans, diff reviews, project recaps,
 
 From a checkout, run `plugins/Muse/muse open "Meeting notes.md" --json`. With the package executable on your path, use `muse open <file or folder>`. Open only trusted MDX: it runs locally during rendering.
 
-Select unique plain prose on one line to comment or suggest a replacement. Clear the selection to comment on the document. Feedback, replies and resolutions are written directly into the file. If the file changes elsewhere, reload before submitting. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It never approves; if a blocking comment is open, the event says `"outcome": "changes_requested"`.
+Select unique plain prose on one line to comment or suggest a replacement. Clear the selection to comment on the document. Feedback, replies and resolutions are written directly into the file. The page follows the file: when an agent or editor changes it, the changed blocks update in place and your unsent text stays. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It never approves; if a blocking comment is open, the event says `"outcome": "changes_requested"`.
 
 Every comment has a kind (issue, suggestion, question, nitpick, to do, praise) and blocks approval unless you mark it "Doesn't block". **Approve** opens once nothing blocks and every required question and checklist item is done. It writes `agent-handoff.json` and `agent-handoff.md` next to the plan (`<name>.agent-handoff.*` for other files). The handoff's `approvalDigest` is the SHA-256 of the approved file, so an agent can check with `shasum -a 256 plan.mdx` that nothing changed since.
 

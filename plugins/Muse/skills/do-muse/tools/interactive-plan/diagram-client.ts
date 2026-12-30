@@ -1,4 +1,7 @@
-export const diagramScript = `document.querySelectorAll('[data-muse-diagram-root]').forEach(root => {
+export const diagramScript = `(() => {
+const start = root => {
+  if (root.dataset.ready) return;
+  root.dataset.ready = 'true';
   const tools = root.querySelector(':scope > .muse-diagram-tools');
   const view = root.querySelector(':scope > .muse-diagram-view');
   const expand = tools?.querySelector('[data-expand]');
@@ -45,4 +48,8 @@ export const diagramScript = `document.querySelectorAll('[data-muse-diagram-root
     if (drag && view.hasPointerCapture(event.pointerId)) view.scrollTo(drag[0] - event.clientX, drag[1] - event.clientY);
   };
   view.onlostpointercapture = () => { drag = undefined; };
-});`;
+};
+const startAll = () => document.querySelectorAll('[data-muse-diagram-root]').forEach(start);
+startAll();
+document.addEventListener('muse:updated', startAll);
+})();`;

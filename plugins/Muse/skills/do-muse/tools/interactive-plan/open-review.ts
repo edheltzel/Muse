@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { ReviewParts } from "../../../../components/review-context";
+import { planParseError } from "./mdx-loader";
 import { pageFormat, refuseRetiredFiles, renderPages, resolveSource } from "./render-page";
+import { eventStreams, watchFile } from "./live-file";
 import { saveFeedback, version, type Feedback, type SavedFeedback } from "./document-review";
 
 const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
@@ -23,14 +25,20 @@ export async function openReview(args: string[]) {
   const file = await realpath(await resolveSource(positionals[0]));
   await refuseRetiredFiles(file);
   const format = pageFormat(file);
-  let cached: { source: string; html: string; parts: ReviewParts } | undefined;
+  let cached: { source: string; html: string; version: string; parts: ReviewParts } | undefined;
   const page = async () => {
     const source = await readFile(file, "utf8");
     if (cached?.source === source) return cached;
-    const { staticExport, parts } = await renderPages({ source, format, path: file, reviewVersion: version(source) });
-    return cached = { source, html: staticExport, parts };
+    const fileVersion = version(source);
+    const { staticExport, parts } = await renderPages({ source, format, path: file, reviewVersion: fileVersion });
+    return cached = { source, html: staticExport, version: fileVersion, parts };
   };
   await page();
+  const streams = eventStreams(HEADERS);
+  const state = () => page().then(
+    (current) => ({ version: current.version }),
+    (error: unknown) => ({ error: planParseError(error, file, 0).message }),
+  );
   const path = "/review/" + randomUUID();
   const completion = Promise.withResolvers<{ type: string; sequence: number; path: string; overallComment?: string } & Omit<SavedFeedback, "readiness">>();
   let writing = false;
@@ -39,9 +47,16 @@ export async function openReview(args: string[]) {
     hostname: "127.0.0.1", port, maxRequestBodySize: 65536,
     async fetch(request, host) {
       const authority = "127.0.0.1:" + host.port;
-      if (request.headers.get("host") !== authority || new URL(request.url).pathname !== path) return reply(null, 404);
+      const { pathname } = new URL(request.url);
+      if (request.headers.get("host") !== authority || ![path, path + "/events"].includes(pathname)) return reply(null, 404);
       try {
-        if (request.method === "GET") return reply((await page()).html, 200, "text/html; charset=utf-8");
+        if (pathname !== path) {
+          if (request.method !== "GET" || finished) return reply(null, 404);
+          host.timeout(request, 0);
+          return streams.open(await state());
+        }
+        // While the file does not parse, a reload keeps the last page that did.
+        if (request.method === "GET") return reply((await page().catch((error) => cached ?? Promise.reject(error))).html, 200, "text/html; charset=utf-8");
         if (request.method !== "POST" || request.headers.get("origin") !== "http://" + authority ||
             request.headers.get("content-type") !== "application/json") return reply(null, 403);
         const input = await request.json() as Feedback;
@@ -68,6 +83,13 @@ export async function openReview(args: string[]) {
     },
   });
   const url = "http://127.0.0.1:" + server.port + path;
+  let told = JSON.stringify(await state());
+  const unwatch = watchFile(file, async () => {
+    const event = await state();
+    const text = JSON.stringify(event);
+    if (text !== told) streams.send(event);
+    told = text;
+  });
   const timer = seconds ? setTimeout(() => completion.reject(new Error("Review timed out")), seconds * 1000) : undefined;
   try {
     if (values["print-url"] || values["no-open"]) console.error(url);
@@ -79,6 +101,8 @@ export async function openReview(args: string[]) {
     console.log(values.json ? JSON.stringify(event) : `Review completed${event.outcome ? ` (${event.outcome})` : ""}: ${file}`);
   } finally {
     clearTimeout(timer);
+    unwatch();
+    streams.close();
     const force = !finished;
     finished = true;
     await server.stop(force);
