@@ -25,6 +25,8 @@ import { addOutline, outlineHtml } from "./outline";
 import { readCommentMeta, readReviewData } from "./review-data";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
 import { escapeHtml } from "./shared";
+import { pathsOf, readSources, sourceDrawer, sourceScript, sourcesHtml } from "./source-preview";
+import { tableScript } from "./table-client";
 
 export type PageFormat = "md" | "mdx";
 
@@ -72,7 +74,8 @@ async function renderContent(
   return renderToStaticMarkup(createElement(ReviewContext.Provider, { value: review }, createElement(Content, { components })));
 }
 
-function recordForHandoff({ parts, plain }: ReviewPage, name: string, props: Record<string, unknown>): void {
+function recordForHandoff({ parts, files, plain }: ReviewPage, name: string, props: Record<string, unknown>): void {
+  files.push(...pathsOf(name, props).map(plain));
   if (name === "Step") {
     const { title, status } = props as { title: string; status?: string };
     parts.scope.push(plain(status ? `${title} (${status})` : title));
@@ -103,6 +106,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   const review: ReviewPage = {
     data: readReviewData(input.source),
     parts: { questions: [], checks: [], pending: [], scope: [], decisions: [], risks: [] },
+    files: [],
     live: Boolean(input.reviewVersion),
     plain: (text) => reviewTitle(text, view),
   };
@@ -118,9 +122,13 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
   assertUniqueBlockIds(content);
   // The component explorer has its own index.
   const outline = content.includes("data-muse-explorer") ? "" : outlineHtml(entries, Boolean(input.reviewVersion));
+  const links = [...rendered.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href.replaceAll("&amp;", "&"));
+  const sources = await readSources(resolve(path), { links, paths: review.files });
   const ready = readiness(items, review.parts, review.data);
   const scripts = [THEME_SCRIPT];
   if (input.reviewVersion) scripts.push(feedbackScript);
+  if (sources.length) scripts.push(sourceScript);
+  if (content.includes('data-block="table"')) scripts.push(tableScript);
   if (content.includes("data-muse-diagram-root")) scripts.push(diagramScript);
   if (content.includes("data-muse-explorer")) scripts.push(explorerScript);
   if (content.includes("<poncho-tabs")) scripts.push(await readAsset(join(PATTERNS_DIR, "tabs.js")));
@@ -160,7 +168,7 @@ ${styles}
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p>${input.reviewVersion ? chatButton : ""}<button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 ${outline}<main class="muse-page__doc"><article class="doc">${content}</article></main>
-${input.reviewVersion ? feedbackPanel + chatDrawer : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
+${sources.length ? sourcesHtml(sources) + sourceDrawer : ""}${input.reviewVersion ? feedbackPanel + chatDrawer : ""}<details class="muse-notices"><summary>Font licenses</summary>${notices}</details>
 </div>
 ${bodyScripts.map((script) => `<script>${script}</script>`).join("\n")}
 </body>
