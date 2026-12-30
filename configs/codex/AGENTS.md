@@ -15,6 +15,15 @@ This file owns Codex-specific installation, discovery, invocation, output locati
 - Treat command markdown under `plugins/Muse/commands/` as workflow reference material, not a Codex prompt-install contract.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
 - Write generated pages to `.agents/diagrams/`; opening the browser may depend on sandbox permissions.
+- `muse open` starts a background server on `127.0.0.1` and keeps its record in `~/.muse`. Codex's `workspace-write` sandbox blocks both. Either approve running `muse` outside the sandbox when asked, or add this to `~/.codex/config.toml`:
+
+  ```toml
+  [sandbox_workspace_write]
+  network_access = true
+  writable_roots = ["/Users/<you>/.muse"]
+  ```
+
+  A server that Codex started in its sandbox can write only where Codex can. If another agent is refused, run `muse stop` and open the document again.
 - The optional HTML sharing helper is `plugins/Muse/skills/do-muse/scripts/share.sh`; it requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance
@@ -22,5 +31,7 @@ This file owns Codex-specific installation, discovery, invocation, output locati
 Ask `Use do-muse to <task>`. Codex may also select `do-muse` for a natural-language request for a diagram, visual explainer, diff review, plan review, slide deck, or complex table.
 
 ## Verification
+
+The review loop (open, wait, edit, reply, resolve, approve) passed with codex-cli 0.160.0 and these settings on 2026-12-29.
 
 ## Child DOX Index
