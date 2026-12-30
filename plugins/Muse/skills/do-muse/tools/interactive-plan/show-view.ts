@@ -1,9 +1,10 @@
 import { readFile, realpath } from "node:fs/promises";
 
+import { handoffPaths, version } from "./document-review";
 import { parseFrontmatter } from "./mdx-loader";
 import { pageFormat, renderPages, resolveSource } from "./render-page";
 import { readReviewData } from "./review-data";
-import { isChecked, savedAnswer } from "../../../../components/review-context";
+import { askedOf, isChecked, savedAnswer, type ReviewQuestion } from "../../../../components/review-context";
 
 /** The blocks of Empryo's `show` tool that Muse uses. */
 type Block =
@@ -16,8 +17,8 @@ export interface ShowView {
   path: string;
   /** Goes into the `show` tool as it is. */
   show: { title: string; summary: string; blocks: Block[] };
-  /** The document's id for each question on the card. */
-  questions: { id: string; label: string }[];
+  /** What `muse record --question` takes for each question on the card. */
+  questions: { ref: string; label: string }[];
 }
 
 const MAX_LISTED = 8;
@@ -25,6 +26,9 @@ const MAX_LISTED = 8;
 const plain = (text: string) => text.replace(/\{(?=\{)/g, "{ ").replace(/\s+/g, " ").trim();
 const short = (text: string) => { const line = plain(text); return line.length > 160 ? `${line.slice(0, 159)}…` : line; };
 const literal = (text: string) => short(text).replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+
+/** The id of a question with a mark of its words, so an answer to an old card cannot land on a new question. */
+export const questionRef = (question: ReviewQuestion) => `${question.id}@${version(askedOf(question)).slice(0, 8)}`;
 
 /** A summary of one document for a card in the chat: where the review stands and what it asks. */
 export async function showView(path: string): Promise<ShowView> {
@@ -41,9 +45,13 @@ export async function showView(path: string): Promise<ShowView> {
   const choices = asked.filter(({ options }) => options?.length);
   const written = asked.filter(({ options }) => !options?.length);
 
+  // The status is one word in the file. Only the handoff says which text was approved.
+  const digest = await readFile(handoffPaths(file).json, "utf8").then((text) => String(JSON.parse(text).approvalDigest), () => undefined);
+  const status = frontmatter.status === "approved" && digest !== version(source) ? "changed since approval" : frontmatter.status;
+
   const blocks: Block[] = [
     { kind: "stats", items: [
-      ...(frontmatter.status ? [{ label: "Status", value: short(frontmatter.status) }] : []),
+      ...(status ? [{ label: "Status", value: short(status) }] : []),
       { label: "Open comments", value: String(open.length) },
       { label: "Open questions", value: String(asked.length) },
       { label: "Unchecked", value: String(unchecked.length) },
@@ -58,6 +66,6 @@ export async function showView(path: string): Promise<ShowView> {
   return {
     path: file,
     show: { title, summary: `${title}: ${readiness.blockers.length ? `${readiness.blockers.length} left before approval` : "ready to approve"}`, blocks },
-    questions: asked.map(({ id, prompt }) => ({ id, label: plain(prompt) })),
+    questions: asked.map((question) => ({ ref: questionRef(question), label: plain(question.prompt) })),
   };
 }

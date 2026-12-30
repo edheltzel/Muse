@@ -12,6 +12,9 @@ const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /** Below the 60 seconds after which many clients give up on a tool. */
 const DEFAULT_WAIT_SECONDS = 50;
 
+/** First event of each document that went to a wait which was cancelled meanwhile. */
+const undelivered = new Map<string, number>();
+
 type Args = Record<string, string | number | boolean | undefined>;
 interface Tool {
   description: string;
@@ -67,7 +70,12 @@ const TOOLS: Record<string, Tool> = {
     async run({ documentPath, timeoutSeconds = DEFAULT_WAIT_SECONDS, fromSequence }, signal) {
       if (!(Number(timeoutSeconds) >= 0 && Number(timeoutSeconds) <= 86400)) throw new Error("timeoutSeconds must be between 0 and 86400.");
       if (fromSequence !== undefined && !Number.isInteger(fromSequence)) throw new Error("fromSequence must be a whole number.");
-      return waitForReview(await resolveDocument(String(documentPath)), fromSequence as number | undefined, Number(timeoutSeconds) * 1000, signal);
+      const file = await resolveDocument(String(documentPath));
+      const waited = await waitForReview(file, (fromSequence as number | undefined) ?? undelivered.get(file), Number(timeoutSeconds) * 1000, signal);
+      // The server counts it as read. Nobody will see this answer, so the next wait starts here again.
+      if (signal.aborted && waited.events.length) undelivered.set(file, waited.events[0].sequence);
+      else if (waited.events.length) undelivered.delete(file);
+      return waited;
     },
   },
   muse_reply_to_comment: {

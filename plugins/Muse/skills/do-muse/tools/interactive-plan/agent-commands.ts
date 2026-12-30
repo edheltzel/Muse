@@ -2,8 +2,11 @@ import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import { saveFeedback, version, type Feedback } from "./document-review";
-import { pageFormat, renderPages, resolveSource } from "./render-page";
+import { pageFormat, renderPages, resolveSource, type RenderedPages } from "./render-page";
+import { savedAnswer } from "../../../../components/review-context";
+import { readReviewData } from "./review-data";
 import { listVersions, restoreVersion, saveVersion } from "./revisions";
+import { questionRef } from "./show-view";
 
 export interface ThreadChange {
   action: "reply" | "resolve";
@@ -14,13 +17,13 @@ export interface ThreadChange {
 }
 
 /** The same save the page uses, so an open page shows the change. */
-async function save(path: string, change: Omit<Feedback, "version">, author: string) {
+async function save(path: string, change: Omit<Feedback, "version"> | ((page: RenderedPages, source: string) => Omit<Feedback, "version">), author: string) {
   const file = await realpath(await resolveSource(path));
   for (let attempt = 1; ; attempt += 1) {
     const source = await readFile(file, "utf8");
     try {
       const page = await renderPages({ source, format: pageFormat(file), path: file });
-      return { file, saved: await saveFeedback(file, { ...change, version: version(source) }, page, author) };
+      return { file, saved: await saveFeedback(file, { ...(typeof change === "function" ? change(page, source) : change), version: version(source) }, page, author) };
     } catch (error) {
       // A reviewer may save at the same moment. The change is applied again to what they saved.
       if (attempt === 5 || !(error instanceof Error && error.message.includes("File changed"))) throw error;
@@ -36,10 +39,17 @@ export async function changeThread({ action, path, id, message = "", author }: T
 /** `muse record`: what the reviewer said outside the page. It cannot approve; that needs the page. */
 export async function recordFeedback(args: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { message: { type: "string" }, question: { type: "string" }, author: { type: "string" }, json: { type: "boolean" } } });
-  if (positionals.length !== 1 || !values.message?.trim()) throw new Error("Usage: muse record <file> --message <text> [--question <id>] [--author name] [--json]");
+  if (positionals.length !== 1 || !values.message?.trim()) throw new Error("Usage: muse record <file> --message <text> [--question <ref>] [--author name] [--json]");
+  const message = values.message;
   const { file, saved } = await save(positionals[0], values.question === undefined
-    ? { action: "comment", message: values.message }
-    : { action: "answer", targetId: values.question, message: values.message }, values.author?.trim() || "Reviewer");
+    ? { action: "comment", message }
+    : ({ parts }, source) => {
+      const question = parts.questions.find((item) => questionRef(item) === values.question);
+      if (!question) throw new Error("This question is not in the document, or its words changed. Run muse show-view and ask again.");
+      const saved = savedAnswer(readReviewData(source), question);
+      if (saved !== undefined && saved !== message.trim()) throw new Error(`Someone answered this already: ${saved}. Ask the reviewer which answer counts, and let them change it on the page.`);
+      return { action: "answer", targetId: question.id, message };
+    }, values.author?.trim() || "Reviewer");
   console.log(values.json ? JSON.stringify({ path: file, ...saved }) : `Recorded in ${file}`);
 }
 

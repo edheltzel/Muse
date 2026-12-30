@@ -34,6 +34,8 @@ export interface ReviewHost {
   open(file: string, cwd: string): Promise<Opened>;
   /** Without `from`, returns the first feedback that no wait has returned yet. */
   wait(file: string, from: number | undefined, ms: number, signal?: AbortSignal): Promise<Waited>;
+  /** Feedback up to this number has arrived. Until then the next wait returns it again. Returns the last number that had arrived somewhere before. */
+  take(file: string, sequence: number): Promise<number>;
   /** What became of feedback that was returned. */
   report(file: string, sequence: number, state: Reported, note?: string): Promise<Send>;
   /** A chat message from the agent. */
@@ -145,15 +147,16 @@ export function hostReviews(port: number, control: Control = async () => undefin
         });
       }
       const events = signal?.aborted ? [] : pending();
-      if (events.length) {
-        entry.taken = Math.max(entry.taken, events[events.length - 1].sequence);
-        for (const { sequence } of events) {
-          const send = entry.sends.find((candidate) => candidate.sequence === sequence);
-          if (send?.state === "waiting") send.state = "taken";
-        }
-        entry.review?.showAgent();
-      }
       return { events, timedOut: !events.length, nextSequence: entry.events.length + 1 };
+    },
+    async take(file: string, sequence: number) {
+      const entry = entries.get(file);
+      if (!entry) return 0;
+      const before = entry.taken;
+      entry.taken = Math.max(entry.taken, Math.min(sequence, entry.events.length));
+      for (const send of entry.sends) if (send.sequence <= sequence && send.state === "waiting") send.state = "taken";
+      entry.review?.showAgent();
+      return before;
     },
     async report(file: string, sequence: number, state: Reported, note?: string) {
       const entry = entries.get(file);

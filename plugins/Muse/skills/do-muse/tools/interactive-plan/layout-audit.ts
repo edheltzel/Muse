@@ -81,10 +81,13 @@ async function withTab<T>(run: (send: Send) => Promise<T>): Promise<T> {
     const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true });
     return await run((method, params = {}) => call(method, params, sessionId));
   } finally {
-    socket?.close();
-    // The profile is thrown away, so there is nothing to save, and some builds never end on a polite signal.
-    child?.kill("SIGKILL");
+    // Killing only the main process leaves helpers that can write the profile again after it is deleted.
+    const open = socket?.readyState === WebSocket.OPEN;
+    if (open) socket!.send(JSON.stringify({ id: 0, method: "Browser.close" }));
+    const late = setTimeout(() => child?.kill("SIGKILL"), open ? 2000 : 0);
     await child?.exited;
+    clearTimeout(late);
+    socket?.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }

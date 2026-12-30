@@ -7,7 +7,7 @@ Use this when you have Empryo's `show` tool or its `browser` tool. The file on d
 1. Run `muse show-view <file>`.
 2. Pass the `show` value to the `show` tool as it is.
 3. The answers arrive as the user's next message. Save each one before you act on it:
-   - an answer to a listed question: `muse record <file> --question <id> --message "<the option>"`, with the id from `questions`;
+   - an answer to a listed question: `muse record <file> --question <ref> --message "<the option>"`, with the `ref` from `questions` of the card they answered. If the question changed since, or someone else answered it, the command says so: show the card again and ask;
    - anything else, such as an answer in their own words to a question with options: `muse record <file> --message "<their words>"`.
 4. Act on it, answer comments with `muse reply`, and show the card again.
 
@@ -32,4 +32,4 @@ cp "$MUSE_SKILL_DIR/templates/empryo-plans.json" .empryo/morphs/muse-plans.json
 
 The user turns it on in Cells & Morphs or with `empryo cells on muse-plans`. `/canvas` switches between the board and the chat.
 
-`status` in the frontmatter is `draft`, `review` or `approved`. Write `draft` while the plan is unfinished and `review` when you open it. Muse sets it when a review is sent or approved. Cards cannot be dragged, because a change to the file after approval would break its digest. A plan over 64 KB does not appear on the board.
+`status` in the frontmatter is `draft`, `review` or `approved`. Write `draft` while the plan is unfinished and `review` when you open it. Muse sets it when a review is sent or approved, and back to `review` when anything in an approved plan changes through Muse. An edit by hand does not change it, so check `approvalDigest` before you build. Cards cannot be dragged, because a change to the file after approval would break its digest. A plan over 64 KB does not appear on the board.

@@ -7,6 +7,7 @@ import puppeteer from "puppeteer";
 
 import { handoffPaths, version } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/document-review";
 import { parseAgentHandoffMarkdown } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/handoff";
+import { createReview } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/review-session";
 import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 import { extractRoughdraftReviewIndex, validateRoughdraftMarkdown } from "../plugins/Muse/vendor/rfm/src/index";
 import { passage, postReview, removeReviewFiles, reviewFile, saveReview, withLiveReview } from "./support/live-review";
@@ -151,12 +152,10 @@ describe("approval", () => {
     const file = await reviewFile(board("plan"), "plan.md");
     const paths = handoffPaths(file);
     const rename = fs.rename;
-    let failed = false;
+    // The second handoff can never be written, also not while the approval is taken back.
+    await writeFile(paths.markdown, "locked");
     const spy = spyOn(fs, "rename").mockImplementation(async (from, to) => {
-      if (to === paths.markdown && !failed) {
-        failed = true;
-        throw new Error("disk full");
-      }
+      if (to === paths.markdown) throw new Error("disk full");
       return rename(from, to);
     });
     try {
@@ -164,6 +163,7 @@ describe("approval", () => {
     } finally {
       spy.mockRestore();
     }
+    await fs.rm(paths.markdown);
     expect(await readFile(file, "utf8")).toBe(board("plan"));
     expect(await handoffs(file)).toEqual([]);
 
@@ -183,13 +183,66 @@ describe("approval", () => {
     await writeFile(file, later);
     await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("Not answered: Deploy to production?. Not checked: Tested on production");
     const { staticExport, content } = await renderPages({ source: later, format: "mdx" });
-    expect(staticExport).toContain("The question changed after this answer: Yes");
+    expect(staticExport).toContain("The question or its options changed after this answer: Yes");
     expect(content).not.toContain("muse-decisions-title");
-    await saveReview(file, { action: "answer", targetId: "release", message: "Yes" });
+    // A page that still shows the old words cannot answer the new ones.
+    await expect(saveReview(file, { action: "answer", targetId: "release", message: "Yes", asked: "Deploy to staging? (Yes; No)" })).rejects.toThrow("It now reads: Deploy to production? (Yes; No)");
+    await expect(saveReview(file, { action: "check", targetId: "tested", message: "true", asked: "Tested on staging" })).rejects.toThrow("It now reads");
+    await saveReview(file, { action: "answer", targetId: "release", message: "Yes", asked: "Deploy to production? (Yes; No)" });
+    // An option nobody was offered must not be recorded as turned down.
+    await writeFile(file, (await readFile(file, "utf8")).replace("Yes; No", "Yes; No; Only on Monday"));
+    await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("Not answered: Deploy to production?");
+    await writeFile(file, (await readFile(file, "utf8")).replace("; Only on Monday", ""));
     await saveReview(file, { action: "check", targetId: "tested", message: "true" });
     const { handoff } = await saveReview(file, { action: "approve", message: "" });
     expect(JSON.parse(await readFile(handoff!.json, "utf8")).answers).toEqual({ release: "Yes" });
   });
+
+  test("an answer or tick that does not say what it was given to does not count", async () => {
+    const file = await reviewFile(`${source}\n---\nanswers:\n  owner: Ann\nchecklist:\n  tested: true\n`);
+    await expect(saveReview(file, { action: "approve", message: "" })).rejects.toThrow("Not answered: Who is on call?. Not checked: Browser verified");
+  });
+
+  test("a change after the approval opens the review again, and repeating an answer changes nothing", async () => {
+    const file = await reviewFile("---\nstatus: review\n---\n\n# P\n\n<Ask label=\"Q\">\nway | Which? | required | A; B\n</Ask>\n");
+    await saveReview(file, { action: "answer", targetId: "way", message: "A" });
+    const { text } = await saveReview(file, { action: "approve", message: "" });
+    expect((await saveReview(file, { action: "answer", targetId: "way", message: "A" })).text).toBe(text);
+
+    const live = await reviewFile(plain, "plan.md");
+    const hooks = { send: () => {}, agent: () => ({ listening: false, sends: [] }), say: () => { throw new Error("no chat"); }, messages: () => [] };
+    const review = await createReview(live, dirname(live), hooks);
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, host) => review.fetch(request, host) });
+    try {
+      const url = `http://127.0.0.1:${server.port}${review.path}`;
+      expect((await postReview(url, { action: "approve", message: "", version: version(plain) })).status).toBe(200);
+      expect(review.live).toBe(false);
+      expect((await postReview(url, { action: "comment", message: "x", version: version(plain) })).status).toBe(410);
+      await writeFile(live, plain + "\nMore.\n");
+      for (let i = 0; i < 100 && !review.live; i += 1) await Bun.sleep(50);
+      expect(review.live).toBe(true);
+      expect((await postReview(url, { action: "comment", message: "Why more?", version: version(plain + "\nMore.\n") })).status).toBe(200);
+    } finally {
+      review.close();
+      await server.stop(true);
+    }
+  }, 15000);
+
+  test("a change that breaks the page opens the review again too", async () => {
+    const live = await reviewFile(plain);
+    const hooks = { send: () => {}, agent: () => ({ listening: false, sends: [] }), say: () => { throw new Error("no chat"); }, messages: () => [] };
+    const review = await createReview(live, dirname(live), hooks);
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, host) => review.fetch(request, host) });
+    try {
+      expect((await postReview(`http://127.0.0.1:${server.port}${review.path}`, { action: "approve", message: "", version: version(plain) })).status).toBe(200);
+      await writeFile(live, "<Callout>\n");
+      for (let i = 0; i < 100 && !review.live; i += 1) await Bun.sleep(50);
+      expect(review.live).toBe(true);
+    } finally {
+      review.close();
+      await server.stop(true);
+    }
+  }, 15000);
 
   test("a stale version cannot approve", async () => {
     const file = await reviewFile(plain, "plan.md");
