@@ -9,8 +9,8 @@ A plan or recap lives in `.agents/visual-plans/<slug>/` or `.agents/visual-recap
 - `plan.mdx` — canonical MDX document.
 - `canvas.mdx` — optional UI/storyboard surface.
 - `visual-explainer.json` — manifest metadata.
-- `plan-state.json` — review state.
-- `comments.json` — anchored comments.
+- `plan-state.json` — review state. A link into `.muse-review/` once the review has started.
+- `comments.json` — anchored comments. A link into `.muse-review/` once the review has started.
 - `agent-handoff.json` / `agent-handoff.md` — generated only after approval.
 - `dist/index.html` — interactive local review page.
 - `dist/static-export.html` — static fallback for archive/share.
@@ -23,6 +23,6 @@ Use Bun for commands/tests/server. Use Vite/Vite Plus for browser review assets.
 
 1. Agent authors MDX with Muse components.
 2. Renderer validates component IDs and block schema.
-3. Local bridge serves `dist/index.html`. If `plannotator` is on PATH, use it for review instead of (or after) Muse serve. Never auto-install Plannotator. steer-chat is out of v1.
+3. Local bridge serves `dist/index.html`. steer-chat is out of v1.
 4. Reviewer answers questions, checks checklist items, comments, then approves.
 5. Approval writes the agent handoff files for future implementation agents.
