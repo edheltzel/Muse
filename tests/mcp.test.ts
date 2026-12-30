@@ -66,7 +66,7 @@ test("initialize and the tool list", async () => {
     const { tools } = (await request("tools/list")).result;
     expect(tools.map(({ name }: { name: string }) => name)).toEqual([
       "muse_open_document", "muse_get_open_documents", "muse_get_review_index", "muse_get_pending_feedback",
-      "muse_watch_review_events", "muse_reply_to_comment", "muse_mark_resolved", "muse_report_status", "muse_render",
+      "muse_watch_review_events", "muse_reply_to_comment", "muse_mark_resolved", "muse_say", "muse_report_status", "muse_render",
     ]);
     for (const { inputSchema, description } of tools) {
       expect(inputSchema).toMatchObject({ type: "object", additionalProperties: false });
@@ -101,6 +101,8 @@ test("the whole review loop, with other calls while one waits", async () => {
 
     expect(await call("muse_report_status", { documentPath: file, sequence: 1, state: "done", note: "All fixed" })).toMatchObject({ sequence: 1, state: "done", note: "All fixed" });
     expect((await call("muse_report_status", { documentPath: file, sequence: 1, state: "maybe" })).error).toContain("done, stopped or failed");
+
+    expect(await call("muse_say", { documentPath: file, message: "Done, please look" })).toMatchObject({ number: 1, from: "agent", author: "Agent", text: "Done, please look" });
 
     const rendered = await call("muse_render", { documentPath: file });
     expect(existsSync(rendered.staticExportPath)).toBe(true);

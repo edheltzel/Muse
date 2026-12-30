@@ -24,6 +24,8 @@ If your shell limits how long a command may run, add `--timeout <seconds>`. A wa
 
 The page stays open after the reviewer sends feedback, and shows what you do with it. When you finish a round, say so: `muse report <file> <sequence> done`. Use `stopped` when you did not finish, or `failed` when you could not, with `--note "<one sentence>"`. Then wait again with `muse watch`. Only approval ends the review.
 
+The page has a chat. When the reader writes there, the wait returns an event with `"type": "chat.message"` and `text`. Answer with `muse say <file> --message "<text>"` and wait again. Chat is not saved in the document, so put anything that must last into a reply.
+
 After you act on a comment, answer it: `muse reply <file> <id> --message "<what you did>" --author "<your name>"`. Use `muse resolve <file> <id> --note "<what was done>"` when it is fully done. Both update the open page.
 
 If the `muse_` MCP tools are available, use them instead of these commands: `muse_open_document`, then `muse_watch_review_events` until it returns events.
