@@ -2,8 +2,14 @@ import { randomUUID } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { ReviewParts } from "../../../../components/review-context";
-import { pageFormat, renderPages } from "./render-page";
+import { pageFormat, refuseRetiredFiles, renderPages, resolveSource } from "./render-page";
 import { saveFeedback, version, type Feedback, type SavedFeedback } from "./document-review";
+
+const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+
+function reply(body: string | null, status: number, type = "text/plain; charset=utf-8"): Response {
+  return new Response(body, { status, headers: { ...HEADERS, "Content-Type": type } });
+}
 
 export async function openReview(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
@@ -12,9 +18,10 @@ export async function openReview(args: string[]) {
   const seconds = Number(values.timeout ?? 0);
   const port = Number(values.port ?? 0);
   if (positionals.length !== 1 || !Number.isInteger(port) || port < 0 || port > 65535 || !Number.isFinite(seconds) || seconds < 0 || seconds > 2147483) {
-    throw new Error("Usage: muse open <file.md|file.mdx> [--json] [--no-open] [--print-url] [--port number] [--timeout seconds]");
+    throw new Error("Usage: muse open <file.md|file.mdx|folder> [--json] [--no-open] [--print-url] [--port number] [--timeout seconds]");
   }
-  const file = await realpath(positionals[0]);
+  const file = await realpath(await resolveSource(positionals[0]));
+  await refuseRetiredFiles(file);
   const format = pageFormat(file);
   let cached: { source: string; html: string; parts: ReviewParts } | undefined;
   const page = async () => {
@@ -32,16 +39,14 @@ export async function openReview(args: string[]) {
     hostname: "127.0.0.1", port, maxRequestBodySize: 65536,
     async fetch(request, host) {
       const authority = "127.0.0.1:" + host.port;
-      if (request.headers.get("host") !== authority || new URL(request.url).pathname !== path) return new Response(null, { status: 404 });
+      if (request.headers.get("host") !== authority || new URL(request.url).pathname !== path) return reply(null, 404);
       try {
-        if (request.method === "GET") return new Response((await page()).html, { headers: {
-          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-        } });
+        if (request.method === "GET") return reply((await page()).html, 200, "text/html; charset=utf-8");
         if (request.method !== "POST" || request.headers.get("origin") !== "http://" + authority ||
-            request.headers.get("content-type") !== "application/json") return new Response(null, { status: 403 });
+            request.headers.get("content-type") !== "application/json") return reply(null, 403);
         const input = await request.json() as Feedback;
-        if (finished) return new Response("Review ended.", { status: 410 });
-        if (writing) return new Response("Save in progress.", { status: 409 });
+        if (finished) return reply("Review ended.", 410);
+        if (writing) return reply("Save in progress.", 409);
         writing = true;
         try {
           const snapshot = await saveFeedback(file, input, (await page()).parts);
@@ -52,13 +57,13 @@ export async function openReview(args: string[]) {
               type: "review.completed", sequence: 1, path: file, ...review, overallComment: input.message.trim() || undefined,
             });
           }
-          return Response.json(snapshot);
+          return reply(JSON.stringify(snapshot), 200, "application/json");
         } finally {
           writing = false;
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return new Response(message, { status: message.includes("File changed") ? 409 : 400 });
+        return reply(message, message.includes("File changed") ? 409 : 400);
       }
     },
   });

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
 
-import { loadPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/mdx-loader.ts";
-import { renderPlanHtml } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
+import { renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
 
 const root = join(import.meta.dir, "..");
 const fixtures = join(root, "tests", "fixtures", "interactive-plans");
@@ -12,8 +11,8 @@ const outDir = process.env.OFFLINE_MERMAID_OUT ?? join(root, ".empryo", "tmp", "
 await mkdir(outDir, { recursive: true });
 
 const exportPath = join(outDir, "diagram-export.html");
-const html = await renderPlanHtml(await loadPlanFolder(join(fixtures, "minimal-plan")), true);
-await Bun.write(exportPath, html);
+const source = await readFile(join(fixtures, "minimal-plan", "plan.mdx"), "utf8");
+await Bun.write(exportPath, (await renderPages({ source, format: "mdx", path: "plan.mdx" })).staticExport);
 
 const sandboxArgs = (process.env.AGENT_BROWSER_ARGS ?? "").split(",").filter(Boolean);
 const browser = await puppeteer.launch({ headless: true, args: process.env.CI ? sandboxArgs : [] });
@@ -32,22 +31,18 @@ try {
     void request.abort("internetdisconnected");
   });
   await page.goto(`file://${exportPath}`, { waitUntil: "load" });
-  await page.waitForSelector(".mermaid-canvas svg", { timeout: 20_000 });
-  const result = await page.evaluate(() => {
-    const wrap = document.querySelector(".mermaid-wrap");
-    const svg = wrap?.querySelector(".mermaid-canvas svg");
-    return {
-      state: wrap?.getAttribute("data-render-state"),
-      groups: svg?.querySelectorAll("g").length ?? 0,
-      remoteScripts: document.querySelectorAll("script[src]").length,
-    };
-  });
-  assert.equal(result.state, "rendered");
-  assert.ok(result.groups > 0, "the offline export must contain real rendered Mermaid groups");
-  assert.equal(result.remoteScripts, 0);
+  const drawn = () => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>(".muse-diagram-view img")]
+    .filter((image) => image.getBoundingClientRect().width > 0)
+    .map((image) => ({ palette: image.className, loaded: image.complete && image.naturalWidth > 0, svg: image.src.startsWith("data:image/svg+xml") })));
+  const light = await drawn();
+  await page.click("[data-theme-toggle]");
+  const dark = await drawn();
+  for (const shown of [light, dark]) assert.deepEqual(shown.map(({ loaded, svg }) => ({ loaded, svg })), [{ loaded: true, svg: true }], "one palette must be drawn from the file itself");
+  assert.notEqual(light[0].palette, dark[0].palette, "each theme must show its own palette");
+  assert.equal(await page.$$eval("script[src]", (nodes) => nodes.length), 0);
   assert.deepEqual(blocked, [], "the export must not request anything beyond the file itself");
   await page.screenshot({ path: join(outDir, "offline-diagram.png"), fullPage: true });
-  console.log(`offline mermaid contract passed (${result.groups} svg groups, 0 blocked requests); export: ${exportPath}`);
+  console.log(`offline mermaid contract passed (light and dark drawn, 0 remote requests); export: ${exportPath}`);
 } finally {
   await browser.close();
 }

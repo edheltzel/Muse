@@ -1,40 +1,42 @@
 ---
-title: Minimal Interactive Plan
+title: Minimal plan
 kind: plan
 slug: minimal-plan
 ---
 
-<PlanSummary id="summary" status="Draft" title="Minimal Interactive Plan">
-A local-first MDX plan proving the Muse interactive pipeline.
+<PlanSummary label="Minimal plan" items={[{ label: "Files", value: "3" }, { label: "Status", value: "Draft" }]}>
+A local MDX plan that uses every part the handoff reads.
 </PlanSummary>
 
-<DecisionMatrix id="decisions" title="Decisions">
-Use local MDX | Keeps source portable | accepted
-Use Vite Plus | Keeps browser pipeline explicit | accepted
+<DecisionMatrix caption="Plan format" criteria={[{ label: "Portable", weight: 60 }, { label: "Easy to review", weight: 40 }]} chosen="Local MDX">
+Local MDX | 5 | 4
+Hosted page | 2 | 5
 </DecisionMatrix>
 
-<ArchitectureDiagram id="flow" title="Review flow">
-flowchart TD
+<Mermaid caption="Review flow" source={`flowchart TD
   A[MDX] --> B[Render]
   B --> C[Review]
-  C --> D[Handoff]
-</ArchitectureDiagram>
+  C --> D[Handoff]`} />
 
-<FileTree id="files" title="Files">
-plan.mdx
-visual-explainer.json
-plan-state.json
-</FileTree>
+<Steps label="Work">
+<Step title="Write the plan" status="done">In MDX.</Step>
+<Step title="Review it" status="current">In the browser.</Step>
+</Steps>
 
-<QuestionForm id="questions" title="Open Questions">
-runtime | Which lightweight runtime should U2 choose? | freeform
-</QuestionForm>
+<RiskRegister caption="Risks">
+Review stalls | [warn] Medium | [stop] High | Name one reviewer
+</RiskRegister>
 
-<Checklist id="checks" title="Verification">
-schema | Schema validates
-render | HTML renders
+<Ask label="Open questions">
+runtime | Which runtime do we use? | required | Bun; Node
+notes | Anything else? | advisory
+</Ask>
+
+<Checklist label="Verification">
+schema | Schema validates | required
+render | Page renders | advisory
 </Checklist>
 
-<ApprovalGate id="approval" title="Approval">
-Approve after the fixture renders and the handoff can be generated.
-</ApprovalGate>
+<Approve label="Approve this plan">
+Approval starts the work.
+</Approve>

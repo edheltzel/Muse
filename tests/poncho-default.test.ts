@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { cp, link, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { renderPlanFolder } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render.ts";
-import { servePlan } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/server.ts";
-import { readReviewSnapshot } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/state-store.ts";
+import { renderPageFile } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page.ts";
+import { PART_USAGE, RETIRED_PARTS } from "../plugins/Muse/components/retired.ts";
+import { registry } from "../plugins/Muse/components/registry.generated.ts";
 
 const root = join(import.meta.dir, "..");
 const tool = join(root, "plugins/Muse/skills/do-muse/tools/interactive-plan");
@@ -35,41 +35,24 @@ async function copyFixture(name: string): Promise<string> {
   return target;
 }
 
-describe("Poncho is the default look", () => {
-  for (const name of ["component-library-showcase", "minimal-plan", "recap-with-diff", "ui-plan-with-canvas"]) {
-    test(`render with no flag: ${name}`, async () => {
-      const planDir = await copyFixture(name);
-      const { indexPath, staticExportPath } = await renderPlanFolder(planDir);
-      expectPoncho(await readFile(indexPath, "utf8"), "index.html");
+describe("Poncho is the only look", () => {
+  for (const name of ["minimal-plan", "recap-with-diff"]) {
+    test(`fixture: ${name}`, async () => {
+      const { indexPath, staticExportPath, parseError } = await renderPageFile(await copyFixture(name));
+      expect(parseError).toBeUndefined();
+      expect(await readFile(indexPath, "utf8")).toContain('href="design/patterns/tokens.css"');
       expectPoncho(await readFile(staticExportPath, "utf8"), "static-export.html");
     });
   }
 
-  test("the installed runtime renders Poncho with no flag", async () => {
+  test("the installed runtime renders and has no serve command", async () => {
     const planDir = await copyFixture("minimal-plan");
-    const proc = Bun.spawnSync(["bun", join(tool, "runtime.mjs"), "render", planDir], { cwd: root });
-    expect(proc.exitCode).toBe(0);
-    expectPoncho(await readFile(join(planDir, "dist/index.html"), "utf8"), "runtime index.html");
-  });
-
-  test("serve answers with the Poncho page", async () => {
-    const planDir = await copyFixture("minimal-plan");
-    const server = await servePlan(planDir, 0);
-    try {
-      const html = await (await fetch(`http://127.0.0.1:${server.port}/`)).text();
-      expectPoncho(html, "served page");
-    } finally {
-      await server.stop(true);
-    }
-  });
-
-  test("Poncho's fonts ship with the page and the old ones do not", async () => {
-    const planDir = await copyFixture("minimal-plan");
-    await renderPlanFolder(planDir);
-    const assets = (await readdir(join(planDir, "dist/assets"))).filter((file) => file.endsWith(".woff2")).sort();
-    expect(assets.some((file) => file.startsWith("inter-tight-"))).toBe(true);
-    expect(assets.some((file) => file.startsWith("jetbrains-mono-"))).toBe(true);
-    expect(assets.filter((file) => /space-grotesk|barlow/.test(file))).toEqual([]);
+    const run = (...args: string[]) => Bun.spawnSync(["bun", join(tool, "runtime.mjs"), ...args], { cwd: root });
+    expect(run("render", planDir).exitCode).toBe(0);
+    expectPoncho(await readFile(join(planDir, "dist/static-export.html"), "utf8"), "runtime");
+    const serve = run("serve", planDir);
+    expect(serve.exitCode).not.toBe(0);
+    expect(serve.stderr.toString()).toContain("muse open <file.md|file.mdx|folder>");
   });
 
   test("the shipped DESIGN.md is Poncho's", async () => {
@@ -90,307 +73,100 @@ describe("Poncho is the default look", () => {
   });
 });
 
-for (const extension of ["md", "mdx"]) {
-  test(`no flag uses the document renderer for .${extension} in render and serve`, async () => {
-    const folder = join(dir, extension);
-    const source = extension === "md" ? "# Paper\n\n{1+1}" : '<StatusChip tone="ok" label="Ready" />';
-    await Bun.write(join(folder, `plan.${extension}`), source);
-    const result = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "render", folder]);
-    expect(result.exitCode).toBe(0);
-    const page = await readFile(join(folder, "dist/index.html"), "utf8");
-    expect(page.includes("Content-Security-Policy")).toBe(true);
-    expect(page.includes(extension === "md" ? "{1+1}" : 'class="doc-chip"')).toBe(true);
-    expectPoncho(await readFile(join(folder, "dist/static-export.html"), "utf8"), "document");
-    const server = await servePlan(folder);
-    try {
-      const base = `http://127.0.0.1:${server.port}`;
-      expect(await (await fetch(base)).text()).toBe(page);
-      expect(await (await fetch(`${base}/design/patterns/tokens.css`)).text()).toContain("--page: #f3f1ea");
-      expect((await fetch(`${base}/design/DESIGN.md`)).status).toBe(404);
-    } finally {
-      await server.stop(true);
-    }
-  });
+let count = 0;
+async function writePlan(source: string, files: Record<string, string> = {}): Promise<string> {
+  const folder = join(dir, `plan-${++count}`);
+  for (const [name, text] of Object.entries({ "plan.mdx": source, ...files })) await Bun.write(join(folder, name), text);
+  return folder;
 }
 
-describe("routing follows the actual MDX parts, not mentions of them", () => {
-  const FM = "---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n";
-  const SUMMARY = `<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n\n`;
+async function failure(folder: string) {
+  const { indexPath, staticExportPath, parseError } = await renderPageFile(folder);
+  expect(parseError).toBeDefined();
+  for (const path of [indexPath, staticExportPath]) {
+    const html = await readFile(path, "utf8");
+    expect(html).toContain("data-plan-parse-error");
+    expect(html).not.toMatch(/<(?:button|input|textarea)/);
+  }
+  return parseError!;
+}
 
-  async function writePlan(source: string): Promise<string> {
-    const folder = join(dir, `routed-${Math.random().toString(36).slice(2)}`);
-    await Bun.write(join(folder, "plan.mdx"), source);
-    return folder;
+describe("plans from the first renderer stop with the replacement", () => {
+  for (const [name, fix] of Object.entries(RETIRED_PARTS)) {
+    test(`<${name}>`, async () => {
+      const error = await failure(await writePlan(`---\ntitle: Old\n---\n\nIntro.\n\n<${name} id="old" title="Old">\nBody\n</${name}>\n`));
+      expect(error).toMatchObject({ line: 7, column: 1 });
+      expect(error.message).toContain(`<${name}> was removed. ${fix}`);
+    });
   }
 
-  test("an interactive part mentioned in a code fence stays a native document", async () => {
-    const folder = await writePlan(`${FM}# Routed\n\n\`\`\`mdx\n<ApprovalGate />\n\`\`\`\n\nHello\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("Content-Security-Policy")).toBe(true);
-    expect(html.includes("ApprovalGate")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(false);
-  });
-
-  test("an interactive part mentioned in inline code stays a native document", async () => {
-    const folder = await writePlan(`${FM}# Routed\n\nUse \`<ApprovalGate />\` like this.\n\n<Callout id="c" tone="tip">Hi</Callout>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("Content-Security-Policy")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(false);
-  });
-
-  test("a legacy Callout tone renders on the interactive renderer", async () => {
-    const folder = await writePlan(FM + `<Callout id="c" title="Principle" tone="decision">Body</Callout>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("ve-ip-callout--decision")).toBe(true);
-    expect(html.includes("Content-Security-Policy")).toBe(false);
-  });
-
-  test("interactive parts mixed with a StatusBoard name both sides instead of an unknown-component error", async () => {
-    const folder = await writePlan(FM + SUMMARY + `<StatusBoard label="Health">\nReady | 80% | [ok] On track | Note here\n</StatusBoard>\n`);
-    let message = "";
-    try { await renderPlanFolder(folder); } catch (error) { message = error instanceof Error ? error.message : String(error); }
-    expect(message).toContain("mixes interactive-only parts (PlanSummary) with Poncho document parts (StatusBoard)");
-  });
-
-  test("interactive parts mixed with a chip pipe Table refuse instead of printing the chip literally", async () => {
-    const folder = await writePlan(FM + SUMMARY + `<Table id="t" caption="State">\nName | State\nAlpha | [ok] On track\n</Table>\n`);
-    let message = "";
-    try { await renderPlanFolder(folder); } catch (error) { message = error instanceof Error ? error.message : String(error); }
-    expect(message).toContain("mixes interactive-only parts (PlanSummary) with Poncho document parts (Table)");
-  });
-
-  test("a fenced ApprovalGate example stays literal beside a real approval gate", async () => {
-    const folder = await writePlan(
-      FM + "Before\n\n```mdx\n<ApprovalGate id=\"example\" />\n```\n\nAfter\n\n<ApprovalGate id=\"real\" />\n",
-    );
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect([...html.matchAll(/<button[^>]*data-approve-plan[^>]*>/g)]).toHaveLength(1);
-    expect([...html.matchAll(/data-block-type="ApprovalGate"/g)]).toHaveLength(1);
-    expect(html.includes('id="example"')).toBe(false);
-    expect(html.includes("&lt;ApprovalGate")).toBe(true);
-    expect(html.includes("Before")).toBe(true);
-    expect(html.includes("After")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(true);
-    expectPoncho(html, "real gate page");
-  });
-
-  test("an inline-code ApprovalGate mention stays literal beside a real interactive block", async () => {
-    const folder = await writePlan(
-      FM + "Use `<ApprovalGate id=\"mentioned\" />` like this.\n\n" + SUMMARY,
-    );
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect([...html.matchAll(/data-block-type="ApprovalGate"/g)]).toHaveLength(0);
-    expect(html.includes('id="mentioned"')).toBe(false);
-    expect(html.includes("&lt;ApprovalGate")).toBe(true);
-    expect(html.includes("Intro text.")).toBe(true);
-  });
-
-  const FENCE = "```";
-  const JSON_TABS = "\n<Tabs id=\"t\">\nBefore\n{\"version\": 1}\n---\nAfter\nnew\n</Tabs>\n";
-  const LEGACY_TABS = "\n<Tabs id=\"t\">\nBefore\nold\n---\nAfter\nnew\n</Tabs>\n";
-  const LIVE_CONTROLS = /data-approve-plan|data-question|data-checklist|<form\b|<input\b|<textarea\b/;
-  const approveButtons = (html: string) => [...html.matchAll(/<button[^>]*data-approve-plan[^>]*>/g)].length;
-
-  const expectParseErrorPage = async (folder: string, file: string, line: number) => {
-    const { indexPath, staticExportPath } = await renderPlanFolder(folder);
-    for (const path of [indexPath, staticExportPath]) {
-      const html = await readFile(path, "utf8");
-      expect(approveButtons(html)).toBe(0);
-      expect(html.match(LIVE_CONTROLS)?.[0] ?? "none").toBe("none");
-      expect(html.includes("data-plan-parse-error")).toBe(true);
-      expect(html.includes(`${file}, line ${line},`)).toBe(true);
-    }
-    await expect(readReviewSnapshot(folder)).rejects.toThrow(new RegExp(`${file.replace(".", "\\.")} line ${line}`));
-    expect(await Bun.file(join(folder, "plan-state.json")).exists()).toBe(false);
+  const oldForms: Record<string, string> = {
+    Approve: '<Approve id="a" title="Approve">Confirm.</Approve>',
+    Ask: '<Ask id="q" title="Q">\nowner | Who? | freeform | required\n</Ask>',
+    Callout: '<Callout id="c" title="C" tone="decision">Text.</Callout>',
+    Checklist: '<Checklist id="c" title="C">\na | Done\n</Checklist>',
+    DecisionMatrix: '<DecisionMatrix id="d" title="D">\nUse MDX | Portable | accepted\n</DecisionMatrix>',
+    FileTree: '<FileTree id="f" title="F">\nplan.mdx\n</FileTree>',
+    PlanSummary: '<PlanSummary id="s" title="S" status="Draft">Text.</PlanSummary>',
+    RiskRegister: '<RiskRegister id="r" title="R">\nDelay | Backup | high\n</RiskRegister>',
+    Table: '<Table id="t" title="T">\nA | B\n1 | 2\n</Table>',
+    Tabs: '<Tabs id="t" title="T">\nBefore\n</Tabs>',
+    Wireframe: '<Wireframe id="w" title="W"><p>Old</p></Wireframe>',
   };
-  const lineOf = (source: string, prefix: string) => source.split("\n").findIndex((text) => text.startsWith(prefix)) + 1;
 
-  for (const [label, example, gap] of [
-    ["self-closing example on the next line", "<ApprovalGate id=\"example\" />", "\n"],
-    ["paired example on the next line", "<ApprovalGate id=\"example\">\nexample\n</ApprovalGate>", "\n"],
-    ["self-closing example after a blank line", "<ApprovalGate id=\"example\" />", "\n\n"],
-  ] as const) {
-    test(`a fenced example next to a real gate gives one live gate (${label})`, async () => {
-      const folder = await writePlan(FM + `<ApprovalGate id="real" />${gap}${FENCE}mdx\n${example}\n${FENCE}\n` + LEGACY_TABS);
-      const { indexPath, staticExportPath } = await renderPlanFolder(folder);
-      const html = await readFile(indexPath, "utf8");
-      expect(html.includes("data-plan-parse-error")).toBe(false);
-      expect(approveButtons(html)).toBe(1);
-      expect([...html.matchAll(/data-block-type="ApprovalGate"/g)]).toHaveLength(1);
-      expect(html.includes("&lt;ApprovalGate")).toBe(true);
-      expect(approveButtons(await readFile(staticExportPath, "utf8"))).toBe(1);
+  test("every part that changed its form has a case, and every named part exists", () => {
+    expect(Object.keys(oldForms).sort()).toEqual(Object.keys(PART_USAGE).sort());
+    expect(Object.keys(PART_USAGE).filter((name) => !(name in registry))).toEqual([]);
+    expect(Object.keys(RETIRED_PARTS).filter((name) => name in registry)).toEqual([]);
+  });
+
+  for (const [name, source] of Object.entries(oldForms)) {
+    test(`the old form of <${name}>`, async () => {
+      const error = await failure(await writePlan(source + "\n"));
+      expect(error.message).toContain(`Write it as ${PART_USAGE[name]}.`);
     });
   }
 
-  test("a legacy Tabs panel holding JSON gets the parse error page with a fix for JSON panels", async () => {
-    const source = FM + `<ApprovalGate id="real" />\n${FENCE}mdx\n<ApprovalGate id="example" />\n${FENCE}\n` + JSON_TABS;
-    const folder = await writePlan(source);
-    await expectParseErrorPage(folder, "plan.mdx", lineOf(source, "{\"version\""));
-    const html = await readFile(join(folder, "dist", "index.html"), "utf8");
-    expect(html.includes("fenced code block")).toBe(true);
-    expect(html.includes("JSON")).toBe(true);
-  });
-
-  for (const [label, prose, fence] of [
-    ["inline Tabs open and a fence holding its close", "Use `<Tabs>` Settings {\"version\": 1}", "~~~mdx </Tabs>`"],
-    ["inline Tabs open with the JSON on its own line", "Use `<Tabs>`\n\nSettings {\"version\": 1}", "~~~mdx </Tabs>`"],
-    ["a fenced Tabs open and a fenced close", "~~~\n<Tabs>\n~~~\n\nSettings {\"version\": 1}", "~~~mdx </Tabs>`"],
-  ] as const) {
-    test(`a guessed part body never hides a fence: ${label}`, async () => {
-      const source = FM + `<ApprovalGate id="real" />\n${prose}\n${fence}\n<ApprovalGate id="example" />\n~~~\n`;
-      const folder = await writePlan(source);
-      await expectParseErrorPage(folder, "plan.mdx", lineOf(source, "Settings") || lineOf(source, "Use"));
-    });
-  }
-
-  test("a fenced JSON panel in legacy Tabs parses and shows the JSON without fence markers", async () => {
-    const folder = await writePlan(FM + `<Tabs id="t">\nBefore\n${FENCE}json\n{"version": 1}\n${FENCE}\n---\nAfter\nnew\n</Tabs>\n`);
-    const html = await readFile((await renderPlanFolder(folder)).indexPath, "utf8");
-    expect(html.includes("data-plan-parse-error")).toBe(false);
-    expect(html.includes("{&quot;version&quot;: 1}")).toBe(true);
-    expect(html.includes(FENCE)).toBe(false);
-  });
-
-  test("a fenced body in AnnotatedCode keeps braces, exports and its own closing tag as code", async () => {
-    const code = "export function f(): { ok: true } {\n  return \"</AnnotatedCode>\";\n}";
-    const folder = await writePlan(FM + `<AnnotatedCode id="code" title="Sample">\n${FENCE}ts\n${code}\n${FENCE}\n</AnnotatedCode>\n`);
-    const html = await readFile((await renderPlanFolder(folder)).indexPath, "utf8");
-    expect(html.includes("data-plan-parse-error")).toBe(false);
-    expect(html.includes("export function f(): { ok: true } {")).toBe(true);
-    expect(html.includes("&lt;/AnnotatedCode&gt;")).toBe(true);
-    expect(html.includes(FENCE)).toBe(false);
-  });
-
-  test("a guessed part body in canvas.mdx never hides a fence", async () => {
-    const folder = await writePlan(FM + "<ApprovalGate id=\"real\" />\n");
-    const canvas = FM + "Use `<Tabs>` Settings {\"version\": 1}\n~~~mdx </Tabs>`\n<ApprovalGate id=\"example\" />\n~~~\n";
-    await Bun.write(join(folder, "canvas.mdx"), canvas);
-    await expectParseErrorPage(folder, "canvas.mdx", lineOf(canvas, "Use"));
-  });
-
-  test("a rerender that stops parsing replaces both earlier exports with the error page", async () => {
-    const folder = await writePlan(FM + "<ApprovalGate id=\"real\" />\n");
-    const first = await renderPlanFolder(folder);
-    expect(approveButtons(await readFile(first.indexPath, "utf8"))).toBe(1);
-    const source = FM + "<ApprovalGate id=\"real\" />\n\nSee \\<ApprovalGate> for details.\n";
-    await Bun.write(join(folder, "plan.mdx"), source);
-    await expectParseErrorPage(folder, "plan.mdx", lineOf(source, "See"));
-  });
-
-  test("a fresh folder whose prose escapes a component tag gets the error page", async () => {
-    const source = FM + "<ApprovalGate id=\"real\" />\n\nSee \\<ApprovalGate> for details.\n";
-    await expectParseErrorPage(await writePlan(source), "plan.mdx", lineOf(source, "See"));
-  });
-
-  test("a plan that is not valid MDX outside its parts renders a parse error page with no live controls", async () => {
-    const source = FM + "<ApprovalGate id=\"real\" />\n\nSettings {\"version\": 1}\n\n<Checklist id=\"ready\">\nschema | Schema reviewed\n</Checklist>\n";
-    const folder = await writePlan(source);
-    const { indexPath, staticExportPath } = await renderPlanFolder(folder);
-    const line = source.split("\n").findIndex((text) => text.startsWith("Settings")) + 1;
-    for (const path of [indexPath, staticExportPath]) {
-      const html = await readFile(path, "utf8");
-      expect(approveButtons(html)).toBe(0);
-      expect(html.match(LIVE_CONTROLS)?.[0] ?? "none").toBe("none");
-      expect(html.includes("data-plan-parse-error")).toBe(true);
-      expect(html.includes("plan.mdx")).toBe(true);
-      expect(html.includes(`line ${line}`)).toBe(true);
-      expect(html.includes("Could not parse expression with acorn")).toBe(true);
-      expect(html.includes("Fix the MDX")).toBe(true);
+  for (const [file, text] of [["canvas.mdx", "# Canvas\n"], ["visual-explainer.json", "{}"]] as const) {
+    for (const plan of ["plan.mdx", "plan.md"]) {
+      test(`${file} next to ${plan}`, async () => {
+        const folder = await writePlan("# Plan\n", { [file]: text });
+        if (plan === "plan.md") await rename(join(folder, "plan.mdx"), join(folder, plan));
+        const error = await failure(folder);
+        expect(error.file).toBe(file);
+        expect(error.message).toContain("is no longer read");
+        const open = Bun.spawnSync(["bun", join(tool, "runtime-entry.ts"), "open", folder, "--no-open", "--timeout", "2"]);
+        expect(open.exitCode).not.toBe(0);
+        expect(open.stderr.toString()).toContain(`${file} is no longer read`);
+      });
     }
-    await expect(readReviewSnapshot(folder)).rejects.toThrow(/plan\.mdx line \d+/);
-    expect(await Bun.file(join(folder, "plan-state.json")).exists()).toBe(false);
+  }
+
+  test("a mention in code is not a part", async () => {
+    const { parseError, indexPath } = await renderPageFile(await writePlan("Use `<ApprovalGate>` before:\n\n```mdx\n<QuestionForm id=\"q\" />\n```\n"));
+    expect(parseError).toBeUndefined();
+    expect(await readFile(indexPath, "utf8")).toContain("&lt;QuestionForm");
+  });
+});
+
+describe("a plan that does not parse", () => {
+  test("replaces an earlier page and names the line, counted from the top of the file", async () => {
+    const folder = await writePlan("---\ntitle: P\n---\n\n# First version\n");
+    const first = await renderPageFile(folder);
+    expect(await readFile(first.indexPath, "utf8")).toContain("First version");
+    await writeFile(join(folder, "plan.mdx"), '---\ntitle: P\n---\n\n<Callout tone="note">Unclosed\n');
+    expect(await failure(folder)).toMatchObject({ line: 5, column: 1 });
+    expect(await readFile(first.indexPath, "utf8")).not.toContain("First version");
   });
 
-  test("a fenced example right after a real gate in valid MDX renders exactly one approval button", async () => {
-    const folder = await writePlan(
-      FM + `Lead-in prose\n\n<ApprovalGate id="real" />\n${FENCE}mdx\n<ApprovalGate id="example" />\n${FENCE}\n\nWrap-up prose\n`,
-    );
-    const html = await readFile((await renderPlanFolder(folder)).indexPath, "utf8");
-    expect(approveButtons(html)).toBe(1);
-    expect(html.includes("&lt;ApprovalGate")).toBe(true);
-    expect(html.includes("Lead-in prose")).toBe(true);
-    expect(html.includes("Wrap-up prose")).toBe(true);
-    expect(html.includes("data-plan-parse-error")).toBe(false);
-  });
-
-  test("a canvas that is not valid MDX fails closed with the canvas file named", async () => {
-    const folder = await writePlan(FM + "<ApprovalGate id=\"real\" />\n");
-    await Bun.write(join(folder, "canvas.mdx"), FM + "Settings {\"version\": 1}\n");
-    const html = await readFile((await renderPlanFolder(folder)).indexPath, "utf8");
-    expect(approveButtons(html)).toBe(0);
-    expect(html.includes("canvas.mdx")).toBe(true);
-  });
-
-  test("plan and canvas with the same slug and intro prose get distinct prose ids and load review state", async () => {
-    const folder = await writePlan(FM + "Plan intro prose.\n\n" + SUMMARY);
-    await Bun.write(
-      join(folder, "canvas.mdx"),
-      FM + "Canvas intro prose.\n\n<Callout id=\"canvas-note\" tone=\"note\" title=\"Canvas\">Canvas body</Callout>\n",
-    );
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    const ids = [...html.matchAll(/data-block-id="([^"]+)"/g)].map((match) => match[1]);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(html.includes("Plan intro prose.")).toBe(true);
-    expect(html.includes("Canvas intro prose.")).toBe(true);
-    const snapshot = await readReviewSnapshot(folder);
-    expect(snapshot.state.status).toBe("draft");
-  });
-
-  test("a legacy Tabs body without title or file: labels routes interactive by shape", async () => {
-    const folder = await writePlan(FM + `<Tabs id="t">\nBefore\nold\n---\nAfter\nnew\n</Tabs>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("ve-ip-")).toBe(true);
-    expect(html.includes("Content-Security-Policy")).toBe(false);
-    expect(html.includes("Before")).toBe(true);
-    expect(html.includes("old")).toBe(true);
-    expect(html.includes("After")).toBe(true);
-    expect(html.includes("new")).toBe(true);
-    expectPoncho(html, "legacy tabs page");
-  });
-
-  test("an uncaptioned legacy pipe Table routes interactive by shape", async () => {
-    const folder = await writePlan(FM + `<Table id="t">\nName | State\nAlpha | Ready\n</Table>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("ve-ip-")).toBe(true);
-    expect(html.includes("Content-Security-Policy")).toBe(false);
-    expect(html.includes("Alpha")).toBe(true);
-    expect(html.includes("Ready")).toBe(true);
-    expectPoncho(html, "legacy table page");
-  });
-
-  test("native Tabs with Tab children stay on the document renderer", async () => {
-    const folder = await writePlan(FM + `<Tabs label="Ways"><Tab label="One">First.</Tab><Tab label="Two">Second.</Tab></Tabs>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("Content-Security-Policy")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(false);
-    expect(html.includes("First.")).toBe(true);
-  });
-
-  test("a captioned Table stays on the document renderer", async () => {
-    const folder = await writePlan(FM + `<Table caption="State">\nName | State\nAlpha | Ready\n</Table>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("Content-Security-Policy")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(false);
-    expect(html.includes("Alpha")).toBe(true);
-  });
-
-  test("a StatusBoard on its own renders as a native document", async () => {
-    const folder = await writePlan(FM + `<StatusBoard label="Health">\nReady | 80% | [ok] On track | Note here\n</StatusBoard>\n`);
-    const { indexPath } = await renderPlanFolder(folder);
-    const html = await readFile(indexPath, "utf8");
-    expect(html.includes("Content-Security-Policy")).toBe(true);
-    expect(html.includes("On track")).toBe(true);
-    expect(html.includes("ve-ip-")).toBe(false);
+  test("breaks a hard link instead of writing through it", async () => {
+    const folder = await writePlan("<Ask>\n");
+    const outside = join(dir, `outside-${count}.html`);
+    await writeFile(outside, "outside");
+    await Bun.write(join(folder, "dist/static-export.html"), "old");
+    await link(outside, join(folder, "dist/index.html"));
+    await failure(folder);
+    expect(await readFile(outside, "utf8")).toBe("outside");
   });
 });
 
@@ -404,8 +180,8 @@ function expectAccentOverride(html: string, label: string) {
   expect(`${label} ${html.includes(digest)}`).toBe(`${label} true`);
 }
 
-describe("the resolved DESIGN.md primary maps onto the consumed --accent token on both routes", () => {
-  test("project primary reaches --accent, in both themes and under CSP, on interactive and document pages", async () => {
+describe("the resolved DESIGN.md primary maps onto the consumed --accent token", () => {
+  test("project primary reaches --accent, in both themes and under CSP", async () => {
     const project = join(dir, `design-project-${Math.random().toString(36).slice(2)}`);
     const home = join(dir, `design-home-${Math.random().toString(36).slice(2)}`);
     await Bun.write(join(project, "DESIGN.md"), `---\nname: override\ncolors:\n  primary: "#c0ffee"\n---\n`);
@@ -414,16 +190,6 @@ describe("the resolved DESIGN.md primary maps onto the consumed --accent token o
       cwd: project,
       env: { ...process.env, HOME: home },
     });
-
-    const interactive = join(dir, `design-interactive-${Math.random().toString(36).slice(2)}`);
-    await Bun.write(join(interactive, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n<PlanSummary id="summary" status="Draft" title="Routed">Intro text.</PlanSummary>\n`);
-    expect(render(interactive).exitCode).toBe(0);
-    for (const file of ["index.html", "static-export.html"]) {
-      const html = await readFile(join(interactive, "dist", file), "utf8");
-      expect(html.includes("--primary: #c0ffee")).toBe(true);
-      expect(html.split("--accent: #c0ffee").length - 1).toBeGreaterThanOrEqual(2);
-      expect(html.includes("#0ad6ff")).toBe(false);
-    }
 
     const document = join(dir, `design-document-${Math.random().toString(36).slice(2)}`);
     await Bun.write(join(document, "plan.mdx"), `---\ntitle: Routed\nkind: plan\nslug: routed\n---\n\n# Routed\n\nHello\n`);

@@ -92,10 +92,16 @@ describe("render-page: Poncho document renderer", () => {
     expect(String(error)).toContain("PlanSummary");
   });
 
-  test("runtime render --renderer=poncho writes the Poncho page and its CSS next to it", async () => {
+  test("the page carries its font licences", async () => {
+    const html = await renderPage({ source: mdx, format: "mdx" });
+    expect(html).toContain("SIL OPEN FONT LICENSE");
+    expect(html.match(/data:font\/woff2;base64/g)).toHaveLength(6);
+  });
+
+  test("runtime render writes the Poncho page and its CSS next to it", async () => {
     const planDir = join(dir, "flag");
     await Bun.write(join(planDir, "plan.mdx"), mdx);
-    const proc = Bun.spawnSync(["bun", runtimeEntry, "render", planDir, "--renderer=poncho"], { cwd: root });
+    const proc = Bun.spawnSync(["bun", runtimeEntry, "render", planDir], { cwd: root });
     expect(proc.stderr.toString()).toBe("");
     expect(proc.exitCode).toBe(0);
     const index = await readFile(join(planDir, "dist/index.html"), "utf8");
@@ -138,24 +144,6 @@ describe("render-page: Markdown never runs code", () => {
   });
 });
 
-describe("runtime serve with --renderer=poncho", () => {
-  test("is refused before anything is written", async () => {
-    const planDir = join(dir, "serve-flag");
-    await Bun.write(join(planDir, "plan.mdx"), "# Hello\n\nPlain words.\n");
-    const render = Bun.spawnSync(["bun", runtimeEntry, "render", planDir, "--renderer=poncho"], { cwd: root });
-    expect(render.exitCode).toBe(0);
-    const before = await Promise.all(["index.html", "static-export.html"].map((file) => readFile(join(planDir, "dist", file), "utf8")));
-    const serve = Bun.spawn(["bun", runtimeEntry, "serve", planDir, "0", "--renderer=poncho"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-    const timer = setTimeout(() => serve.kill(), 3000);
-    const exitCode = await serve.exited;
-    clearTimeout(timer);
-    expect(exitCode).not.toBe(0);
-    expect(await new Response(serve.stderr).text()).toContain("render only");
-    const after = await Promise.all(["index.html", "static-export.html"].map((file) => readFile(join(planDir, "dist", file), "utf8")));
-    expect(after).toEqual(before);
-  }, 15_000);
-});
-
 describe("render-page runs each document once", () => {
   test("index.html and static-export.html come from one run", async () => {
     const planDir = join(dir, "once");
@@ -165,18 +153,6 @@ describe("render-page runs each document once", () => {
     const article = async (path: string) => (await readFile(path, "utf8")).match(/<article class="doc">([\s\S]*?)<\/article>/)?.[1];
     expect((globalThis as { __museRuns?: number }).__museRuns).toBe(1);
     expect(await article(staticExportPath)).toBe(await article(indexPath));
-  });
-});
-
-describe("runtime default path", () => {
-  test("the legacy render does not load the Poncho renderer or React", async () => {
-    const planDir = join(dir, "lazy");
-    await Bun.write(join(planDir, "plan.mdx"), '<PlanSummary id="intro" title="Intro">Hello</PlanSummary>\n');
-    const probe = join(dir, "loaded-probe.ts");
-    await Bun.write(probe, 'process.on("exit", () => console.error(`LOADED ${Object.keys(require.cache).filter((k) => /react-dom|render-page\\.ts/.test(k)).length}`));\n');
-    const proc = Bun.spawnSync(["bun", "--preload", probe, runtimeEntry, "render", planDir], { cwd: root });
-    expect(proc.exitCode).toBe(0);
-    expect(proc.stderr.toString().trim()).toBe("LOADED 0");
   });
 });
 
@@ -239,7 +215,7 @@ describe.skipIf(!chromeAvailable && !process.env.CI)("render-page CSP in Chrome"
       }
       const planDir = join(dir, "crlf");
       await Bun.write(join(planDir, "plan.mdx"), `${mdx}\n<Tabs label="Ways"><Tab label="One">First.</Tab><Tab label="Two">Second.</Tab></Tabs>\n`);
-      const proc = Bun.spawnSync(["bun", join(copyRoot, "Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts"), "render", planDir, "--renderer=poncho"], { cwd: root });
+      const proc = Bun.spawnSync(["bun", join(copyRoot, "Muse/skills/do-muse/tools/interactive-plan/runtime-entry.ts"), "render", planDir], { cwd: root });
       expect(proc.stderr.toString()).toBe("");
       for (const file of ["index.html", "static-export.html"]) {
         const page = await browser.newPage();

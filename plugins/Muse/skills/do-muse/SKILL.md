@@ -64,7 +64,7 @@ Never auto-create `~/.agents/DESIGN.md`. Never copy or auto-install DESIGN.md in
 
 The shipped default is Poncho. Use `plugins/Muse/design/DESIGN.md` for the full system. Render and serve need no flag. Only run trusted `.mdx` files; use `.md` for plain text. The resolved DESIGN.md `colors.primary` maps onto the consumed `--accent` token on both the document and interactive renderers, in both themes.
 
-**Review surface.** Use Muse review (`runtime.mjs serve`) for interactive plans and recaps. steer-chat is out of v1 — do not add it.
+**Review surface.** Use `runtime.mjs open <file or folder> --json` for interactive plans and recaps. It waits for the reviewer and returns their feedback.
 
 **Theme.** Use Poncho light or dark. Follow the user’s choice, otherwise the OS, and provide a toggle.
 
@@ -87,7 +87,7 @@ The swap test: if you replaced your styling with a generic dark theme and nobody
 - For slide deck presentations (when `--slides` is present or the user asks for a deck): read `./templates/slide-deck.html` and `./references/slide-patterns.md`
 - For prose-heavy publishable pages (READMEs, articles, blog posts, essays): read the "Prose Page Elements" section in `./references/css-patterns.md`
 
-**For interactive plans and recaps**, read `./references/interactive-plans.md`, `./references/mdx-components.md`, `./references/mdx-blocks.md`, and `./references/review-state.md`. These artifacts live under `.agents/visual-plans/<slug>/` or `.agents/visual-recaps/<slug>/`, use `plan.mdx` as the source of truth, render to reviewable HTML, and persist approval state to local JSON plus `agent-handoff.*`.
+**For interactive plans and recaps**, read `./references/interactive-plans.md` and `./references/mdx-components.md`. These artifacts live under `.agents/visual-plans/<slug>/` or `.agents/visual-recaps/<slug>/`, use `plan.mdx` as the source of truth, render to reviewable HTML, and persist approval state to local JSON plus `agent-handoff.*`.
 **For CSS/layout patterns and SVG connectors**, read `./references/css-patterns.md`.
 
 **For pages with 4+ sections** (reviews, recaps, dashboards), also read `./references/responsive-nav.md` for section navigation with sticky sidebar TOC on desktop and horizontal scrollable bar on mobile.

@@ -61,70 +61,57 @@ plugins/Muse/skills/do-muse/SKILL.md              primary skill instructions
 plugins/Muse/skills/do-muse/references/invocation.md canonical cross-host request and native fallback syntax
 plugins/Muse/skills/do-muse/references/           design and authoring references
 plugins/Muse/skills/do-muse/templates/            HTML templates
-plugins/Muse/skills/do-muse/tools/interactive-plan/ renderer, server, state, handoff
+plugins/Muse/skills/do-muse/tools/interactive-plan/ renderer, review server, handoff
 tests/fixtures/interactive-plans/               reproducible MDX review fixtures
 ```
 
 ## Interactive-plan contracts
 
-The interactive renderer reads a folder shaped like this:
+One MDX or Markdown file is the document and the record of its review. A plan folder looks like this:
 
 ```text
-plan.mdx
-canvas.mdx                 optional
-visual-explainer.json      optional manifest
-dist/index.html            generated interactive page
-dist/static-export.html    generated static export
-plan-state.json            generated local state
-agent-handoff.*            generated after approval
+plan.mdx                   or plan.md
+agent-handoff.*            written by Approve
+dist/index.html            written by render
+dist/static-export.html    written by render, works offline
 ```
+
+`canvas.mdx`, `visual-explainer.json` and the parts named in `components/retired.ts` stop the render with an error that says what to write instead. Keep those messages: they are the only migration path.
 
 `review-layer.ts` lifts CriticMarkup marks, `{#id}` and attribute metadata, and the YAML endmatter out of MDX before it compiles (marks in code spans and fences are ignored) and `restoreReviewLayer` puts them back byte for byte and throws if a placeholder is missing or duplicated. Marks are found by RFM's own review index plus standalone highlights, then settled against the parse tree: the marks are removed from the text, the result is parsed (`remark-mdx` for `.mdx`, plain `remark-parse` for `.md`), the protected ranges (code, HTML, JSX tags, `{...}` expressions, ESM, frontmatter) are mapped back to the original offsets, and the scan repeats until the set of marks stops changing. A document that is not valid MDX once its marks are removed makes `liftReviewLayer` throw for `.mdx` input; `.md` input never throws for that reason. Frontmatter counts only at the file start (after an optional BOM), when its first line is not blank and it parses as a YAML mapping. A standalone `{==..==}` highlight is lifted on its own; a highlight pairs only with an immediately following comment. A mark right after an odd run of backslashes takes the backslash into its span. Marks inside image alt text, image/definition references or link destinations and titles are removed from the string field (it keeps the original text) and a review anchor component follows the node (a definition gets it as a separate block that keeps its list or quote prefix); restore needs the original lifted source (a snapshot is kept, so editing `lifted.source` makes restore throw). Marks inside tilde-fenced code in a blockquote are lifted exactly where RFM's index lifts them: the code text stays clean and a block anchor follows the code block (RFM's index itself does not index backtick fences in blockquotes, so Muse leaves those marks literal). Two differences from RFM are intentional and kept as `rfmMissesLive` regression tests: a mark after a code block inside a list item, and a mark between separate code expressions (`{"`"} Text MARK {"`"}`) are lifted although RFM's index misses them. After lifting, `verify` re-parses the mark-free baseline and the lifted source in the same mode and compares block types, headings, lists, quotes, code, link/image fields, resolved references, ESM and frontmatter, with review components removed; on any difference `liftReviewLayer` throws "review mark <id> at line <n> can't be placed safely here" instead of returning a changed document. Restore requires the private snapshot made by `liftReviewLayer`, so clones and edited sources are rejected. Replies Roughdraft 0.1.10 must show are written inline (`{>>text<<}{id="c3" re="c1" by="AI" at="..."}` right after the parent mark, no endmatter entry because a second `c3` would be a duplicate id) by `review-write.ts` `appendMuseReply`; reply bodies kept only in the endmatter are valid RFM but Roughdraft does not display them. Review marks are never passed to the MDX compiler directly. `tests/roughdraft-compat.browser.ts` opens a Muse-written golden file in the pinned `roughdraft` package (headless) and runs in `vp run check`.
 
-`renderPlanFolder` selects the same default for render and serve, without a flag. Plain Markdown and registered MDX documents use `render-page.ts`. Only render trusted MDX: it executes at build time, and its relative imports resolve from the document file. Folders with compatibility blocks, a canvas or a review manifest keep the plan loader, review bridge and `design/review.css`. Both surfaces use Poncho. Keep `plugins/Muse/design/DESIGN.md` and the shipped fallback in sync; do not edit the copied patterns.
+`renderPageFile` in `render-page.ts` is the only render path, for a file or a plan folder. Only render trusted MDX: it executes at build time, and its relative imports resolve from the document file. Keep `plugins/Muse/design/DESIGN.md` and the shipped fallback in sync; do not edit the copied patterns.
 
-`review-render.ts` prepares private text anchors before routing, strict loading and document compilation. Keep original text in ParsedPlanSource.raw and blocks for handoffs. Only reviewBlocks may contain private anchors. Checklist and question marks belong on labels, never keys or policies. Resolve anchors only after rendering, independently for plan and canvas. Threads, replies and resolves use only lifted marks and endmatter comments, never marks inside protected literals. Both exports must retain thread links without registering author-facing review components. Verify with vp run test tests/poncho-review.test.ts.
+`review-render.ts` puts private text anchors in place of review marks before the document compiles, and resolves them after rendering. Text that leaves the page (handoffs, answers, options) goes through `ReviewPage.plain` first. Marks belong on question and checklist text, never on ids or policies. Threads, replies and resolves use only lifted marks and endmatter comments, never marks inside protected literals. Both exports must retain thread links without registering author-facing review components. Verify with vp run test tests/poncho-review.test.ts.
 
 The copied Poncho patterns include the local inline-code contrast patch recorded in `plugins/Muse/design/poncho-source.json`. Keep `--ink` on `--soft` until the upstream commit replaces that patch.
 
 Core source files:
 
-- `shared.ts` defines the supported MDX component names.
-- `schema.ts` defines manifest, state, comments, and handoff types.
+- `schema.ts` defines and validates the handoff.
 - `design.ts` resolves DESIGN.md (project, `~/.agents/DESIGN.md`, shipped default) and parses hex color tokens for the renderer.
-- `mdx-loader.ts` parses frontmatter and component blocks. Parsing is strict: one MDX parse per file, no fallback. Any parse or component-scan failure is a positioned `PlanParseError`; `render.ts` then overwrites both exports with a control-free error page and review state refuses to load. Raw part bodies that are not MDX go in a fenced code block inside the part; the loader drops the fence lines. Components inside HTML elements or four-space-indented lines are live (MDX semantics), so examples belong in fences. Rules and fixes: `references/mdx-components.md` "Parsing is strict MDX".
-- `components.ts` renders MDX blocks to HTML.
-- `client.ts` owns browser interactions: theme toggle, Mermaid rendering, zoom/pan, tabs, persistence handlers.
-- `render.ts` creates `dist/index.html` and `dist/static-export.html`.
-- `server.ts` serves the local review bridge.
-- `runtime-entry.ts` is the source entry for the installed-plugin runtime. `plugins/Muse/muse open <path> --json` uses `open-review.ts` for one trusted document, not the plan server. Keep the capability URL off stdout, require loopback Host and matching Origin for mutations, and check source versions under the directory lock. Approve writes the handoff (`agent-handoff.*` for `plan.md` and `plan.mdx`, `<stem>.agent-handoff.*` otherwise) with the SHA-256 of the exact file bytes; Done Reviewing returns feedback, never approval, and `outcome: "changes_requested"` only when a blocking comment is open. Comment intent and "doesn't block" live under the `muse:` endmatter key, written only when they differ from the default. `tests/approval.test.ts` covers this. Verify the bundled command with `vp run test tests/open-review.browser.test.ts`.
+- `mdx-loader.ts` parses frontmatter and turns any failure into a positioned `PlanParseError`. Parsing is strict, with no fallback. Rules and fixes: `references/mdx-components.md` "Parsing is strict MDX".
+- `render.ts` writes the parse-error page over both exports and holds the symlink guard every writer uses.
+- `document-client.ts` is the review panel script, `document-review.ts` applies one piece of feedback to the file, `review-readiness.ts` decides what blocks approval.
+- `runtime-entry.ts` is the source entry for the installed-plugin runtime. `plugins/Muse/muse open <path> --json` uses `open-review.ts` for one trusted document or plan folder. It is the only server. Keep the capability URL off stdout, require loopback Host and matching Origin for mutations, and check source versions under the directory lock. Approve writes the handoff (`agent-handoff.*` for `plan.md` and `plan.mdx`, `<stem>.agent-handoff.*` otherwise) with the SHA-256 of the exact file bytes; Done Reviewing returns feedback, never approval, and `outcome: "changes_requested"` only when a blocking comment is open. Comment intent and "doesn't block" live under the `muse:` endmatter key, written only when they differ from the default. `tests/approval.test.ts` covers this. Verify the bundled command with `vp run test tests/open-review.browser.test.ts`.
 - `runtime.mjs` is the committed Bun bundle used from cached plugin copies; `vp run visual-plan:build` must keep it synchronized and self-contained.
-- `state-store.ts` persists local reviewer state.
-- `handoff.ts` generates agent handoff files.
+- `handoff.ts` formats and parses the handoff. `render-page.ts` collects what it holds from `Steps`, `DecisionMatrix`, `Checklist` and `RiskRegister` while the page renders.
 
-`Ask`, `Checklist` and `Approve` with a `label` are registry parts (`components/*/`, shared state in `review-context.tsx`) and work next to any document part. `muse open` saves them under the `answers:` and `checklist:` endmatter keys through `review-data.ts`. RFM ignores endmatter without comments, so every RFM edit goes through `editWithoutMuseData`, or a file ends up with two endmatter blocks. Without a `label`, `Ask` and `Approve` normalize to `QuestionForm` and `ApprovalGate` before validation; keep the source spelling for Copy MDX. `tests/review-parts.test.ts` covers the new parts and `tests/review-controls.browser.test.ts` the old server. Run `tests/poncho-loader-regressions.test.ts` when changing routing, raw blocks or parse-error exports.
+`Ask`, `Checklist` and `Approve` share `review-context.tsx`. `muse open` saves answers and ticks under the `answers:` and `checklist:` endmatter keys through `review-data.ts`. RFM ignores endmatter without comments, so every RFM edit goes through `editWithoutMuseData`, or a file ends up with two endmatter blocks. `tests/review-parts.test.ts` covers this. Run `tests/poncho-default.test.ts` when changing retired parts or parse-error exports.
 
 ## Document registry
 
-The document route identifies PlanSummary by label and DecisionMatrix/RiskRegister/Wireframe by caption; legacy forms continue through the review bridge. Mermaid uses beautiful-mermaid at build time, emits isolated SVG images in both palettes and exposes the original source even on parse failure. beautiful-mermaid 1.1.3 rejects `;` statement separators and reads `A-->B` as a node named `A--`, so `Mermaid/render.tsx` splits top-level `;` and spaces arrows in flowcharts first. Expanded diagrams trap focus and Escape returns it to Expand; the client binds only `[data-muse-diagram-root]`. Keep the script hash in the document CSP and test both exports with scripts disabled.
+Mermaid uses beautiful-mermaid at build time, emits isolated SVG images in both palettes and exposes the original source even on parse failure. beautiful-mermaid 1.1.3 rejects `;` statement separators and reads `A-->B` as a node named `A--`, so `Mermaid/render.tsx` splits top-level `;` and spaces arrows in flowcharts first. Expanded diagrams trap focus and Escape returns it to Expand; the client binds only `[data-muse-diagram-root]`. Keep the script hash in the document CSP and test both exports with scripts disabled.
 
 `plugins/Muse/components/` owns the Poncho MDX wrappers. Run `vp run registry:gen` after schema or example edits (it also updates the component index in `references/mdx-components.md`) and `vp run registry:check` before shipping. Chart renders its own figure and data table. Timeline accepts only Event children with valid ISO calendar dates or months. Verify with `vp run test tests/component-registry.test.ts tests/chart-timeline.test.ts`.
 
 ## Component-library fixture
 
-Two part sets exist until the old renderer is removed (plan unit U6). A registry part in `plugins/Muse/components/` follows "Document registry" above: its fixture is the generated `showcase.generated.mdx`, checked by `tests/component-registry.test.ts`. That file is also the component explorer: `scripts/component-explorer.ts` serves a temporary copy through `muse open` (port 7375) because a review writes into the file it opens, and `explorer-client.ts` adds search, filters and Copy MDX to any page with `data-muse-explorer`. `vp run component-explorer:test-browser` checks both. The list below is only for the older parts named in `shared.ts`. When adding, removing, or materially changing one of those, update:
-
-- `plugins/Muse/skills/do-muse/tools/interactive-plan/shared.ts`
-- `plugins/Muse/skills/do-muse/tools/interactive-plan/components.ts`
-- `plugins/Muse/skills/do-muse/references/mdx-components.md`
-- `tests/fixtures/interactive-plans/component-library-showcase/plan.mdx`
-- `tests/interactive-plan.test.ts`
-
-The component-library fixture is the visual regression anchor. It should show every supported component and a realistic use case.
+The fixture for every part is the generated `showcase.generated.mdx`, checked by `tests/component-registry.test.ts`. It is also the component explorer: `scripts/component-explorer.ts` serves a temporary copy through `muse open` (port 7375) because a review writes into the file it opens, and `explorer-client.ts` adds search, filters and Copy MDX to any page with `data-muse-explorer`. `vp run component-explorer:test-browser` checks both. When a part is added, renamed or removed, follow "Document registry" above and add a removed name to `components/retired.ts`.
 
 ## Design rules
 
-Muse output consumes the resolved `DESIGN.md`: project cwd, then `~/.agents/DESIGN.md`, then the shipped `plugins/Muse/DESIGN.md`. The resolved `colors.primary` maps onto the consumed `--accent` token (and `--primary`) on both the document and interactive renderers, in both themes. Do not auto-create `~/.agents/DESIGN.md` or copy it into user projects.
+Muse output consumes the resolved `DESIGN.md`: project cwd, then `~/.agents/DESIGN.md`, then the shipped `plugins/Muse/DESIGN.md`. The resolved `colors.primary` maps onto the consumed `--accent` token (and `--primary`) in both themes. Do not auto-create `~/.agents/DESIGN.md` or copy it into user projects.
 
 Avoid:
 
@@ -151,13 +138,11 @@ Prefer:
 
 Mermaid does not accept CSS `oklch(...)` values in `themeVariables`. The page CSS can use OKLCH, but Mermaid configuration must use supported formats such as hex.
 
-The old plan view (`render.ts`) inlines Mermaid as a `<script>` only when the rendered content contains a `.mermaid-wrap` diagram; pages without one must not grow and must load no remote script. The runtime is `interactive-plan/assets/mermaid.min.js`, copied from the pinned `mermaid` dependency by `vp run mermaid:vendor` (MIT, notice in `assets/notices/`). Changing the version means updating `package.json`, `MERMAID_VERSION` and `MERMAID_SHA256` in `assets.ts`, then re-running the vendor script; `vp run mermaid:vendor:check` (part of `vp run check`) fails on drift. `tests/offline-mermaid-export.test.ts` and `tests/offline-mermaid.browser.ts` (network blocked) cover it.
-
-The interactive client renders Mermaid from `.mermaid-source` into `.mermaid-canvas`, then applies zoom and pan transforms to the canvas. Keep the readable source fallback available for static/error cases.
+`Mermaid` parts are drawn at build time by beautiful-mermaid, so pages carry no Mermaid runtime. `interactive-plan/assets/mermaid.min.js` is for slide decks. It is copied from the pinned `mermaid` dependency by `vp run mermaid:vendor` (MIT, notice in `assets/notices/`). Changing the version means updating `package.json`, `MERMAID_VERSION` and `MERMAID_SHA256` in `assets.ts`, then re-running the vendor script; `vp run mermaid:vendor:check` (part of `vp run check`) fails on drift. `tests/offline-mermaid.browser.ts` renders a diagram with the network blocked.
 
 ## Verification expectations
 
-`vp run check` is the local and CI proof command: unit tests, the component-explorer browser contract, and the interactive-plan build. GitHub Actions runs it from `.github/workflows/check.yml`. Pin `agent-browser@0.31.1` (see `config.testedAgentBrowserVersion`); the browser contract looks for `node_modules/.bin/agent-browser` first. `bun test` runs with `--max-concurrency 1` so `fs` spies in the review-state suite cannot leak across concurrent tests.
+`vp run check` is the local and CI proof command: unit tests, the component-explorer browser contract, and the interactive-plan build. GitHub Actions runs it from `.github/workflows/check.yml`. Pin `agent-browser@0.31.1` (see `config.testedAgentBrowserVersion`); the browser contract looks for `node_modules/.bin/agent-browser` first. `bun test` runs with `--max-concurrency 1` so `fs` spies cannot leak across concurrent tests.
 
 Before yielding after behavior or UI changes:
 
@@ -167,28 +152,18 @@ Before yielding after behavior or UI changes:
    vp run test
    ```
 
-2. Run the shell build:
+2. Rebuild the committed installed-plugin runtime bundle:
 
    ```bash
    vp run visual-plan:build
    ```
 
-   This also rebuilds the committed installed-plugin runtime bundle.
-
-3. For UI-visible changes, render and serve the component-library fixture, then inspect in a browser:
+3. For UI-visible changes, open the page and look at it in both themes, at 375 and 1280 px:
 
    ```bash
-   vp run visual-plan:render tests/fixtures/interactive-plans/component-library-showcase
-   vp run visual-plan:serve tests/fixtures/interactive-plans/component-library-showcase 7375
+   vp run component-explorer:serve
+   vp run visual-plan:serve tests/fixtures/interactive-plans/minimal-plan
    ```
-
-4. Verify at least:
-
-   - page opens,
-   - theme toggle changes `document.documentElement.dataset.theme`,
-   - Mermaid renders at least one SVG,
-   - zoom controls mutate `.mermaid-canvas.style.transform`,
-   - review controls remain visible and usable.
 
 ## Known limits (phase 2)
 

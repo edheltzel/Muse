@@ -6,10 +6,10 @@ A visual recap explains a diff at a higher altitude than raw line review.
 
 - Outcome summary.
 - `FileTree` with changed files and status.
-- `DiffTabs` containing key changed files.
-- `ApiSurface` / `DataModel` when contracts changed.
-- `Wireframe`, `BeforeAfter`, or `StateGallery` when rendered UI changed.
+- `Tabs` with one `Diff` per key file.
+- `Table` when an API, schema or data model changed.
+- `Wireframe`, or before and after `Tabs`, when rendered UI changed.
 - Review notes grouped by Good / Bad / Ugly / Questions.
-- Approval or acknowledgement gate.
+- `Approve` to acknowledge the recap.
 
 Skip visual recaps for tiny changes that review faster as raw diff unless the user explicitly asks for one.

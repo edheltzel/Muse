@@ -170,7 +170,7 @@ describe("coding-agent packaging", () => {
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toBe("");
       expect(await readFile(join(planCopy, "dist", "index.html"), "utf8")).toContain(
-        "<!DOCTYPE html>",
+        "<!doctype html>",
       );
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
@@ -274,7 +274,6 @@ describe("coding-agent packaging", () => {
     expect(skill).toContain("plugins/Muse/DESIGN.md");
     expect(skill).toContain("~/.agents/DESIGN.md");
     expect(skill).toContain("Never auto-create `~/.agents/DESIGN.md`");
-    expect(skill).toContain("steer-chat is out of v1");
     expect(SHIPPED_DESIGN_MD).toBe(join(repoRoot, "plugins/Muse/DESIGN.md"));
     expect((await loadDesignColors({ cwd: repoRoot, home: "/tmp/missing-muse-home" })).primary).toBe("#e94e1b");
     expect(parseDesignColors(design).primary).toBe("#e94e1b");

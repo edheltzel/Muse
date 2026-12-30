@@ -31,7 +31,7 @@ muse is an agent skill for diagrams, visual plans, diff reviews, project recaps,
 
 ## Review one file
 
-From a checkout, run `plugins/Muse/muse open "Meeting notes.md" --json`. With the package executable on your path, use `muse open <file>`. Open only trusted MDX: it runs locally during rendering.
+From a checkout, run `plugins/Muse/muse open "Meeting notes.md" --json`. With the package executable on your path, use `muse open <file or folder>`. Open only trusted MDX: it runs locally during rendering.
 
 Select unique plain prose on one line to comment or suggest a replacement. Clear the selection to comment on the document. Feedback, replies and resolutions are written directly into the file. If the file changes elsewhere, reload before submitting. **Done Reviewing** saves optional overall feedback and returns a `review.completed` event. It never approves; if a blocking comment is open, the event says `"outcome": "changes_requested"`.
 
@@ -43,8 +43,7 @@ For a headless session, add `--no-open --print-url`. The private loopback URL go
 
 Render or serve a folder containing `plan.md` or `plan.mdx`. Poncho is the default: warm paper, ink rules, Inter Tight and JetBrains Mono. No renderer flag is needed. [Design guide](plugins/Muse/design/DESIGN.md).
 
-**Only render or serve trusted MDX.** It runs code with your permissions. Use `.md` for plain Markdown. Interactive plans and recaps retain their review controls, saved state, diagrams and approvals.
-
+**Only render or serve trusted MDX.** It runs code with your permissions. Use `.md` for plain Markdown. 
 The component explorer shows every document part with a live example, search, filters and MDX you can copy:
 
 ```bash
@@ -65,7 +64,7 @@ vp run component-explorer:render
 > /project-recap --slides
 ```
 
-Static diagram commands write portable HTML pages. Interactive plan and recap commands write local MDX review folders with persisted state and approval handoff files.
+Static diagram commands write portable HTML pages. Interactive plan and recap commands write one MDX file that you review and approve in the browser.
 
 ## Why this exists
 
@@ -214,44 +213,32 @@ The skill also activates proactively when an agent is about to dump a complex ta
 
 ## Interactive plans
 
-Interactive plans are local-first review packets:
+A plan is one MDX file. Comments, answers and ticks are saved in it, so the file is the whole record:
 
 ```text
 .agents/visual-plans/<slug>/
-├── plan.mdx
-├── canvas.mdx                 optional UI/product canvas
-├── visual-explainer.json      manifest
-├── plan-state.json            local reviewer state
-├── comments.json              local comment threads
-├── agent-handoff.json         generated after approval
-├── agent-handoff.md           generated after approval
+├── plan.mdx                   the plan and its review
+├── agent-handoff.json         written after approval
+├── agent-handoff.md           written after approval
 └── dist/
-    ├── index.html             interactive review page
-    └── static-export.html     portable read-only export
+    ├── index.html             rendered page
+    └── static-export.html     one read-only file that works offline
 ```
 
-The browser page supports:
+Open it with `muse open .agents/visual-plans/<slug>`. Any part can sit next to any other: summaries, decisions, diagrams, diffs, wireframes, questions, checklists and approval.
 
-- persisted reviewer answers,
-- checklist state,
-- approval and needs-revision controls,
-- Mermaid diagrams with zoom/pan/expand,
-- light/dark theme toggle,
-- static export for sharing without the local bridge.
+Plans written for older Muse versions need a small edit. `canvas.mdx`, `visual-explainer.json` and the old part names stop the render with a message that says what to write instead.
 
-The review bridge binds to `127.0.0.1` only and prints its real URL (`http://127.0.0.1:<port>/`). With no port argument it picks a free port; if a requested port is busy it falls back to a free one. Every request must carry a loopback `Host` header (`127.0.0.1`, `localhost`, `[::1]` on the server's port); anything else gets 403, which blocks DNS rebinding. Every mutating request must also send `Content-Type: application/json` and an `Origin` header that exactly matches the bridge's loopback origin; a missing, foreign, or opaque (`null`) `Origin` is rejected with 403. CLI clients must set `Origin: http://127.0.0.1:<port>` themselves. `Wireframe` and `StateGallery` bodies are checked against an inert-HTML allowlist when the plan loads: no scripts, embedded documents, event handlers, `data:` or `javascript:` links, or `url()` in styles.
-
-Review mutations and approval publication are atomic against concurrent live `muse` processes: an OS-backed file lock serializes writers, and one pointer replacement publishes a complete state/handoff generation. This is a live-process atomicity guarantee, not crash durability. `muse` does not `fsync` files or directories, so power loss or an OS crash may still lose the latest filesystem writes; the next operation revalidates the surviving generation before using it.
+The review server listens on `127.0.0.1` only, at a private address that changes every time. Requests with another `Host` header are refused, and saving also needs the page's own `Origin`. Two reviewers cannot overwrite each other: a save on a changed file is refused. Saves are atomic between running `muse` processes, but `muse` does not force data to disk, so a power cut can still lose the last save. `Wireframe` accepts only inert HTML, with no scripts and no embedded pages.
 
 ## Development stack
 
 muse uses **Vite+ as the project toolchain** with **Bun as the underlying package manager**.
 
 - `vp install` installs dependencies through Bun because `packageManager` is pinned to `bun@1.3.14`.
-- `vp build` runs the Vite+ production build.
 - `vp run test` runs the existing Bun test suite.
-- `vp run visual-plan:build` builds the interactive plan shell.
-- `vp run visual-plan:render <plan-dir>` renders a plan folder.
+- `vp run visual-plan:build` rebuilds the installed-plugin runtime.
+- `vp run visual-plan:render <plan-dir>` renders a plan.
 - `vp run visual-plan:serve <plan-dir> [port]` serves a local review page.
 
 ```bash
@@ -272,9 +259,9 @@ plugins/Muse/
 ├── commands/                           command prompts
 └── skills/do-muse/
     ├── SKILL.md                        skill instructions
-    ├── references/                     design, Mermaid, MDX, state docs
+    ├── references/                     design, Mermaid and MDX docs
     ├── templates/                      HTML templates
-    ├── tools/interactive-plan/         renderer, server, state, handoff code
+    ├── tools/interactive-plan/         renderer, review server, handoff code
     └── scripts/share.sh                Vercel share helper
 configs/                                harness-specific guidance
 tests/fixtures/interactive-plans/       reproducible review-page fixtures
@@ -286,17 +273,17 @@ AGENTS.md                               agent-facing repository guide
 
 Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The short version:
 
-- use Vite+ commands (`vp install`, `vp run`, `vp build`),
+- use Vite+ commands (`vp install`, `vp run`),
 - keep Bun as the underlying package manager,
 - preserve vanilla HTML/CSS/TypeScript boundaries,
 - keep React on the server and out of the browser,
 - render visual behavior in browser before claiming it works,
-- update the component-library fixture when adding or changing components.
+- run `vp run registry:gen` when adding or changing components.
 
 ## Limitations
 
 - Generated HTML is portable, but auto-opening depends on the harness, browser access, and sandbox rules.
-- Mermaid 13.0.0 is inlined into any exported or served plan page that contains a diagram, so diagrams render offline. Pages without a diagram carry no Mermaid bytes. The page keeps a readable source fallback if rendering fails.
+- `Mermaid` diagrams are drawn while rendering, so pages work offline and carry no diagram library. Syntax the renderer does not support shows the diagram source instead. Slide decks still load Mermaid from a CDN.
 - The optional share helper uses Vercel CLI and requires a one-time `vercel login`.
 - Visual quality depends on the model following the skill’s design rules; the component-library fixture exists so regressions are easier to see.
 

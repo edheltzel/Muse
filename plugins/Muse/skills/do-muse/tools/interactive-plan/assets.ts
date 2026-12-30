@@ -1,4 +1,4 @@
-import { copyFile, cp, mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export interface FontAsset {
@@ -76,21 +76,10 @@ export const MERMAID_SHA256 = "bf855332d909c8a5ec994c173e012110dea009ff1fc5d562c
 const sourceAssetDir = join(import.meta.dir, "assets");
 const latinUnicodeRange = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD";
 
-export async function mermaidRuntimeScript(): Promise<string> {
-  const [source, license] = await Promise.all([
-    readFile(join(sourceAssetDir, "mermaid.min.js"), "utf8"),
-    readFile(join(sourceAssetDir, "notices", `mermaid-${MERMAID_VERSION}-LICENSE.txt`), "utf8"),
-  ]);
-  const notice = `/*! Mermaid ${MERMAID_VERSION}\n${license.replaceAll("*/", "* /")}*/\n`;
-  return `<script>${(notice + source).replaceAll("</script", "<\\/script")}</script>`;
-}
-
-export async function fontFaceCss(staticMode: boolean): Promise<string> {
+export async function fontFaceCss(): Promise<string> {
   return (await Promise.all(FONT_ASSETS.map(async (asset) => {
-    const source = staticMode
-      ? `data:font/woff2;base64,${(await readFile(join(sourceAssetDir, asset.filename))).toString("base64")}`
-      : `/assets/${asset.filename}`;
-    return `@font-face { font-family: "${asset.family}"; font-style: normal; font-display: swap; font-weight: ${asset.weight}; src: url("${source}") format("woff2"); unicode-range: ${latinUnicodeRange}; }`;
+    const data = (await readFile(join(sourceAssetDir, asset.filename))).toString("base64");
+    return `@font-face { font-family: "${asset.family}"; font-style: normal; font-display: swap; font-weight: ${asset.weight}; src: url("data:font/woff2;base64,${data}") format("woff2"); unicode-range: ${latinUnicodeRange}; }`;
   }))).join("\n");
 }
 
@@ -126,17 +115,4 @@ export async function readFontNotices(): Promise<FontNotice[]> {
     ...metadata,
     text: await readFile(join(sourceAssetDir, notice), "utf8"),
   })));
-}
-
-export async function copyFontAssets(distDir: string): Promise<void> {
-  const outputDir = join(distDir, "assets");
-  await mkdir(outputDir, { recursive: true });
-  await Promise.all([
-    ...FONT_ASSETS.map((asset) => copyFile(join(sourceAssetDir, asset.filename), join(outputDir, asset.filename))),
-    cp(join(sourceAssetDir, "notices"), join(outputDir, "notices"), { recursive: true }),
-  ]);
-}
-
-export function isFontAsset(filename: string): boolean {
-  return FONT_ASSETS.some((asset) => asset.filename === filename);
 }

@@ -1,7 +1,4 @@
-import { join } from "node:path";
-import { type AgentHandoff, type ReviewState, assertApprovedHandoffReady, validateAgentHandoff } from "./schema";
-import { type LoadedPlanFolder } from "./mdx-loader";
-import { splitLines } from "./shared";
+import { type AgentHandoff, validateAgentHandoff } from "./schema";
 
 const MARKDOWN_STRUCTURAL_CHARACTER = /[\\\u0000-\u001f\u007f-\u00a0<>&#*_`\[\]()!|]/g;
 
@@ -14,34 +11,6 @@ export function encodeMarkdownText(value: unknown): string {
 
 export function decodeMarkdownText(value: string): string {
   return value.replace(/\\u([0-9a-f]{4})/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
-}
-
-function collectBlockLines(plan: LoadedPlanFolder): Record<string, string[]> {
-  const linesByType: Record<string, string[]> = {};
-  for (const block of plan.plan.blocks) {
-    const lines = splitLines(block.body);
-    if (lines.length) (linesByType[block.type] ??= []).push(...lines);
-  }
-  return linesByType;
-}
-
-export function generateAgentHandoff(plan: LoadedPlanFolder, state: ReviewState): AgentHandoff {
-  const errors = assertApprovedHandoffReady(state);
-  if (errors.length) throw new Error(errors.join("\n"));
-  const blockLines = collectBlockLines(plan);
-  return {
-    status: "approved",
-    planSlug: plan.manifest.slug,
-    planPath: join(plan.rootDir, plan.manifest.entry),
-    approvedAt: state.approvedAt ?? new Date().toISOString(),
-    approvedScope: blockLines.ImplementationTimeline ?? [],
-    decisions: blockLines.DecisionMatrix ?? [],
-    answers: state.answers,
-    implementationEntry: join(plan.rootDir, plan.manifest.entry),
-    approvalDigest: state.approvalDigest!,
-    verification: blockLines.Checklist ?? [],
-    openRisks: blockLines.RiskRegister ?? [],
-  };
 }
 
 export function parseAgentHandoffMarkdown(source: string): AgentHandoff {
