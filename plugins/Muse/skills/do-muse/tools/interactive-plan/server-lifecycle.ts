@@ -7,9 +7,11 @@ import { join } from "node:path";
 import type { Reported } from "./delivery";
 import { acquirePlanLock } from "./plan-lock";
 import { isPlainObject } from "./review-layer";
-import { hostReviews, type OpenDocument, type ReviewHost, type Waited } from "./review-host";
+import { hostReviews, type LocalHost, type OpenDocument, type ReviewHost, type Waited } from "./review-host";
 import { reply } from "./review-session";
 
+/** The usual port. What a browser remembers, such as seen sections, belongs to an address, so it should not change. */
+const PORT = 7376;
 const IDLE_MS = 30 * 60_000;
 /** One request waits this long at most, so no layer in between can time it out. */
 const POLL_MS = 20_000;
@@ -151,7 +153,7 @@ export async function runServer(): Promise<void> {
     await host.close(true);
     process.exit(0);
   };
-  const host = hostReviews(0, async (request, pathname) => {
+  const serve = (port: number) => hostReviews(port, async (request, pathname) => {
     if (!pathname.startsWith("/control/")) return undefined;
     // Pages send an Origin. Only the command line may control the server.
     if (request.method !== "POST" || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
@@ -176,6 +178,12 @@ export async function runServer(): Promise<void> {
       return reply(error instanceof Error ? error.message : String(error), 400);
     }
   });
+  let host: LocalHost;
+  try {
+    host = serve(PORT);
+  } catch {
+    host = serve(0);
+  }
   const timer = setInterval(() => { if (host.idleMs() >= idleMs) void stop(); }, Math.min(30_000, idleMs / 4));
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

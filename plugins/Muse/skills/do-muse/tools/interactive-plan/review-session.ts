@@ -6,6 +6,8 @@ import { saveFeedback, version, type Feedback, type ReviewedPage, type SavedFeed
 import { eventStreams, watchFile } from "./live-file";
 import type { ChatMessage } from "./live-chat";
 import { planParseError } from "./mdx-loader";
+import { diffVersions } from "./revision-diff";
+import { listVersions, readVersion } from "./revisions";
 import { pageFormat, renderPages } from "./render-page";
 import type { ReviewItem } from "./review-readiness";
 
@@ -69,6 +71,14 @@ export async function createReview(file: string, cwd: string, { send, agent, say
     (current) => ({ version: current.version }),
     (error: unknown) => ({ error: planParseError(error, file, 0).message }),
   );
+  /** A saved version by its number, or the file as it is. */
+  const textOf = async (which: string | null) => (which === "now" ? (await page()).source : (await readVersion(file, Number(which))).text);
+  const read: Record<string, (query: URLSearchParams) => Promise<Response>> = {
+    "/prompt": async () => reply(feedbackPrompt(file, (await page()).items), 200),
+    "/versions": async () => reply(JSON.stringify(await listVersions(file)), 200, "application/json"),
+    "/compare": async (query) => reply(JSON.stringify(diffVersions(await textOf(query.get("from")), await textOf(query.get("to")), format)), 200, "application/json"),
+    "/version": async (query) => reply((await renderPages({ source: await textOf(query.get("number")), format, path: file, design: { cwd } })).staticExport, 200, "text/html; charset=utf-8"),
+  };
   const path = "/review/" + randomUUID();
   let writing = false;
   let approved = false;
@@ -94,13 +104,13 @@ export async function createReview(file: string, cwd: string, { send, agent, say
     openPages: streams.count,
     close,
     async fetch(request, host) {
-      const { pathname } = new URL(request.url);
+      const { pathname, searchParams } = new URL(request.url);
       const route = pathname.slice(path.length);
-      if (!pathname.startsWith(path) || !["", "/events", "/prompt", "/chat"].includes(route)) return reply(null, 404);
+      if (!pathname.startsWith(path) || !(["", "/events", "/chat"].includes(route) || Object.hasOwn(read, route))) return reply(null, 404);
       try {
         if (route && route !== "/chat") {
           if (request.method !== "GET") return reply(null, 404);
-          if (route === "/prompt") return reply(feedbackPrompt(file, (await page()).items), 200);
+          if (Object.hasOwn(read, route)) return await read[route](searchParams);
           host.timeout(request, 0);
           return streams.open({ ...(await state()), agent: agentState(), chat: messages() });
         }

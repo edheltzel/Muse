@@ -1,5 +1,6 @@
 import { INTENTS } from "./review-data";
 import { chatScript } from "./live-chat";
+import { versionPanel, versionScript, versionStyles } from "./version-client";
 import { INTENT_LABELS } from "./review-render";
 
 const kindFields = `<div class="muse-feedback__meta">
@@ -24,6 +25,7 @@ ${kindFields}
 <button type="button" class="btn" data-copy-feedback>Copy open comments as a prompt</button> <span role="status" data-copied></span>
 <ol data-sends></ol>
 </div>
+${versionPanel}
 <p role="status" data-result></p>
 </section>
 <div class="muse-passage muse-feedback" popover="manual" role="dialog" aria-label="Comment on the selected passage">
@@ -74,6 +76,7 @@ export const feedbackStyles = `.muse-feedback:not([popover]) { margin-block: 2re
 .muse-chat textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: .6rem; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r); }
 .muse-chat button { min-height: 44px; margin-block: 8px; }
 .muse-chat form p { margin: 4px 0 0; }
+${versionStyles}
 .muse-delivery { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .muse-delivery h3 { margin: 0 0 8px; }
 .muse-delivery pre { overflow-x: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); font-family: var(--font-mono); font-size: 13px; }
@@ -356,6 +359,7 @@ ${chatScript}
         result.textContent = 'Review sent.';
         find('overall').value = '';
         await refresh();
+        await listVersions().catch(() => {});
       }
       return true;
     } catch (error) {
@@ -503,6 +507,8 @@ ${chatScript}
     const lines = { block: figure.dataset.blockId, from: all.indexOf(inside[0]), to: all.indexOf(inside.at(-1)) };
     return { quote: inside.map(line => textNodes(line).map(node => node.data).join('').replace(/\\n$/, '')).join('\\n'), range, lines };
   }
+  ${versionScript}
+
   function passageOf(range) {
     const code = linesOf(range);
     if (code) return code;

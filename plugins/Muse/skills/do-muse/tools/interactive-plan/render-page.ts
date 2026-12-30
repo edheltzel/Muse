@@ -152,7 +152,7 @@ export async function renderPages(input: Omit<PageInput, "staticMode">): Promise
 ${styles}
 <script>${themeScript}</script>
 </head>
-<body${input.reviewVersion ? ` data-watch="${escapeHtml(watchCommand(resolve(path)))}" data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(ready))}"` : ""}>
+<body${input.reviewVersion ? ` data-document="${new Bun.CryptoHasher("sha256").update(resolve(path)).digest("hex").slice(0, 16)}" data-watch="${escapeHtml(watchCommand(resolve(path)))}" data-version="${escapeHtml(input.reviewVersion)}" data-readiness="${escapeHtml(JSON.stringify(ready))}"` : ""}>
 <div class="column muse-page">
 <header class="muse-page__head"><p class="eyebrow">Muse</p>${input.reviewVersion ? chatButton : ""}<button type="button" class="btn" data-theme-toggle aria-pressed="false" hidden>Dark theme</button></header>
 <main class="muse-page__doc"><article class="doc">${content}</article></main>

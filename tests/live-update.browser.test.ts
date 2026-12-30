@@ -35,7 +35,7 @@ async function withPage(run: (page: Page, file: string) => Promise<void>): Promi
   });
 }
 
-const top = (page: Page, text: string) => page.evaluate((title) => Math.round([...document.querySelectorAll("h2")].find((node) => node.textContent === title)!.getBoundingClientRect().top), text);
+const top = (page: Page, text: string) => page.evaluate((title) => Math.round([...document.querySelectorAll("h2")].find((node) => node.firstChild?.textContent === title)!.getBoundingClientRect().top), text);
 const seeText = (page: Page, text: string) => page.waitForFunction((part) => document.querySelector("article")!.textContent!.includes(part), {}, text);
 const sameDocument = (page: Page) => page.evaluate(() => (window as any).sameDocument === true);
 
@@ -44,7 +44,7 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     await withPage(async (page, file) => {
       await page.type("[data-message]", "Half a comment");
       await page.type('[data-answer="owner"]', "An");
-      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Section 15")!.scrollIntoView({ behavior: "instant" }));
+      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.firstChild?.textContent === "Section 15")!.scrollIntoView({ behavior: "instant" }));
       const before = await top(page, "Section 15");
       const edits: [string, (n: number) => string][] = [
         ["above", (n) => (n === 3 ? "\n\nAdded above.\n\n- one\n- two\n" : "")],
@@ -144,8 +144,8 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     await withPage(async (page, file) => {
       await writeFile(file, skeleton);
       await page.waitForFunction(() => document.querySelectorAll(".muse-pending").length === 3);
-      const place = () => page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Ready 2")!.getBoundingClientRect().top);
-      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Ready 2")!.scrollIntoView({ behavior: "instant" }));
+      const place = () => page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.firstChild?.textContent === "Ready 2")!.getBoundingClientRect().top);
+      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.firstChild?.textContent === "Ready 2")!.scrollIntoView({ behavior: "instant" }));
       const before = await place();
       for (const [done, n] of [3, 1, 2].entries()) {
         expect(await page.$eval("[data-blockers]", (node) => node.textContent)).toContain(`Not written yet: Part ${n}`);
@@ -154,7 +154,7 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
         await page.waitForFunction((left) => document.querySelectorAll(".muse-pending").length === left, {}, 2 - done);
         expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(2);
       }
-      expect(await page.$$eval("h2", (nodes) => nodes.map((node) => node.textContent).filter((title) => /^(Part|Ready)/.test(title!)))).toEqual(["Part 1", "Ready 1", "Part 2", "Ready 2", "Part 3"]);
+      expect(await page.$$eval("h2", (nodes) => nodes.map((node) => node.firstChild!.textContent).filter((title) => /^(Part|Ready)/.test(title!)))).toEqual(["Part 1", "Ready 1", "Part 2", "Ready 2", "Part 3"]);
       await page.waitForFunction(() => !(document.querySelector("[data-approve]") as HTMLButtonElement).disabled);
     });
   }, 25000);
@@ -206,7 +206,7 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     await withPage(async (page, file) => {
       await page.type("[data-message]", "Half a comment");
       await page.type('[data-answer="owner"]', "An");
-      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Section 15")!.scrollIntoView({ behavior: "instant" }));
+      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.firstChild?.textContent === "Section 15")!.scrollIntoView({ behavior: "instant" }));
       const before = await top(page, "Section 15");
       await writeFile(file, source(sections()) + "\n<Mermaid caption=\"Flow\" source={`flowchart LR\n  A --> B`} />\n");
       await page.waitForFunction(() => document.querySelector("[data-muse-diagram-root]") && !(window as any).sameDocument);
