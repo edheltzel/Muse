@@ -1,6 +1,8 @@
 import { collectHtmlIds } from "./schema";
 import { extractRoughdraftReviewIndex, type RfmReviewItem } from "../../../../vendor/rfm/src/index";
 import { escapeHtml } from "./components";
+import type { Intent } from "./review-data";
+import type { ReviewItem } from "./review-readiness";
 import { liftReviewLayer, type LiftedReviewLayer, type ReviewSpan } from "./review-layer";
 
 export const reviewStyles = `
@@ -11,6 +13,7 @@ export const reviewStyles = `
 .muse-review-summary-list { list-style: none; padding: 0; }
 .muse-review-summary-list > li { display: flex; gap: 1rem; border-top: 1px solid var(--line); padding-block: 1rem; }
 .muse-review-summary-list > li > div { min-width: 0; overflow-wrap: anywhere; }
+.muse-review-meaning { margin: .25rem 0; color: var(--muted); font-size: .9em; }
 .muse-review-ins { color: var(--ok); }
 .muse-review-del { color: var(--stop); }
 `;
@@ -48,6 +51,8 @@ export interface ReviewLayerView {
   threads: ReviewThread[];
   threadOf: Map<RfmReviewItem, ReviewThread>;
   warnings: string[];
+  /** Set by the document page, which shows what each thread means for approval. */
+  items?: ReviewItem[];
 }
 
 const RAW_TEXT_ELEMENTS = ["pre", "code", "script", "style", "textarea", "title"];
@@ -128,7 +133,7 @@ function reviewableItems(text: string, lifted: LiftedReviewLayer): { marks: Revi
   return { marks, items: index.items.filter((item) => live.has(item) || item.offset >= endmatterStart) };
 }
 
-const ENDMATTER_KEY = /^(?:answers|checklist):/m;
+const ENDMATTER_KEY = /^(?:answers|checklist|muse):/m;
 
 function mayHoldReviewData(text: string): boolean {
   return hasReviewMarkSyntax(text) || text.includes("comments:") || ENDMATTER_KEY.test(text);
@@ -276,6 +281,15 @@ export function resolveReviewMarks(html: string, view: ReviewLayerView | undefin
   });
 }
 
+export const INTENT_LABELS: Record<Intent, string> = {
+  issue: "Issue",
+  suggestion: "Suggestion",
+  question: "Question",
+  nitpick: "Nitpick",
+  todo: "To do",
+  praise: "Praise",
+};
+
 function plural(count: number, one: string, many: string): string {
   return count ? `${count} ${count === 1 ? one : many}` : "";
 }
@@ -285,11 +299,15 @@ export function reviewSummaryHtml(view: ReviewLayerView | undefined, prefix: str
   const rows = view.threads.map((thread) => {
     const notes = [thread.root, ...thread.replies].map(noteHtml).join("");
     const label = escapeHtml(thread.root.anchorText ?? `Line ${thread.root.line}`);
+    const item = view.items?.[thread.number - 1];
+    const effect = item?.status === "open" ? item.blocks ? "Blocks approval" : "Doesn't block approval" : "Resolved";
+    const meaning = item ? `<p class="muse-review-meaning">${INTENT_LABELS[item.intent]}. ${effect}.</p>` : "";
+    const blocks = item?.status === "open" ? ` data-blocks="${item.blocks}"` : "";
     const target = `${prefix}-mark-${thread.number}`;
     const quote = renderedHtml.includes(`id="${target}"`)
       ? `<a class="muse-review-quote" href="#${target}">${label}</a>`
       : `<span class="muse-review-quote">${label}</span>`;
-    return `<li data-review-summary="${escapeHtml(thread.root.id)}"><span class="muse-review-summary-number">${thread.number}</span><div>${quote}${warningsHtml(thread.warnings)}${notes}</div></li>`;
+    return `<li data-review-summary="${escapeHtml(thread.root.id)}"${blocks}><span class="muse-review-summary-number">${thread.number}</span><div>${quote}${meaning}${warningsHtml(thread.warnings)}${notes}</div></li>`;
   }).join("");
   const suggestions = view.threads.filter((thread) => thread.root.kind === "suggestion").length;
   const counts = [plural(view.threads.length - suggestions, "comment", "comments"), plural(suggestions, "suggestion", "suggestions")].filter(Boolean).join(", ");

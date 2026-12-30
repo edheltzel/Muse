@@ -1,24 +1,41 @@
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { appendRoughdraftDocumentComment, extractRoughdraftReviewIndex, markRoughdraftResolved, validateRoughdraftMarkdown } from "../../../../vendor/rfm/src/index";
 import type { ReviewParts } from "../../../../components/review-context";
+import { formatAgentHandoffMarkdown } from "./handoff";
+import { parseFrontmatter } from "./mdx-loader";
 import { acquirePlanLock } from "./plan-lock";
-import { editWithoutMuseData, setReviewValue } from "./review-data";
+import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setReviewValue, type CommentMeta } from "./review-data";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
-import { hasReviewMarkSyntax, reviewableIds } from "./review-render";
+import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
+import { hasReviewMarkSyntax, prepareReview, reviewableIds } from "./review-render";
 import { appendMuseReply } from "./review-write";
+import { validateAgentHandoff, type AgentHandoff } from "./schema";
 
 export function version(text: string) {
   return new Bun.CryptoHasher("sha256").update(text).digest("hex");
 }
 
 export interface Feedback {
-  action: "comment" | "suggest" | "reply" | "resolve" | "done" | "answer" | "check";
+  action: "comment" | "suggest" | "reply" | "resolve" | "block" | "answer" | "check" | "approve" | "done";
   message: string;
   selection?: string;
   targetId?: string;
+  intent?: string;
+  blocks?: boolean;
   version: string;
+}
+
+export type Outcome = "approved" | "approved_with_notes" | "changes_requested";
+
+export interface SavedFeedback {
+  fileVersion: string;
+  summary: ReturnType<typeof extractRoughdraftReviewIndex>["summary"];
+  items: ReviewItem[];
+  readiness: Readiness;
+  outcome?: Outcome;
+  handoff?: { json: string; markdown: string };
 }
 
 function applyValue(text: string, { action, targetId, message }: Feedback, parts: ReviewParts) {
@@ -34,21 +51,28 @@ function applyValue(text: string, { action, targetId, message }: Feedback, parts
   return setReviewValue(text, "answers", question.id, answer || undefined);
 }
 
-function applyFeedback(text: string, file: string, input: Feedback) {
+function setMeta(text: string, id: string, change: CommentMeta) {
+  const meta = readCommentMeta(text);
+  const { intent, blocks } = { ...(Object.hasOwn(meta, id) ? meta[id] : {}), ...change };
+  const saved = { ...(intent ? { intent } : {}), ...(blocks === false ? { blocks } : {}) };
+  return setReviewValue(text, "muse", id, Object.keys(saved).length ? saved : undefined);
+}
+
+function applyMark(text: string, file: string, input: Feedback, id: string) {
   const { action, targetId, selection } = input;
   const message = input.message.trim();
   const format = reviewSourceFormat(file);
   const author = "Reviewer";
   const at = new Date().toISOString();
-  const id = "c" + randomUUID().replaceAll("-", "");
+  const overall = action === "done" || action === "approve";
   if ((action === "resolve" || action === "reply") && targetId && !reviewableIds(text, file).has(targetId)) {
     throw new Error("The target is not a review comment in this document.");
   }
   if (action === "resolve" && targetId) return markRoughdraftResolved(text, { targetId });
-  if (action === "done" && !message) return text;
+  if (overall && !message) return text;
   if (!message) throw new Error("Enter feedback first.");
   if (action === "reply" && targetId) return appendMuseReply(text, { parentId: targetId, message, id, author, at }, format);
-  if (action === "done" || (action === "comment" && !selection)) {
+  if (overall || (action === "comment" && !selection)) {
     return appendRoughdraftDocumentComment(text, { message, author, at, id });
   }
   if (!selection || (action !== "comment" && action !== "suggest")) throw new Error("Select a passage first.");
@@ -68,33 +92,114 @@ function applyFeedback(text: string, file: string, input: Feedback) {
   return next;
 }
 
-export async function saveFeedback(file: string, input: Feedback, parts: ReviewParts) {
+function applyFeedback(text: string, file: string, input: Feedback, parts: ReviewParts) {
+  const { action, targetId, intent } = input;
+  if (action === "answer" || action === "check") return applyValue(text, input, parts);
+  if (action === "block") {
+    if (!targetId || !reviewableIds(text, file).has(targetId)) throw new Error("The target is not a review comment in this document.");
+    return setMeta(text, targetId, { blocks: input.blocks !== false });
+  }
+  if (intent !== undefined && !isIntent(intent)) throw new Error("Unknown kind of comment.");
+  const id = "c" + randomUUID().replaceAll("-", "");
+  const next = editWithoutMuseData(text, (bare) => applyMark(bare, file, input, id));
+  if (next === text || action === "reply" || action === "resolve") return next;
+  return setMeta(next, id, { intent: action === "comment" && isIntent(intent) ? intent : undefined, blocks: action !== "approve" && input.blocks !== false });
+}
+
+/** `plan.md` and `plan.mdx` own `agent-handoff.*`; other files get their own name. */
+export function handoffPaths(file: string) {
+  const stem = basename(file, extname(file));
+  const base = join(dirname(file), stem === "plan" ? "agent-handoff" : stem + ".agent-handoff");
+  return { json: base + ".json", markdown: base + ".md" };
+}
+
+async function existing(path: string): Promise<string | undefined> {
+  try {
+    if ((await lstat(path)).isDirectory()) throw new Error(`Cannot approve: ${path} is a folder.`);
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function createHandoff(file: string, text: string, items: ReviewItem[], parts: ReviewParts): AgentHandoff {
+  const { frontmatter } = parseFrontmatter(text);
+  const handoff: AgentHandoff = {
+    status: "approved",
+    planSlug: frontmatter.slug || basename(file, extname(file)),
+    planPath: file,
+    approvedAt: new Date().toISOString(),
+    approvedScope: [],
+    decisions: [],
+    answers: readReviewData(text).answers,
+    implementationEntry: file,
+    approvalDigest: version(text),
+    verification: parts.checks.map((item) => item.label),
+    openRisks: [],
+    notes: items.filter((item) => item.status === "open").map((item) =>
+      `${item.intent}${item.anchor ? ` on "${item.anchor}"` : ""}: ${item.text}`),
+  };
+  const errors = validateAgentHandoff(handoff);
+  if (errors.length) throw new Error(errors.join("\n"));
+  return handoff;
+}
+
+export async function saveFeedback(file: string, input: Feedback, parts: ReviewParts): Promise<SavedFeedback> {
   const dir = dirname(file);
   const lock = await acquirePlanLock(dir);
+  const replace = async (path: string, text: string, mode: number, check?: () => Promise<void>) => {
+    const temp = join(dir, ".muse-" + randomUUID());
+    try {
+      await writeFile(temp, text, { flag: "wx", mode });
+      await lock.assertOwned();
+      await check?.();
+      await rename(temp, path);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  };
   try {
     const stat = await lstat(file);
     if (!stat.isFile() || stat.nlink !== 1) throw new Error("Review requires a regular, unlinked file.");
     const bytes = await readFile(file);
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (version(text) !== input.version) throw new Error("File changed. Reload before submitting feedback.");
-    const next = input.action === "answer" || input.action === "check"
-      ? applyValue(text, input, parts)
-      : editWithoutMuseData(text, (bare) => applyFeedback(bare, file, input));
+    const next = applyFeedback(text, file, input, parts);
     const validation = validateRoughdraftMarkdown(next);
     if (!validation.ok) throw new Error(validation.errors[0].message);
     liftReviewLayer(next, file);
+    const items = reviewItems(prepareReview(next, reviewSourceFormat(file)).view?.threads ?? [], readCommentMeta(next));
+    const ready = readiness(items, parts, readReviewData(next));
+    if (input.action === "approve" && ready.blockers.length) throw new Error("Cannot approve yet. " + ready.blockers.join(". ") + ".");
+    const mode = stat.mode & 0o777;
+    const paths = handoffPaths(file);
+    const previous = input.action === "approve" ? { json: await existing(paths.json), markdown: await existing(paths.markdown) } : undefined;
     if (text !== next) {
-      const temp = join(dir, ".muse-" + randomUUID());
-      try {
-        await writeFile(temp, next, { flag: "wx", mode: stat.mode & 0o777 });
-        await lock.assertOwned();
+      await replace(file, next, mode, async () => {
         if (!(await readFile(file)).equals(bytes)) throw new Error("File changed. Reload before submitting feedback.");
-        await rename(temp, file);
-      } finally {
-        await rm(temp, { force: true });
-      }
+      });
     }
-    return { fileVersion: version(next), summary: extractRoughdraftReviewIndex(next).summary };
+    const saved: SavedFeedback = { fileVersion: version(next), summary: extractRoughdraftReviewIndex(next).summary, items, readiness: ready };
+    if (previous) {
+      const handoff = createHandoff(file, next, items, parts);
+      try {
+        await replace(paths.json, JSON.stringify(handoff, null, 2) + "\n", mode);
+        await replace(paths.markdown, formatAgentHandoffMarkdown(handoff), mode);
+      } catch (error) {
+        // One handoff file without the other would read as an approval.
+        for (const key of ["json", "markdown"] as const) {
+          if (previous[key] === undefined) await rm(paths[key], { force: true });
+          else await replace(paths[key], previous[key], mode);
+        }
+        throw error;
+      }
+      saved.outcome = ready.notes ? "approved_with_notes" : "approved";
+      saved.handoff = paths;
+    } else if (input.action === "done" && items.some((item) => item.status === "open" && item.blocks)) {
+      saved.outcome = "changes_requested";
+    }
+    return saved;
   } finally {
     await lock.release();
   }
