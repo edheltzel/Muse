@@ -8,4 +8,5 @@
 .muse-diagram-view .diagram-dark, [data-theme="dark"] .muse-diagram-view .diagram-light { display: none; }
 [data-theme="dark"] .muse-diagram-view .diagram-dark { display: block; }
 .muse-diagram.is-expanded { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; padding: 16px; background: var(--panel); }
+@media print { .muse-diagram.is-expanded { position: relative; inset: auto; padding: 0; } }
 .muse-diagram.is-expanded .muse-diagram-view { flex: 1; min-height: 0; max-height: none; }

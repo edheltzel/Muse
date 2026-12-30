@@ -22,9 +22,7 @@
   - Event delegation: Mermaid zoom and table scroll don't trigger slide nav
   - prefers-reduced-motion respected
 -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style data-muse-inline="fonts"></style>
 <style data-muse-inline="diagram-viewer"></style>
 <style>
   /* ============ THEME: DESIGN.md Poncho ============ */
@@ -354,11 +352,6 @@
   }
   .muse-diagram-view .mermaid { display: grid; min-width: 100%; min-height: 100%; width: max-content; place-items: center; }
 
-  .mermaid .nodeLabel { color: var(--text) !important; }
-  .mermaid .edgeLabel { color: var(--text-dim) !important; background-color: var(--bg) !important; }
-  .mermaid .edgeLabel rect { fill: var(--bg) !important; }
-  .slide--diagram .mermaid .nodeLabel { font-size: 18px !important; }
-  .slide--diagram .mermaid .edgeLabel { font-family: var(--font-mono) !important; font-size: 14px !important; }
   .slide--diagram .mermaid .node rect,
   .slide--diagram .mermaid .node circle,
   .slide--diagram .mermaid .node polygon { stroke-width: 2px; }
@@ -554,6 +547,26 @@
     .slide--split .slide__panels { grid-template-columns: 1fr; }
     .slide--dashboard .slide__kpis { grid-template-columns: repeat(2, 1fr); }
   }
+
+  /* ============ LINK TO ONE SLIDE WITHOUT CONTROLS: #slide-<name>.only ============ */
+  :root.only :is(.deck-progress, .deck-dots, .deck-counter, .deck-hints, .muse-diagram-tools) { display: none; }
+  :root.only .slide { opacity: 1; transform: none; transition: none; }
+
+  /* ============ PRINT: ONE SLIDE ON EACH PAGE ============ */
+  @page { size: 1280px 720px; margin: 0; }
+  @media print {
+    html, body, .deck { height: auto; overflow: visible; }
+    .slide {
+      height: 720px; break-after: page; break-inside: avoid;
+      opacity: 1 !important; transform: none !important; transition: none !important;
+      print-color-adjust: exact; -webkit-print-color-adjust: exact; background-color: var(--bg);
+    }
+    .slide:last-child { break-after: auto; }
+    .deck-progress, .deck-dots, .deck-counter, .deck-hints, .muse-diagram-tools:not([hidden]) { display: none; }
+    .muse-diagram-view { overflow: hidden; }
+    .muse-diagram-view .mermaid { display: block; width: 100%; height: 100%; }
+    .muse-diagram-view svg { width: 100% !important; height: 100% !important; max-width: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -561,7 +574,7 @@
 <div class="deck">
 
   <!-- SLIDE 1: TITLE -->
-  <section class="slide slide--title">
+  <section class="slide slide--title" id="slide-title">
     <svg class="slide__decor" style="top:0;right:0;" width="120" height="120" viewBox="0 0 120 120">
       <line x1="120" y1="0" x2="120" y2="40" stroke="var(--accent)" stroke-width="2" opacity="0.15"/>
       <line x1="80" y1="0" x2="120" y2="0" stroke="var(--accent)" stroke-width="2" opacity="0.15"/>
@@ -580,7 +593,7 @@
   </section>
 
   <!-- SLIDE 2: SECTION DIVIDER -->
-  <section class="slide slide--divider">
+  <section class="slide slide--divider" id="slide-problem">
     <span class="slide__number">01</span>
     <div>
       <h2 class="slide__heading">The Problem</h2>
@@ -589,7 +602,7 @@
   </section>
 
   <!-- SLIDE 3: CONTENT (left-heavy asymmetric) -->
-  <section class="slide slide--content">
+  <section class="slide slide--content" id="slide-current-state">
     <div class="slide__inner">
       <div>
         <p class="slide__label">Current State</p>
@@ -613,7 +626,7 @@
   </section>
 
   <!-- SLIDE 4: SPLIT (before/after) -->
-  <section class="slide slide--split">
+  <section class="slide slide--split" id="slide-before-after">
     <div class="slide__panels">
       <div class="slide__panel slide__panel--primary">
         <p class="slide__label">Before</p>
@@ -639,7 +652,7 @@
   </section>
 
   <!-- SLIDE 5: SECTION DIVIDER -->
-  <section class="slide slide--divider">
+  <section class="slide slide--divider" id="slide-architecture">
     <span class="slide__number">02</span>
     <div>
       <h2 class="slide__heading">Architecture</h2>
@@ -648,7 +661,7 @@
   </section>
 
   <!-- SLIDE 6: DIAGRAM -->
-  <section class="slide slide--diagram">
+  <section class="slide slide--diagram" id="slide-request-flow">
     <h2 class="slide__heading">Request Flow</h2>
     <div class="muse-diagram" data-muse-diagram-root>
       <div class="muse-diagram-tools" hidden></div>
@@ -676,7 +689,7 @@ graph LR
   </section>
 
   <!-- SLIDE 7: DASHBOARD -->
-  <section class="slide slide--dashboard">
+  <section class="slide slide--dashboard" id="slide-impact">
     <h2 class="slide__heading">Performance Impact</h2>
     <div class="slide__kpis">
       <div class="slide__kpi">
@@ -703,7 +716,7 @@ graph LR
   </section>
 
   <!-- SLIDE 8: TABLE -->
-  <section class="slide slide--table">
+  <section class="slide slide--table" id="slide-phases">
     <h2 class="slide__heading">Migration Phases</h2>
     <div class="table-wrap" style="flex:1; min-height:0; margin-top:clamp(8px,1.5vh,20px);">
       <div class="table-scroll">
@@ -722,7 +735,7 @@ graph LR
   </section>
 
   <!-- SLIDE 9: CODE -->
-  <section class="slide slide--code">
+  <section class="slide slide--code" id="slide-entry-point">
     <h2 class="slide__heading" style="text-align:center;">Edge Worker Entry Point</h2>
     <div class="slide__code-block" style="margin-top:clamp(12px,2vh,24px);">
       <span class="slide__code-filename">gateway.ts</span>
@@ -741,7 +754,7 @@ graph LR
   </section>
 
   <!-- SLIDE 10: QUOTE -->
-  <section class="slide slide--quote">
+  <section class="slide slide--quote" id="slide-principle">
     <div class="slide__quote-mark">&ldquo;</div>
     <blockquote>
       The fastest request is the one that never leaves the edge.
@@ -750,7 +763,7 @@ graph LR
   </section>
 
   <!-- SLIDE 11: FULL-BLEED -->
-  <section class="slide slide--bleed">
+  <section class="slide slide--bleed" id="slide-next-steps">
     <div class="slide__content">
       <p class="slide__label">Next Steps</p>
       <h2 class="slide__heading">Ship Shadow Mode This Week</h2>
@@ -761,12 +774,78 @@ graph LR
 </div><!-- /deck -->
 
 <script data-muse-inline="diagram-viewer"></script>
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-
+<script data-muse-inline="mermaid"></script>
+<script>
+  // SlideEngine
+  function SlideEngine(){
+    this.deck=document.querySelector('.deck');
+    this.slides=[].slice.call(document.querySelectorAll('.slide'));
+    this.current=0;
+    this.total=this.slides.length;
+    this.buildChrome();
+    this.bindEvents();
+    this.openLink();
+    this.observe();
+    this.update();
+  }
+  SlideEngine.prototype.buildChrome=function(){
+    var bar=document.createElement('div');bar.className='deck-progress';document.body.appendChild(bar);this.bar=bar;
+    var dots=document.createElement('div');dots.className='deck-dots';var self=this;
+    this.slides.forEach(function(_,i){var d=document.createElement('button');d.className='deck-dot';d.title='Slide '+(i+1);d.onclick=function(){self.goTo(i);};dots.appendChild(d);});
+    document.body.appendChild(dots);this.dots=[].slice.call(dots.children);
+    var ctr=document.createElement('div');ctr.className='deck-counter';document.body.appendChild(ctr);this.counter=ctr;
+    var hints=document.createElement('div');hints.className='deck-hints';hints.textContent='\u2190 \u2192 or scroll to navigate';document.body.appendChild(hints);this.hints=hints;
+    this.hintTimer=setTimeout(function(){hints.classList.add('faded');},4000);
+  };
+  SlideEngine.prototype.bindEvents=function(){
+    var self=this;
+    window.addEventListener('hashchange',function(){self.openLink();});
+    document.addEventListener('keydown',function(e){
+      // Keys on a drawing that has nothing to scroll would scroll the deck instead.
+      if(e.target.matches('.muse-diagram-view')&&e.target.scrollHeight<=e.target.clientHeight&&['ArrowDown','ArrowUp',' ','PageDown','PageUp','Home','End'].indexOf(e.key)>-1)e.preventDefault();
+      if(e.target.closest('.muse-diagram,.table-scroll,.code-scroll,input,textarea,[contenteditable]'))return;
+      if(['ArrowDown','ArrowRight',' ','PageDown'].indexOf(e.key)>-1){e.preventDefault();self.next();}
+      else if(['ArrowUp','ArrowLeft','PageUp'].indexOf(e.key)>-1){e.preventDefault();self.prev();}
+      else if(e.key==='Home'){e.preventDefault();self.goTo(0);}
+      else if(e.key==='End'){e.preventDefault();self.goTo(self.total-1);}
+      self.fadeHints();
+    });
+    var tY;
+    this.deck.addEventListener('touchstart',function(e){tY=e.target.closest('.muse-diagram')?null:e.touches[0].clientY;},{passive:true});
+    this.deck.addEventListener('touchend',function(e){if(tY===null)return;var dy=tY-e.changedTouches[0].clientY;if(Math.abs(dy)>50){dy>0?self.next():self.prev();}});
+  };
+  // #slide-<name> follows a slide when the deck is reordered. #slide-<number> is a position. An id wins over a number.
+  SlideEngine.prototype.openLink=function(){
+    var link=/^#slide-(.+?)(\.only)?$/.exec(decodeURIComponent(location.hash));
+    document.documentElement.classList.toggle('only',Boolean(link&&link[2]));
+    if(!link)return;
+    var named=this.slides.findIndex(function(s){return s.id==='slide-'+link[1];});
+    var i=named>-1?named:/^\d+$/.test(link[1])?link[1]-1:-1;
+    if(!this.slides[i])return;
+    this.current=i;
+    this.slides[i].scrollIntoView({behavior:'instant'});
+  };
+  SlideEngine.prototype.observe=function(){
+    var self=this;
+    var obs=new IntersectionObserver(function(entries){entries.forEach(function(entry){if(entry.isIntersecting){entry.target.classList.add('visible');self.current=self.slides.indexOf(entry.target);self.update();}});},{threshold:0.5});
+    this.slides.forEach(function(s){obs.observe(s);});
+  };
+  SlideEngine.prototype.goTo=function(i){this.slides[Math.max(0,Math.min(i,this.total-1))].scrollIntoView({behavior:'smooth'});};
+  SlideEngine.prototype.next=function(){if(this.current<this.total-1)this.goTo(this.current+1);};
+  SlideEngine.prototype.prev=function(){if(this.current>0)this.goTo(this.current-1);};
+  SlideEngine.prototype.update=function(){
+    this.bar.style.width=((this.current+1)/this.total*100)+'%';
+    var c=this.current;this.dots.forEach(function(d,i){d.classList.toggle('active',i===c);});
+    this.counter.textContent=(this.current+1)+' / '+this.total;
+    var only=document.documentElement.classList.contains('only')?'.only':'';
+    history.replaceState(null,'','#'+(this.slides[c].id||'slide-'+(c+1))+only);
+  };
+  SlideEngine.prototype.fadeHints=function(){clearTimeout(this.hintTimer);this.hints.classList.add('faded');};
+</script>
+<script>
   const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  mermaid.initialize({
-    startOnLoad: true,
+  const mermaidLook = {
+    startOnLoad: false,
     theme: 'base',
     look: 'classic',
     themeVariables: {
@@ -786,7 +865,7 @@ graph LR
       noteTextColor: isDark ? '#ebfafa' : '#1e2029',
       noteBorderColor: isDark ? '#ff7043' : '#e94e1b',
     }
-  });
+  };
 
   function autoFit() {
     document.querySelectorAll('.slide__kpi-val').forEach(function(el) {
@@ -806,64 +885,17 @@ graph LR
     });
   }
 
-  mermaid.run().then(function() {
+  (async function() {
+    // Mermaid measures its labels, so the fonts have to be there first.
+    await Promise.all(['400 18px "Inter Tight"', '600 18px "Inter Tight"', '400 14px "JetBrains Mono"'].map(function(font) { return document.fonts.load(font); }));
+    if (window.mermaid) {
+      mermaid.initialize(mermaidLook);
+      await mermaid.run({ suppressErrors: true });
+    }
     document.querySelectorAll('.muse-diagram').forEach(function(root) { root.dispatchEvent(new Event('muse:fit')); });
     autoFit();
-    new SlideEngine();
-  });
-</script>
-
-<script>
-  // SlideEngine
-  function SlideEngine(){
-    this.deck=document.querySelector('.deck');
-    this.slides=[].slice.call(document.querySelectorAll('.slide'));
-    this.current=0;
-    this.total=this.slides.length;
-    this.buildChrome();
-    this.bindEvents();
-    this.observe();
-    this.update();
-  }
-  SlideEngine.prototype.buildChrome=function(){
-    var bar=document.createElement('div');bar.className='deck-progress';document.body.appendChild(bar);this.bar=bar;
-    var dots=document.createElement('div');dots.className='deck-dots';var self=this;
-    this.slides.forEach(function(_,i){var d=document.createElement('button');d.className='deck-dot';d.title='Slide '+(i+1);d.onclick=function(){self.goTo(i);};dots.appendChild(d);});
-    document.body.appendChild(dots);this.dots=[].slice.call(dots.children);
-    var ctr=document.createElement('div');ctr.className='deck-counter';document.body.appendChild(ctr);this.counter=ctr;
-    var hints=document.createElement('div');hints.className='deck-hints';hints.textContent='\u2190 \u2192 or scroll to navigate';document.body.appendChild(hints);this.hints=hints;
-    this.hintTimer=setTimeout(function(){hints.classList.add('faded');},4000);
-  };
-  SlideEngine.prototype.bindEvents=function(){
-    var self=this;
-    document.addEventListener('keydown',function(e){
-      // Keys on a drawing that has nothing to scroll would scroll the deck instead.
-      if(e.target.matches('.muse-diagram-view')&&e.target.scrollHeight<=e.target.clientHeight&&['ArrowDown','ArrowUp',' ','PageDown','PageUp','Home','End'].indexOf(e.key)>-1)e.preventDefault();
-      if(e.target.closest('.muse-diagram,.table-scroll,.code-scroll,input,textarea,[contenteditable]'))return;
-      if(['ArrowDown','ArrowRight',' ','PageDown'].indexOf(e.key)>-1){e.preventDefault();self.next();}
-      else if(['ArrowUp','ArrowLeft','PageUp'].indexOf(e.key)>-1){e.preventDefault();self.prev();}
-      else if(e.key==='Home'){e.preventDefault();self.goTo(0);}
-      else if(e.key==='End'){e.preventDefault();self.goTo(self.total-1);}
-      self.fadeHints();
-    });
-    var tY;
-    this.deck.addEventListener('touchstart',function(e){tY=e.target.closest('.muse-diagram')?null:e.touches[0].clientY;},{passive:true});
-    this.deck.addEventListener('touchend',function(e){if(tY===null)return;var dy=tY-e.changedTouches[0].clientY;if(Math.abs(dy)>50){dy>0?self.next():self.prev();}});
-  };
-  SlideEngine.prototype.observe=function(){
-    var self=this;
-    var obs=new IntersectionObserver(function(entries){entries.forEach(function(entry){if(entry.isIntersecting){entry.target.classList.add('visible');self.current=self.slides.indexOf(entry.target);self.update();}});},{threshold:0.5});
-    this.slides.forEach(function(s){obs.observe(s);});
-  };
-  SlideEngine.prototype.goTo=function(i){this.slides[Math.max(0,Math.min(i,this.total-1))].scrollIntoView({behavior:'smooth'});};
-  SlideEngine.prototype.next=function(){if(this.current<this.total-1)this.goTo(this.current+1);};
-  SlideEngine.prototype.prev=function(){if(this.current>0)this.goTo(this.current-1);};
-  SlideEngine.prototype.update=function(){
-    this.bar.style.width=((this.current+1)/this.total*100)+'%';
-    var c=this.current;this.dots.forEach(function(d,i){d.classList.toggle('active',i===c);});
-    this.counter.textContent=(this.current+1)+' / '+this.total;
-  };
-  SlideEngine.prototype.fadeHints=function(){clearTimeout(this.hintTimer);this.hints.classList.add('faded');};
+    window.engine = new SlideEngine();
+  })();
 </script>
 
 </body>

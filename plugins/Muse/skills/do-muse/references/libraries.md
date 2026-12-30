@@ -1,43 +1,19 @@
-# External Libraries (CDN)
+# Diagrams, Charts and Fonts in Slides
 
-Optional CDN libraries for cases where pure CSS/HTML isn't enough. Only include what the diagram actually needs — most diagrams need zero external JS.
+A slide deck loads nothing from the network. `muse inline <file>` puts the pinned Mermaid and the two fonts into the file.
 
-## Mermaid.js — Diagramming Engine
+## Mermaid
 
-Use for flowcharts, sequence diagrams, ER diagrams, state machines, mind maps, class diagrams, and any diagram where automatic node positioning and edge routing saves effort. Mermaid handles layout — you handle theming.
+Use for flowcharts, sequence diagrams, ER diagrams, state machines, mind maps and class diagrams. Mermaid does the layout and you set the theme. Data tables use `<table>`.
 
-Do NOT use for dashboards — CSS Grid card layouts with Chart.js look better for those. Data tables use `<table>` elements.
-
-**CDN:**
-```html
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-
-  mermaid.initialize({ startOnLoad: true, /* ... */ });
-</script>
-```
-
-**With ELK layout** (required for `layout: 'elk'` — it's a separate package, not bundled in core):
-```html
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-  import elkLayouts from 'https://cdn.jsdelivr.net/npm/@mermaid-js/layout-elk/dist/mermaid-layout-elk.esm.min.mjs';
-
-  mermaid.registerLayoutLoaders(elkLayouts);
-  mermaid.initialize({ startOnLoad: true, layout: 'elk', /* ... */ });
-</script>
-```
-
-Without the ELK import and registration, `layout: 'elk'` silently falls back to dagre. Only import ELK when you actually need it — it adds significant bundle weight. Most simple diagrams render fine with dagre.
+The template already loads and starts Mermaid. Do not add an import. The ELK layout is not included: when a diagram is too dense for the default layout, split it over two slides.
 
 ### Deep Theming
 
 Always use `theme: 'base'` — it's the only theme where all `themeVariables` are fully customizable. The built-in themes (`default`, `dark`, `forest`, `neutral`) ignore most variable overrides.
 
 ```html
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-
+<script>
   const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   mermaid.initialize({
     startOnLoad: true,
@@ -70,67 +46,9 @@ Always use `theme: 'base'` — it's the only theme where all `themeVariables` ar
 
 **FORBIDDEN in Mermaid themeVariables:** `#8b5cf6`, `#7c3aed`, `#a78bfa` (indigo/violet), `#d946ef` (fuchsia). Use teal, slate, amber, emerald, or colors from your page's palette.
 
-### CSS Overrides on Mermaid SVG
+### CSS on the Drawing
 
-Mermaid renders SVG. Override its classes for pixel-perfect control that `themeVariables` can't reach:
-
-```css
-/* The frame, zoom and expand come from `muse inline`; do not write your own. */
-
-/* CRITICAL: Force node/edge text to follow the page's color scheme.
-   Without this, themeVariables.primaryTextColor works for DEFAULT nodes,
-   but any classDef that sets color: will hardcode a single value that
-   breaks in the opposite color scheme. Fix: never set color: in classDef,
-   and always include these CSS overrides. */
-.mermaid .nodeLabel { color: var(--text) !important; }
-.mermaid .edgeLabel { color: var(--text-dim) !important; background-color: var(--bg) !important; }
-.mermaid .edgeLabel rect { fill: var(--bg) !important; }
-
-/* Node shapes */
-.mermaid .node rect,
-.mermaid .node circle,
-.mermaid .node polygon {
-  stroke-width: 1.5px;
-}
-
-/* Edge paths */
-.mermaid .edge-pattern-solid {
-  stroke-width: 1.5px;
-}
-
-/* Edge labels — smaller than node labels for visual hierarchy */
-.mermaid .edgeLabel {
-  font-family: var(--font-mono) !important;
-  font-size: 13px !important;
-}
-
-/* Node labels — 16px default; drop to 14px for complex diagrams (20+ nodes) */
-.mermaid .nodeLabel {
-  font-family: var(--font-body) !important;
-  font-size: 16px !important;
-}
-
-/* Sequence diagram actors */
-.mermaid .actor {
-  stroke-width: 1.5px;
-}
-
-/* Sequence diagram messages */
-.mermaid .messageText {
-  font-family: var(--font-mono) !important;
-  font-size: 12px !important;
-}
-
-/* ER diagram entities */
-.mermaid .er.entityBox {
-  stroke-width: 1.5px;
-}
-
-/* Mind map nodes */
-.mermaid .mindmap-node rect {
-  stroke-width: 1.5px;
-}
-```
+Labels are SVG text, so set their size, font and colors in `themeVariables`, and leave `color` out of `classDef`. Page CSS that sets `color` or targets `.nodeLabel` does nothing. The page may set stroke widths, as the template does. The frame, zoom and expand come from `muse inline`; do not write your own.
 
 ### classDef and style Gotchas
 
@@ -427,130 +345,24 @@ Quick-reference for choosing the right Mermaid syntax:
 
 ### Dark Mode Handling
 
-Mermaid initializes once — it can't reactively switch themes. Read the preference at load time inside your `<script type="module">`:
+Mermaid initializes once — it can't reactively switch themes. Read the preference at load time in the start script:
 
 ```javascript
 const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
 // Use isDark to pick light or dark values in themeVariables
 ```
 
-The CSS overrides on the container (`.muse-diagram`) and page will still respond to `prefers-color-scheme` normally — only the Mermaid SVG internals are static.
+The page around the drawing still follows the theme. Only the drawing itself keeps the colors it was made with.
 
-## Chart.js — Data Visualizations
+## Charts
 
-Use for bar charts, line charts, pie/doughnut charts, radar charts, and other data-driven visualizations in dashboard-type diagrams. Overkill for static numbers — use pure SVG/CSS for simple progress bars and sparklines.
-
-```html
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
-
-<canvas id="myChart" width="600" height="300"></canvas>
-
-<script>
-  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const textColor = isDark ? '#8b949e' : '#6b7280';
-  const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-  const fontFamily = getComputedStyle(document.documentElement)
-    .getPropertyValue('--font-body').trim() || 'system-ui, sans-serif';
-
-  new Chart(document.getElementById('myChart'), {
-    type: 'bar',
-    data: {
-      labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May'],
-      datasets: [{
-        label: 'Feedback Items',
-        data: [45, 62, 78, 91, 120],
-        backgroundColor: isDark ? 'rgba(129, 140, 248, 0.6)' : 'rgba(79, 70, 229, 0.6)',
-        borderColor: isDark ? '#818cf8' : '#4f46e5',
-        borderWidth: 1,
-        borderRadius: 4,
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: {
-        legend: { labels: { color: textColor, font: { family: fontFamily } } },
-      },
-      scales: {
-        x: { ticks: { color: textColor, font: { family: fontFamily } }, grid: { color: gridColor } },
-        y: { ticks: { color: textColor, font: { family: fontFamily } }, grid: { color: gridColor } },
-      }
-    }
-  });
-</script>
-```
-
-Wrap the canvas in a styled container:
-```css
-.chart-container {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 20px;
-  position: relative;
-}
-
-.chart-container canvas {
-  max-height: 300px;
-}
-```
-
-## anime.js — Orchestrated Animations
-
-Use when a diagram has 10+ elements and you want a choreographed entrance sequence (staggered reveals, path drawing, count-up numbers). For simpler diagrams, CSS `animation-delay` staggering is sufficient.
-
-```html
-<script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"></script>
-
-<script>
-  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (!prefersReduced) {
-    anime({
-      targets: '.ve-card',
-      opacity: [0, 1],
-      translateY: [20, 0],
-      delay: anime.stagger(80, { start: 200 }),
-      easing: 'easeOutCubic',
-      duration: 500,
-    });
-
-    anime({
-      targets: '.connector path',
-      strokeDashoffset: [anime.setDashoffset, 0],
-      easing: 'easeInOutCubic',
-      duration: 800,
-      delay: anime.stagger(150, { start: 600 }),
-    });
-
-    document.querySelectorAll('[data-count]').forEach(el => {
-      anime({
-        targets: { val: 0 },
-        val: parseInt(el.dataset.count),
-        round: 1,
-        duration: 1200,
-        delay: 400,
-        easing: 'easeOutExpo',
-        update: (anim) => { el.textContent = anim.animations[0].currentValue; }
-      });
-    });
-  }
-</script>
-```
-
-When using anime.js, set initial opacity to 0 in CSS so elements don't flash before the animation:
-```css
-.ve-card { opacity: 0; }
-
-@media (prefers-reduced-motion: reduce) {
-  .ve-card { opacity: 1 !important; }
-}
-```
+Draw a chart as inline SVG with the CSS variables as colors, and print the values next to the marks. A single number with its change needs no chart.
 
 ## Typography
 
 Always consume the resolved DESIGN.md. Use Inter Tight for words and JetBrains Mono for data. Same pairing in every mode. Do not rotate pairings. Tanker, Bricolage Grotesque, and Fragment Mono are out.
 
-Google Fonts is optional. Do not make the CDN a hard render dependency — keep system fallbacks in the stack. Self-hosted OFL woff2 still counts.
+Do not link web fonts. `muse inline` puts both families into the file.
 
 **FORBIDDEN as `--font-body`:**
 - Inter — the single most overused AI default font
@@ -558,12 +370,6 @@ Google Fonts is optional. Do not make the CDN a hard render dependency — keep 
 - Arial, Helvetica — system defaults with no character
 - system-ui alone without a named font
 - Tanker, Bricolage Grotesque, Fragment Mono
-
-```html
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
-```
 
 ```css
 :root {

@@ -306,7 +306,7 @@ Agents should read [`AGENTS.md`](AGENTS.md) before editing this repository. The 
 ## Limitations
 
 - Generated HTML is portable, but auto-opening depends on the harness, browser access, and sandbox rules.
-- `Mermaid` diagrams are drawn while rendering, so pages work offline and carry no diagram library. Syntax the renderer does not support shows the diagram source instead. Slide decks still load Mermaid from a CDN.
+- `Mermaid` diagrams are drawn while rendering, so pages work offline and carry no diagram library. Syntax the renderer does not support shows the diagram source instead. A slide deck carries its own copy of Mermaid and the fonts, about 3 MB, so it works offline too.
 - The optional share helper uses Vercel CLI and requires a one-time `vercel login`.
 - Visual quality depends on the model following the skill’s design rules; the component-library fixture exists so regressions are easier to see.
 
