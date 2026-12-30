@@ -43,7 +43,7 @@ export interface PageInput {
 
 export const DESIGN_DIR = join(import.meta.dir, "../../../../design");
 const PATTERNS_DIR = join(DESIGN_DIR, "patterns");
-export const PAGE_STYLESHEETS = ["patterns/tokens.css", "patterns/patterns.css", "patterns/document.css", "muse.css"] as const;
+export const PAGE_STYLESHEETS = ["patterns/tokens.css", "patterns/patterns.css", "patterns/document.css", "diagram-viewer.css", "muse.css"] as const;
 
 const THEME_SCRIPT = `(()=>{const k="muse-theme",r=document.documentElement;let t="light";try{t=localStorage.getItem(k)||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}r.dataset.theme=t;document.addEventListener("DOMContentLoaded",()=>{const b=document.querySelector("[data-theme-toggle]");if(!b)return;const sync=()=>b.setAttribute("aria-pressed",String(r.dataset.theme==="dark"));sync();b.hidden=false;b.addEventListener("click",()=>{r.dataset.theme=r.dataset.theme==="dark"?"light":"dark";sync();try{localStorage.setItem(k,r.dataset.theme)}catch{}})})})();`;
 

@@ -75,15 +75,7 @@ Always use `theme: 'base'` — it's the only theme where all `themeVariables` ar
 Mermaid renders SVG. Override its classes for pixel-perfect control that `themeVariables` can't reach:
 
 ```css
-/* Container — see templates/slide-deck.html for the full zoom pattern */
-.mermaid-wrap {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 24px;
-  overflow: auto;
-}
+/* The frame, zoom and expand come from `muse inline`; do not write your own. */
 
 /* CRITICAL: Force node/edge text to follow the page's color scheme.
    Without this, themeVariables.primaryTextColor works for DEFAULT nodes,
@@ -442,7 +434,7 @@ const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
 // Use isDark to pick light or dark values in themeVariables
 ```
 
-The CSS overrides on the container (`.mermaid-wrap`) and page will still respond to `prefers-color-scheme` normally — only the Mermaid SVG internals are static.
+The CSS overrides on the container (`.muse-diagram`) and page will still respond to `prefers-color-scheme` normally — only the Mermaid SVG internals are static.
 
 ## Chart.js — Data Visualizations
 

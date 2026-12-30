@@ -1,5 +1,6 @@
 import { renderMermaidSVG } from "beautiful-mermaid";
 import { Figure } from "../../design/patterns/react/document";
+import { diagramTools } from "../../skills/do-muse/tools/interactive-plan/diagram-client";
 import type { DiagramNode } from "../../skills/do-muse/tools/interactive-plan/anchoring";
 
 const ARROW_START = /^(?:<?--|<?==|-\.)/;
@@ -78,9 +79,7 @@ export default function Mermaid({ caption, source, id }: { caption: string; sour
     <Figure caption={caption} id={id}>
       {images && <div className="muse-diagram" data-muse-diagram-root="" data-muse-nodes={JSON.stringify(nodes)}>
         <div className="muse-diagram-tools" hidden>
-          <button type="button" data-zoom="-1">Zoom out</button>
-          <button type="button" data-zoom="1">Zoom in</button>
-          <button type="button" data-zoom="0">Reset</button>
+          {diagramTools.map(([action, label]) => <button type="button" data-zoom={action} key={action}>{label}</button>)}
           <button type="button" data-expand="" aria-expanded="false">Expand</button>
         </div>
         <div className="muse-diagram-view" role="region" aria-label={caption} tabIndex={0}>
