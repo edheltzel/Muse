@@ -60,7 +60,7 @@ plugins/Muse/commands/                         slash-command prompt templates
 plugins/Muse/skills/do-muse/SKILL.md              primary skill instructions
 plugins/Muse/skills/do-muse/references/invocation.md canonical cross-host request and native fallback syntax
 plugins/Muse/skills/do-muse/references/           design and authoring references
-plugins/Muse/skills/do-muse/templates/            HTML templates
+plugins/Muse/skills/do-muse/templates/            the slide deck, the only HTML output
 plugins/Muse/skills/do-muse/tools/interactive-plan/ renderer, review server, handoff
 tests/fixtures/interactive-plans/               reproducible MDX review fixtures
 ```

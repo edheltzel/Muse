@@ -21,6 +21,9 @@
 .muse-diagram.is-expanded .muse-diagram-view { max-height: 85vh; }
 .doc-figure__body details pre { overflow: auto; }
 
+/* The copied Poncho rule for this gap is undone by a later `margin: 0` on each of these. */
+.doc > :is(.doc-figure, .doc-code, .doc-steps, .doc-timeline) { margin-top: 28px; }
+
 /* A mockup may position its content anywhere, but only inside its own box. */
 .muse-wireframe { contain: paint; }
 

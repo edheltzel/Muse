@@ -14,7 +14,7 @@ This file owns Codex-specific installation, discovery, invocation, output locati
 - Keep the native plugin manifest at `plugins/Muse/.codex-plugin/plugin.json` and the Codex marketplace at `.agents/plugins/marketplace.json`.
 - Treat command markdown under `plugins/Muse/commands/` as workflow reference material, not a Codex prompt-install contract.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
-- Write generated pages to `.agents/diagrams/`; opening the browser may depend on sandbox permissions.
+- Write pages to `.agents/diagrams/<slug>/page.mdx` and open them with `muse open`; opening the browser may depend on sandbox permissions.
 - `muse open` starts a background server on `127.0.0.1` and keeps its record in `~/.muse`. Codex's `workspace-write` sandbox blocks both. Either approve running `muse` outside the sandbox when asked, or add this to `~/.codex/config.toml`:
 
   ```toml

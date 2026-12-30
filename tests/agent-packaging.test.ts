@@ -305,6 +305,16 @@ describe("coding-agent packaging", () => {
     expect(offenders).toEqual([]);
 
     const skill = await readFile(join(pluginRoot, "skills/do-muse/SKILL.md"), "utf8");
+    expect(skill.split("\n").length).toBeLessThan(200);
+    const files = (await Array.fromAsync(new Bun.Glob("**/*").scan(join(pluginRoot, "skills/do-muse")))).filter((file) => !file.startsWith("tools/"));
+    expect(files.filter((file) => file.endsWith(".html"))).toEqual(["templates/slide-deck.html"]);
+    const instructions = [...files.filter((file) => file.endsWith(".md")).map((file) => join(pluginRoot, "skills/do-muse", file)),
+      ...(await readdir(join(pluginRoot, "commands"))).map((file) => join(pluginRoot, "commands", file)),
+      ...(await Array.fromAsync(new Bun.Glob("configs/**/*.{md,mdc}").scan(repoRoot))).map((file) => join(repoRoot, file)), join(repoRoot, "README.md"), join(repoRoot, "AGENTS.md")];
+    for (const file of instructions) {
+      expect(`${file}: ${(await readFile(file, "utf8")).match(/css-patterns|responsive-nav|(?:architecture|data-table|mermaid-flowchart)\.html/)?.[0]}`).toBe(`${file}: undefined`);
+    }
+    for (const [, path] of skill.matchAll(/`\.\/((?:references|templates)\/[^`]+)`/g)) await access(join(pluginRoot, "skills/do-muse", path));
     const sharePaths = skill.match(/[^\s`]*share\.sh/g) ?? [];
     expect(sharePaths.length).toBeGreaterThan(0);
     for (const path of sharePaths) expect(path).toEndWith("skills/do-muse/scripts/share.sh");

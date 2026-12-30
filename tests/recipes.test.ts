@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
-import { renderPage } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
+import { describe, expect, test } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { renderPage, renderPages } from "../plugins/Muse/skills/do-muse/tools/interactive-plan/render-page";
 
 const render = (source: string) => renderPage({ source, format: "mdx", path: "recipes.mdx" });
 const matrix = `<DecisionMatrix caption="Delivery options" criteria={[{label:"Speed",weight:60},{label:"Cost",weight:40}]} chosen="Rail">
@@ -29,3 +31,23 @@ for (const [reason, source] of [
   ["missing chip", risks.replace("[stop] High", "High")],
   ["missing mitigation", risks.replace(" | Inspect on arrival", "")],
 ]) test(reason, async () => { await expect(render(source)).rejects.toThrow(/recipes.mdx:\d+:\d+/); });
+
+describe("the example in every command", async () => {
+  const folder = join(import.meta.dir, "../plugins/Muse/commands");
+  const kinds: Record<string, string> = { "generate-visual-plan.md": "plan", "generate-visual-recap.md": "recap" };
+  for (const name of await readdir(folder)) {
+    test(name, async () => {
+      const text = await readFile(join(folder, name), "utf8");
+      const examples = [...text.matchAll(/^```mdx\n([\s\S]*?)^```$/gm)].map((match) => match[1]);
+      expect(examples).toHaveLength(1);
+      const { staticExport, readiness } = await renderPages({ source: examples[0], format: "mdx", path: name });
+      expect(staticExport).toMatch(/<title>[^<]+<\/title>/);
+      expect(staticExport).not.toContain("Diagram unavailable");
+      if (kinds[name]) expect(examples[0]).toContain(`kind: ${kinds[name]}\n`);
+      // Only a plan has to be answered before it can be approved.
+      expect(readiness.blockers.length > 0).toBe(name === "generate-visual-plan.md");
+      expect(text.slice(text.lastIndexOf("```"))).toMatch(/`muse open \S+( --json| --no-watch)`/);
+      expect(text).not.toMatch(/\.html|<style|css/i);
+    });
+  }
+});

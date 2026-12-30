@@ -80,7 +80,7 @@ vp run component-explorer:render
 > /project-recap --slides
 ```
 
-Static diagram commands write portable HTML pages. Interactive plan and recap commands write one MDX file that you review and approve in the browser.
+Every command writes one MDX file and opens it in the browser, where you can comment, answer and approve. `muse render <file>` turns it into one HTML file that works offline. Slides are written as HTML.
 
 ## Why this exists
 
@@ -169,7 +169,7 @@ You can also install through the bundled marketplace catalog (local marketplace 
 [… 295 chars omitted …]
 e.
 
-Generated HTML pages should land in `.agents/diagrams/`. Interactive visual plans and recaps create local MDX review folders with state, comments, approval controls, and agent handoff files.
+Pages land in `.agents/diagrams/<slug>/`, plans in `.agents/visual-plans/<slug>/` and recaps in `.agents/visual-recaps/<slug>/`. Comments and answers are saved in the MDX file itself.
 
 Hosted-page publishing is optional and separate from Muse's command templates.
 
@@ -275,8 +275,8 @@ plugins/Muse/
 ├── commands/                           command prompts
 └── skills/do-muse/
     ├── SKILL.md                        skill instructions
-    ├── references/                     design, Mermaid and MDX docs
-    ├── templates/                      HTML templates
+    ├── references/                     parts, review and slide docs
+    ├── templates/                      the slide deck template
     ├── tools/interactive-plan/         renderer, review server, handoff code
     └── scripts/share.sh                Vercel share helper
 configs/                                harness-specific guidance

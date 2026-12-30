@@ -94,6 +94,8 @@ rehearsed | Rollback was rehearsed | required
 
 ## Writing rules
 
+Table cells and other pipe rows are plain text. Backticks and bold show as typed there.
+
 If a common plan element has a part, use the part. Raw HTML is for rare one-off visuals inside `Wireframe`.
 
 An `id` is optional. When given, it must be unique in the document.

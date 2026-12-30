@@ -15,7 +15,7 @@ This file owns Pi-specific package installation, prompt invocation, legacy-copy 
 - `install-pi.sh` must delegate to `pi install`, remain idempotent, and quarantine the old `Muse` or `VisualExplainer` skill directories and copied prompt files instead of leaving them able to shadow the package.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
 - Treat command templates as convenience prompts; the skill is the source of behavior.
-- Write generated pages to `.agents/diagrams/` and open them in a browser when possible.
+- Write pages to `.agents/diagrams/<slug>/page.mdx` and open them with `muse open`.
 - The optional HTML sharing helper is `plugins/Muse/skills/do-muse/scripts/share.sh`; it requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance

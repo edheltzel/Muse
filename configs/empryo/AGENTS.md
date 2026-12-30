@@ -6,7 +6,7 @@ Define how Empryo discovers and uses the canonical `do-muse` skill from `plugins
 
 ## Ownership
 
-This file owns Empryo-specific installation, discovery, output location, and the boundary between generated HTML pages and Empryo's native `show` tool.
+This file owns Empryo-specific installation, discovery, output location, and the boundary between Muse pages and Empryo's native `show` tool.
 
 ## Local Contracts
 
@@ -14,7 +14,7 @@ This file owns Empryo-specific installation, discovery, output location, and the
 - Do not also copy the skill into `~/.empryo/skills`. Empryo loads that folder first, and GAP warns when a copy there differs from the managed one.
 - Empryo has no plugin or slash-command surface. The files under `plugins/Muse/commands/` are workflow reference material; read the matching file and follow it.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
-- Write generated pages to `.agents/diagrams/` and report the file path. Opening a browser depends on the session's permissions.
+- Write pages to `.agents/diagrams/<slug>/page.mdx` and open them with `muse open`. Report the file path. Opening a browser depends on the session's permissions.
 - A small inline visual (one diagram, one table, a short comparison) belongs in Empryo's native `show` tool. Use `do-muse` when the result is a durable page, a deck, or a review with state, comments, approval, and agent handoff files.
 - Detect an Empryo session by its tools or by an ancestor process at `~/.empryo/bin/empryo`. `~/.empryo` existing only means Empryo is installed.
 

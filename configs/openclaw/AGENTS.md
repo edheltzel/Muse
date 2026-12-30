@@ -11,10 +11,10 @@ This file owns OpenClaw-specific skill discovery, command-template fallback, out
 ## Local Contracts
 
 - Point the agent at `plugins/Muse/skills/do-muse/SKILL.md` and follow that workflow for diagrams, visual explainers, visual reviews, slide decks, and complex tables.
-- Write generated pages to `.agents/diagrams/` and open them in a browser when the environment allows it.
+- Write pages to `.agents/diagrams/<slug>/page.mdx` and open them with `muse open` when the environment allows it.
 - When OpenClaw does not support command templates, read the matching file under `plugins/Muse/commands/` and execute its instructions manually.
 - Use the shared request from `plugins/Muse/skills/do-muse/references/invocation.md`; that file is the only owner of host-native explicit syntax.
-- HTML generation does not require publishing. The optional share helper is `plugins/Muse/skills/do-muse/scripts/share.sh` and requires the Vercel CLI and an authenticated session.
+- Making a page does not publish it. The optional share helper is `plugins/Muse/skills/do-muse/scripts/share.sh` and requires the Vercel CLI and an authenticated session.
 
 ## Work Guidance
 
