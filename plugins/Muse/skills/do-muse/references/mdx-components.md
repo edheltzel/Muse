@@ -19,6 +19,7 @@ Poncho is the default for render and serve. For document components, see the [ge
 | [Figure](../../../components/Figure/README.md) | A picture or diagram with a numbered caption below it. |
 | [FileTree](../../../components/FileTree/README.md) | A folder tree with notes; folders are marked in text by a trailing slash. |
 | [Mermaid](../../../components/Mermaid/README.md) | An offline diagram with source, zoom, pan and expand controls. |
+| [Pending](../../../components/Pending/README.md) | Holds the place of a section that is not written yet, and blocks approval. |
 | [PlanSummary](../../../components/PlanSummary/README.md) | Headline figures with a short explanation. |
 | [RiskRegister](../../../components/RiskRegister/README.md) | Risks with likelihood, impact and mitigation. |
 | [Stat](../../../components/Stat/README.md) | One number inside Stats, with an optional tone, status word and trend. |

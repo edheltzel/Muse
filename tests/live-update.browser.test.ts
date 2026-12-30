@@ -136,6 +136,29 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("live page updat
     });
   }, 25000);
 
+  test("sections fill in out of order without moving the reader, and approval waits for all", async () => {
+    const text = (n: number) => Array.from({ length: 6 }, (_, i) => `Paragraph ${n}.${i} with enough words to take up some room on the page.`).join("\n\n");
+    const filler = (n: number) => `## Ready ${n}\n\n${text(n)}\n\n${text(n + 10)}`;
+    const pending = (n: number) => `<Pending title="Part ${n}" />`;
+    const skeleton = `# Long plan\n\n${pending(1)}\n\n${filler(1)}\n\n${pending(2)}\n\n${filler(2)}\n\n${pending(3)}\n`;
+    await withPage(async (page, file) => {
+      await writeFile(file, skeleton);
+      await page.waitForFunction(() => document.querySelectorAll(".muse-pending").length === 3);
+      const place = () => page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Ready 2")!.getBoundingClientRect().top);
+      await page.evaluate(() => [...document.querySelectorAll("h2")].find((node) => node.textContent === "Ready 2")!.scrollIntoView({ behavior: "instant" }));
+      const before = await place();
+      for (const [done, n] of [3, 1, 2].entries()) {
+        expect(await page.$eval("[data-blockers]", (node) => node.textContent)).toContain(`Not written yet: Part ${n}`);
+        expect(await page.$eval("[data-approve]", (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+        await writeFile(file, (await readFile(file, "utf8")).replace(pending(n), `## Part ${n}\n\n${text(n + 20)}`));
+        await page.waitForFunction((left) => document.querySelectorAll(".muse-pending").length === left, {}, 2 - done);
+        expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(2);
+      }
+      expect(await page.$$eval("h2", (nodes) => nodes.map((node) => node.textContent).filter((title) => /^(Part|Ready)/.test(title!)))).toEqual(["Part 1", "Ready 1", "Part 2", "Ready 2", "Part 3"]);
+      await page.waitForFunction(() => !(document.querySelector("[data-approve]") as HTMLButtonElement).disabled);
+    });
+  }, 25000);
+
   test("text for a question that was removed moves to the comment box", async () => {
     await withPage(async (page, file) => {
       await page.type('[data-answer="owner"]', "Ann");

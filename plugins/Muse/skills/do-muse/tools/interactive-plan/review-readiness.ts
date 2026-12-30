@@ -68,6 +68,7 @@ export function readiness(items: ReviewItem[], parts: ReviewParts, data: ReviewD
     Object.hasOwn(data.answers, id) && data.answers[id].trim() !== "" && (!options || options.includes(data.answers[id]));
   return {
     blockers: [
+      ...parts.pending.map((title) => `Not written yet: ${title}`),
       ...open.filter((item) => item.blocks).map((item) => `Open comment: ${item.text || item.anchor || item.id}`),
       ...parts.questions.filter((item) => item.required && !answered(item)).map((item) => `Not answered: ${item.prompt}`),
       ...parts.checks.filter((item) => item.required && !(Object.hasOwn(data.checklist, item.id) && data.checklist[item.id])).map((item) => `Not checked: ${item.label}`),

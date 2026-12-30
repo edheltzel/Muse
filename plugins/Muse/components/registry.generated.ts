@@ -22,6 +22,8 @@ import FileTreeRender from "./FileTree/render";
 import FileTreeSpec from "./FileTree/schema";
 import MermaidRender from "./Mermaid/render";
 import MermaidSpec from "./Mermaid/schema";
+import PendingRender from "./Pending/render";
+import PendingSpec from "./Pending/schema";
 import PlanSummaryRender from "./PlanSummary/render";
 import PlanSummarySpec from "./PlanSummary/schema";
 import RiskRegisterRender from "./RiskRegister/render";
@@ -63,6 +65,7 @@ export const registry = {
   Figure: { spec: FigureSpec, render: FigureRender },
   FileTree: { spec: FileTreeSpec, render: FileTreeRender },
   Mermaid: { spec: MermaidSpec, render: MermaidRender },
+  Pending: { spec: PendingSpec, render: PendingRender },
   PlanSummary: { spec: PlanSummarySpec, render: PlanSummaryRender },
   RiskRegister: { spec: RiskRegisterSpec, render: RiskRegisterRender },
   Stat: { spec: StatSpec, render: StatRender },

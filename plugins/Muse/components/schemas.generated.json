@@ -559,6 +559,30 @@
       "additionalProperties": false
     }
   },
+  "Pending": {
+    "family": "muse",
+    "summary": "Holds the place of a section that is not written yet, and blocks approval.",
+    "children": "none",
+    "block": true,
+    "props": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    }
+  },
   "PlanSummary": {
     "family": "recipe",
     "summary": "Headline figures with a short explanation.",

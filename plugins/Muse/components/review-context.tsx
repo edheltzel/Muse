@@ -17,6 +17,8 @@ export interface ReviewCheck {
 export interface ReviewParts {
   questions: ReviewQuestion[];
   checks: ReviewCheck[];
+  /** Titles of sections that are not written yet. */
+  pending: string[];
   /** Copied into the handoff when the document is approved. */
   scope: string[];
   decisions: string[];

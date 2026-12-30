@@ -264,8 +264,12 @@ export const feedbackScript = `(() => {
     if (!fresh) return shown?.remove();
     const node = document.importNode(fresh, true);
     remember(node);
+    // The answer saves when the reader presses another button. That button must not move before they let go.
+    const held = document.activeElement;
+    const before = held.getBoundingClientRect().top;
     if (shown) shown.replaceWith(node);
     else article.insertBefore(node, article.querySelector('.muse-review-summary'));
+    if (held !== document.body) scrollBy({ top: held.getBoundingClientRect().top - before, behavior: 'instant' });
   });
   const updates = new EventSource(location.pathname + '/events');
   const OUTCOMES = { approved: 'Approved', approved_with_notes: 'Approved with notes', changes_requested: 'Changes requested' };

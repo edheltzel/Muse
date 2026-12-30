@@ -99,7 +99,7 @@ test("R1-02 protected literals stay out of review threads and cannot be resolved
   const file = join(await mkdtemp(join(tmpdir(), "poncho-r1-02-")), "plan.mdx");
   await writeFile(file, source);
   for (const action of ["resolve", "reply"] as const) {
-    await expect(saveFeedback(file, { action, targetId: "c2", message: "ok", version: version(source) }, { content: "", parts: { questions: [], checks: [], scope: [], decisions: [], risks: [] } })).rejects.toThrow("not a review comment");
+    await expect(saveFeedback(file, { action, targetId: "c2", message: "ok", version: version(source) }, { content: "", parts: { questions: [], checks: [], pending: [], scope: [], decisions: [], risks: [] } })).rejects.toThrow("not a review comment");
   }
   expect(await readFile(file, "utf8")).toBe(source);
 });

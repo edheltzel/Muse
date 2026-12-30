@@ -1,4 +1,4 @@
-import { constants, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -27,7 +27,9 @@ if (command === "render") {
   }
   try {
     const file = join(dir, "components.mdx");
-    await copyFile(showcase, file, constants.COPYFILE_EXCL);
+    // An unwritten section would block approval, which this copy is for trying out.
+    const text = (await readFile(showcase, "utf8")).replace(/^<Pending .*\/>$/m, "Left out here, because it would block approval.");
+    await writeFile(file, text, { flag: "wx" });
     await openReview([file, "--no-open", "--print-url", "--json", "--port", port]);
   } finally {
     await clean();
