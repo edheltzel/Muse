@@ -1,18 +1,74 @@
-import { openReview } from "./open-review";
+import { changeThread } from "./agent-commands";
+import { diagnose } from "./doctor";
+import { openReview, watchReview } from "./open-review";
 import { renderPageFile } from "./render-page";
+import { runServer, serverStatus, startServer, stopServer } from "./server-lifecycle";
+
+const USAGE = `Usage:
+  muse open <file or folder>            Open a document and wait for the review
+  muse watch <file or folder>           Wait for the next feedback on an open document
+  muse reply <file> <id> --message ...  Answer a comment
+  muse resolve <file> <id>              Mark a comment as resolved
+  muse render <file or folder>          Write the page to dist/
+  muse start | status | stop            The background server
+  muse doctor                           Check that Muse can run
+
+Add --json for machine-readable output.`;
 
 const [command, ...args] = process.argv.slice(2);
+const json = args.includes("--json");
+const say = (value: object, text: string) => console.log(json ? JSON.stringify(value) : text);
+const only = (flags: string[]) => {
+  if (args.some((arg) => !flags.includes(arg))) throw new Error(USAGE);
+};
 
-if (command === "open") {
-  await openReview(args);
-} else if (command === "render" && args.length === 1) {
-  const { indexPath, staticExportPath, parseError } = await renderPageFile(args[0]);
-  console.log(`Rendered ${indexPath}`);
-  console.log(`Static ${staticExportPath}`);
-  if (parseError) {
-    console.error(`Plan did not parse: ${parseError.message}`);
-    process.exitCode = 1;
+async function run(): Promise<void> {
+  switch (command) {
+    case "open": return openReview(args);
+    case "watch": return watchReview(args);
+    case "reply":
+    case "resolve": return changeThread(command, args);
+    case "render": {
+      if (args.length !== 1) throw new Error(USAGE);
+      const { indexPath, staticExportPath, parseError } = await renderPageFile(args[0]);
+      console.log(`Rendered ${indexPath}`);
+      console.log(`Static ${staticExportPath}`);
+      if (parseError) throw new Error(`Plan did not parse: ${parseError.message}`);
+      return;
+    }
+    case "start": {
+      only(["--json"]);
+      const { record: _, ...server } = await startServer();
+      return say(server, `${server.reused ? "Already running" : "Started"}: process ${server.pid}, port ${server.port}`);
+    }
+    case "status": {
+      only(["--json"]);
+      const status = await serverStatus();
+      return say(status, "pid" in status ? `${status.running ? "Running" : "Not answering"}: process ${status.pid}, port ${status.port}` : "Not running");
+    }
+    case "stop": {
+      only(["--json"]);
+      const { stopped, ...rest } = await stopServer();
+      return say({ stopped, ...rest }, stopped ? "Stopped" : "Not running");
+    }
+    case "doctor": {
+      only(["--json"]);
+      const checks = await diagnose();
+      const ok = checks.every((check) => check.ok);
+      if (!ok) process.exitCode = 1;
+      return say({ ok, checks }, checks.map((check) => `${check.ok ? "ok     " : "problem"}  ${check.name}: ${check.detail}`).join("\n"));
+    }
+    case "__serve": return runServer();
+    case "help":
+    case "--help":
+    case "-h": return console.log(USAGE);
+    default: throw new Error(USAGE);
   }
-} else {
-  throw new Error("Usage: muse open <file.md|file.mdx|folder> [--json] | muse render <file.md|file.mdx|folder>");
+}
+
+try {
+  await run();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 }

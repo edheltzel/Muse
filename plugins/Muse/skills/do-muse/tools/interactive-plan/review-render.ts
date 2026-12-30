@@ -125,6 +125,10 @@ export function buildReviewThreads(items: RfmReviewItem[]): { threads: ReviewThr
       thread.warnings.push(`Reply '${item.id}' targets duplicate id '${item.parentId}' and is shown under the first`);
     }
   }
+  // Older files can hold a later reply before an earlier one.
+  for (const { replies } of threads) {
+    if (replies.every(({ createdAt }) => createdAt)) replies.sort((a, b) => Date.parse(a.createdAt!) - Date.parse(b.createdAt!) || 0);
+  }
   return { threads, threadOf };
 }
 

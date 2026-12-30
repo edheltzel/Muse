@@ -45,7 +45,7 @@ export async function withLiveReview(file: string, run: (url: string) => Promise
   let output = "";
   console.error = (line: string) => address.resolve(line);
   console.log = (line: string) => { output = line; };
-  const review = openReview([file, "--no-open", "--json", "--timeout", "20"]);
+  const review = openReview([file, "--no-open", "--json", "--port", "0", "--timeout", "20"]);
   try {
     const url = await Promise.race([address.promise, review.then(() => "")]);
     try {
@@ -62,5 +62,5 @@ export async function withLiveReview(file: string, run: (url: string) => Promise
   } finally {
     Object.assign(console, { error, log });
   }
-  return JSON.parse(output);
+  return JSON.parse(output).events[0];
 }

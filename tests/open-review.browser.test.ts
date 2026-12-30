@@ -12,9 +12,10 @@ for (const ext of ["md", "mdx"]) {
   test.skipIf(!process.env.CI && !existsSync(executablePath))("open ." + ext + " waits for saved feedback on an arbitrary path", async () => {
     const dir = await mkdtemp(join(tmpdir(), "muse-open-"));
     const file = join(dir, "Meeting notes." + ext);
+    const env = { ...process.env, HOME: dir, USERPROFILE: dir };
     const source = "# Decision\n\nA careful launch.\n" + (ext === "mdx" ? '\n<Callout tone="note" title="Plan">Read twice.</Callout>\n' : "");
     await writeFile(file, source);
-    const child = Bun.spawn([process.execPath, runtime, "open", file, "--no-open", "--print-url", "--json", "--timeout", "15"], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, runtime, "open", file, "--no-open", "--print-url", "--json", "--timeout", "15", ...(ext === "md" ? [] : ["--port", "0"])], { stdout: "pipe", stderr: "pipe", env });
     try {
       const reader = child.stderr.getReader();
       let log = "";
@@ -59,7 +60,8 @@ for (const ext of ["md", "mdx"]) {
         await page.type("[data-overall]", "Check timing");
         await page.click("[data-done]");
         expect(await child.exited).toBe(0);
-        const event = JSON.parse(await new Response(child.stdout).text());
+        const { events: [event], timedOut, nextSequence } = JSON.parse(await new Response(child.stdout).text());
+        expect([timedOut, nextSequence]).toEqual([false, 2]);
         expect(event.type).toBe("review.completed");
         expect(event.summary.suggestions).toBe(1);
         expect(event.summary.replies).toBe(1);
@@ -76,6 +78,7 @@ for (const ext of ["md", "mdx"]) {
     } finally {
       if (child.exitCode === null) child.kill();
       await child.exited;
+      await Bun.spawn([process.execPath, runtime, "stop"], { env, stdout: "ignore" }).exited;
       await rm(dir, { recursive: true, force: true });
     }
   }, 25000);

@@ -1,0 +1,169 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { acquirePlanLock } from "./plan-lock";
+import { isPlainObject } from "./review-layer";
+import { hostReviews, type ReviewHost, type Waited } from "./review-host";
+import { reply } from "./review-session";
+
+const IDLE_MS = 30 * 60_000;
+/** One request waits this long at most, so no layer in between can time it out. */
+const POLL_MS = 20_000;
+
+/** What `~/.muse/server.json` holds. Only the server that wrote it knows `key`. */
+interface ServerRecord {
+  pid: number;
+  port: number;
+  startedAt: string;
+  key: string;
+}
+
+export const stateDir = () => join(homedir(), ".muse");
+export const stateFile = () => join(stateDir(), "server.json");
+
+async function readRecord(): Promise<ServerRecord | undefined> {
+  try {
+    const value: unknown = JSON.parse(await readFile(stateFile(), "utf8"));
+    if (isPlainObject(value) && typeof value.pid === "number" && Number.isInteger(value.port) && typeof value.key === "string" && typeof value.startedAt === "string") {
+      return value as unknown as ServerRecord;
+    }
+  } catch {
+    // Missing or damaged: the same as no server.
+  }
+  return undefined;
+}
+
+async function control(record: ServerRecord, action: string, body: object = {}, ms = POLL_MS + 10_000): Promise<unknown> {
+  const response = await fetch(`http://127.0.0.1:${record.port}/control/${action}`, {
+    method: "POST", signal: AbortSignal.timeout(ms), redirect: "error",
+    headers: { authorization: "Bearer " + record.key, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text || `The Muse server answered ${response.status}.`);
+  return JSON.parse(text);
+}
+
+export type Found = { state: "running" | "silent"; record: ServerRecord } | { state: "none" | "stale" };
+
+/**
+ * The server in the record, if it is really there. Another program may have its
+ * process id or its port by now, so only a server that accepts the key counts.
+ */
+export async function findServer(): Promise<Found> {
+  const record = await readRecord();
+  if (!record) return { state: "none" };
+  try {
+    await control(record, "status", {}, 3000);
+    return { state: "running", record };
+  } catch (error) {
+    return error instanceof DOMException && error.name === "TimeoutError" ? { state: "silent", record } : { state: "stale" };
+  }
+}
+
+const describe = ({ pid, port, startedAt }: ServerRecord) => ({ running: true, url: "http://127.0.0.1:" + port, port, pid, startedAt, stateFile: stateFile() });
+
+export async function serverStatus() {
+  const found = await findServer();
+  if (found.state === "silent") return { ...describe(found.record), running: false, problem: "The server does not answer." };
+  return found.state === "running" ? describe(found.record) : { running: false, stateFile: stateFile() };
+}
+
+export async function startServer() {
+  await mkdir(stateDir(), { recursive: true, mode: 0o700 });
+  const lock = await acquirePlanLock(stateDir());
+  try {
+    const found = await findServer();
+    if (found.state === "running") return { ...describe(found.record), reused: true, record: found.record };
+    await rm(stateFile(), { force: true });
+    const log = await open(join(stateDir(), "server.log"), "w", 0o600);
+    // runtime.mjs is next to this file in a checkout, and is this file in an installed plugin.
+    const child = spawn(process.execPath, [join(import.meta.dir, "runtime.mjs"), "__serve"], { cwd: stateDir(), detached: true, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+    let ended = false;
+    child.on("exit", () => { ended = true; });
+    child.on("error", () => { ended = true; });
+    child.unref();
+    await log.close();
+    for (let i = 0; i < 200 && !ended; i += 1) {
+      const next = await findServer();
+      if (next.state === "running") return { ...describe(next.record), reused: false, record: next.record };
+      await Bun.sleep(50);
+    }
+    throw new Error("The Muse server did not start. " + (await readFile(join(stateDir(), "server.log"), "utf8")).trim());
+  } finally {
+    await lock.release();
+  }
+}
+
+/** Asks the server to end itself. Nothing here ever signals a process id. */
+export async function stopServer() {
+  const found = await findServer();
+  if (found.state === "silent") throw new Error(`The Muse server (process ${found.record.pid}) does not answer, so it was left alone.`);
+  if (found.state !== "running") {
+    await rm(stateFile(), { force: true });
+    return { stopped: false, running: false, stateFile: stateFile() };
+  }
+  const { pid, url } = describe(found.record);
+  await control(found.record, "stop");
+  for (let i = 0; i < 100 && (await readRecord())?.key === found.record.key; i += 1) await Bun.sleep(50);
+  return { stopped: true, pid, url, stateFile: stateFile() };
+}
+
+export function remoteHost(record: ServerRecord): ReviewHost {
+  return {
+    open: (file, cwd) => control(record, "open", { file, cwd }) as ReturnType<ReviewHost["open"]>,
+    async wait(file, from, ms) {
+      const end = Date.now() + ms;
+      for (;;) {
+        const left = end - Date.now();
+        const waited = await control(record, "wait", { file, from, ms: Math.max(0, Math.min(left, POLL_MS)) }).catch((error: Error) => {
+          throw error.message.startsWith("No review") ? error : new Error("The Muse server stopped. Comments are in the file. Run muse open again to continue.");
+        }) as Waited;
+        if (waited.events.length || left <= POLL_MS) return waited;
+      }
+    },
+  };
+}
+
+/** The background process behind `muse start`. */
+export async function runServer(): Promise<void> {
+  const key = randomUUID() + randomUUID();
+  const idleMs = Number(process.env.MUSE_IDLE_MS) || IDLE_MS;
+  const stop = async () => {
+    clearInterval(timer);
+    if ((await readRecord())?.key === key) await rm(stateFile(), { force: true });
+    await host.close(true);
+    process.exit(0);
+  };
+  const host = hostReviews(0, async (request, pathname) => {
+    if (!pathname.startsWith("/control/")) return undefined;
+    // Pages send an Origin. Only the command line may control the server.
+    if (request.method !== "POST" || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) return reply(null, 403);
+    const json = (value: object) => reply(JSON.stringify(value), 200, "application/json");
+    try {
+      const body = await request.json() as { file: string; cwd: string; from?: number; ms: number };
+      switch (pathname.slice("/control/".length)) {
+        case "status": return json({});
+        case "open": return json(await host.open(body.file, body.cwd));
+        case "wait":
+          host.server.timeout(request, 0);
+          return json(await host.wait(body.file, body.from, body.ms, request.signal));
+        case "stop":
+          setTimeout(stop, 20);
+          return json({});
+        default: return reply(null, 404);
+      }
+    } catch (error) {
+      return reply(error instanceof Error ? error.message : String(error), 400);
+    }
+  });
+  const timer = setInterval(() => { if (host.idleMs() >= idleMs) void stop(); }, Math.min(30_000, idleMs / 4));
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  const record: ServerRecord = { pid: process.pid, port: host.server.port!, startedAt: new Date().toISOString(), key };
+  const temp = stateFile() + "." + process.pid;
+  await writeFile(temp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+  await rename(temp, stateFile());
+}
