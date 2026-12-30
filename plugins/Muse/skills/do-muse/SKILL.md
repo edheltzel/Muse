@@ -127,7 +127,15 @@ bash ~/.agents/skills/do-muse/scripts/share.sh <html-file>
 
 From a repository checkout, run `bash ./plugins/Muse/skills/do-muse/scripts/share.sh <html-file>`.
 
-Each share gets its own Vercel project and a public address that needs no sign-in. It stays live until you delete the project. It needs the Vercel CLI (`bun add -g vercel`) and one `vercel login`. Share only when the user asks, because anyone with the address can read the page.
+Each share gets its own Vercel project and a public address that needs no sign-in. It stays live until you delete the project. It needs the Vercel CLI (`bun add -g vercel`) and one `vercel login`. Search engines are told not to list it. Share only when the user asks, because anyone with the address can read the page.
+
+For a page that only some people may read, the user sets a password in their own terminal and runs the script there:
+
+```bash
+read -rs MUSE_SHARE_PASSWORD && export MUSE_SHARE_PASSWORD
+```
+
+The script then encrypts the page before the upload, and the browser asks for the password. Never ask for the password in the chat, and never put it in a command or a file.
 
 ## Before you finish
 

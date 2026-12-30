@@ -3,6 +3,7 @@
 # Share Visual Explainer HTML via Vercel CLI
 # Usage: ./share.sh <html-file>
 # Requires: vercel CLI on PATH, authenticated session (`vercel login`)
+# With MUSE_SHARE_PASSWORD set, the page is encrypted first. This needs bun.
 
 set -e
 
@@ -23,6 +24,16 @@ if [ ! -f "$HTML_FILE" ]; then
     echo -e "${RED}Error: File not found: $HTML_FILE${NC}" >&2
     exit 1
 fi
+
+if [ -n "${MUSE_SHARE_PASSWORD+set}" ] && [ -z "${MUSE_SHARE_PASSWORD//[[:space:]]/}" ]; then
+    echo -e "${RED}Error: MUSE_SHARE_PASSWORD is empty${NC}" >&2
+    echo "Set a password, or unset it to share the page without one." >&2
+    exit 1
+fi
+# Kept in this shell only, so that vercel and curl never see it.
+PASSWORD="${MUSE_SHARE_PASSWORD:-}"
+export -n PASSWORD
+unset MUSE_SHARE_PASSWORD
 
 if ! command -v vercel >/dev/null 2>&1; then
     echo -e "${RED}Error: vercel CLI not found on PATH${NC}" >&2
@@ -49,9 +60,17 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 # overwritten by a later share.
 DEPLOY_DIR="$TEMP_DIR/muse-$(date +%Y%m%d%H%M%S)-$$-$RANDOM"
 mkdir -p "$DEPLOY_DIR"
-cp "$HTML_FILE" "$DEPLOY_DIR/index.html"
+if [ -n "$PASSWORD" ]; then
+    MUSE_SHARE_PASSWORD="$PASSWORD" bun "$(dirname "${BASH_SOURCE[0]}")/encrypt-page.ts" "$HTML_FILE" "$DEPLOY_DIR/index.html"
+    LOCKED=" with a password"
+else
+    cp "$HTML_FILE" "$DEPLOY_DIR/index.html"
+fi
 
-echo -e "${CYAN}Sharing $(basename "$HTML_FILE") via Vercel...${NC}" >&2
+# Keep shared pages out of search engines.
+printf '%s\n' '{ "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }] }' > "$DEPLOY_DIR/vercel.json"
+
+echo -e "${CYAN}Sharing $(basename "$HTML_FILE")${LOCKED:-} via Vercel...${NC}" >&2
 
 # --prod: under Vercel's default Standard Protection, every generated
 # deployment URL (preview AND production) is gated behind SSO — only the
