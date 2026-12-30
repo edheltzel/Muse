@@ -10,6 +10,7 @@ import { acquirePlanLock } from "./plan-lock";
 import { editWithoutMuseData, isIntent, readCommentMeta, readReviewData, setReviewValue, type CommentMeta } from "./review-data";
 import { liftReviewLayer, reviewSourceFormat } from "./review-layer";
 import { readiness, reviewItems, type Readiness, type ReviewItem } from "./review-readiness";
+import { saveVersion } from "./revisions";
 import { findPassage } from "./passage";
 import { decisionLog, describeDecision } from "./decision-log";
 import { hasReviewMarkSyntax, prepareReview, reviewableIds } from "./review-render";
@@ -218,6 +219,11 @@ export async function saveFeedback(file: string, input: Feedback, page: Reviewed
     }
     const saved: SavedFeedback = { fileVersion: version(next), // RFM counts replies here too, which reads as open work after everything is resolved.
       summary: { ...extractRoughdraftReviewIndex(next).summary, unresolved: items.filter((item) => item.status === "open").length }, items, readiness: ready };
+    if (input.action === "done" || input.action === "approve") {
+      // The review is in the file already. A folder that cannot hold versions must not fail it.
+      await saveVersion(file, next, { author, summary: input.action === "approve" ? "Approved" : "Review sent" })
+        .catch((error: Error) => console.error(`Muse could not save a version: ${error.message}`));
+    }
     if (previous) {
       const handoff = createHandoff(file, next, items, parts);
       try {

@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { saveFeedback, version } from "./document-review";
 import { pageFormat, renderPages, resolveSource } from "./render-page";
+import { listVersions, restoreVersion, saveVersion } from "./revisions";
 
 export interface ThreadChange {
   action: "reply" | "resolve";
@@ -45,4 +46,34 @@ export async function runThreadCommand(action: "reply" | "resolve", args: string
   }
   const changed = await changeThread({ action, path, id: targetId, message: values.message ?? values.note, author: values.author });
   console.log(values.json ? JSON.stringify(changed) : `${action === "reply" ? "Replied to" : "Resolved"} ${targetId} in ${changed.path}`);
+}
+
+/** `muse checkpoint`, `muse versions` and `muse restore`. */
+export async function runVersionCommand(action: "checkpoint" | "versions" | "restore", args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { summary: { type: "string" }, note: { type: "string" }, author: { type: "string" }, json: { type: "boolean" } } });
+  const [path, number] = positionals;
+  const about = values.summary !== undefined || values.note !== undefined;
+  const wrong = action === "checkpoint" ? positionals.length !== 1 || !values.summary?.trim()
+    : action === "versions" ? positionals.length !== 1 || about || values.author !== undefined
+    : positionals.length !== 2 || !/^[1-9]\d*$/.test(number) || about;
+  if (wrong) {
+    throw new Error({
+      checkpoint: "Usage: muse checkpoint <file> --summary <text> [--note text] [--author name] [--json]",
+      versions: "Usage: muse versions <file> [--json]",
+      restore: "Usage: muse restore <file> <version> [--author name] [--json]",
+    }[action]);
+  }
+  const file = await realpath(await resolveSource(path));
+  const author = values.author?.trim() || "Agent";
+  const say = (value: object, text: string) => console.log(values.json ? JSON.stringify({ path: file, ...value }) : text);
+  if (action === "checkpoint") {
+    const saved = await saveVersion(file, await readFile(file, "utf8"), { author, summary: values.summary!.trim(), note: values.note?.trim() });
+    say(saved, `Saved version ${saved.number} of ${file}`);
+  } else if (action === "versions") {
+    const versions = await listVersions(file);
+    say({ versions }, versions.map((item) => `${item.number}  ${item.savedAt}  ${item.author}: ${item.summary}${item.note ? ` (${item.note})` : ""}`).join("\n") || "No versions yet");
+  } else {
+    const { saved, restored } = await restoreVersion(file, Number(number), author);
+    say({ saved, restored }, `Restored version ${number} as version ${restored.number}. What was there before is version ${saved.number}.`);
+  }
 }

@@ -143,10 +143,15 @@ describe("the record of decisions", () => {
 
         // Pressing Comment saves the answer, and the record that appears must not move the button away.
         await page.type("[data-message]", "Check the date");
-        await page.$eval("[data-comment]", (node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
-        await page.evaluate(() => { (document.querySelector('[data-answer="owner"]') as HTMLElement).focus({ preventScroll: true }); });
+        // At the very top of the page the browser does not hold the position by itself.
+        await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+        const bottom = await page.$eval("[data-comment]", (node) => node.getBoundingClientRect().bottom);
+        await page.setViewport({ width: 800, height: Math.ceil(bottom) + 4 });
+        await page.evaluate(() => (document.querySelector('[data-answer="owner"]') as HTMLElement).focus({ preventScroll: true }));
         await page.keyboard.type("Ann");
-        const button = await page.$eval("[data-comment]", (node) => { node.scrollIntoView({ block: "center", behavior: "instant" }); const { x, y, width, height } = node.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; });
+        await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+        const button = await page.$eval("[data-comment]", (node) => { const { x, y, width, height } = node.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; });
+        expect(await page.evaluate(() => scrollY)).toBe(0);
         await page.mouse.move(button.x, button.y);
         await page.mouse.down();
         await log("Ann");

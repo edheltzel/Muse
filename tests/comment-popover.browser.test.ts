@@ -233,7 +233,7 @@ describe.skipIf(!process.env.CI && !existsSync(executablePath))("comment popover
       await writeFile(file, source.replace("first paragraph", "opening line"));
       await page.waitForFunction(() => document.querySelector("article")!.textContent!.includes("opening line"));
       await page.click("[data-passage-comment]");
-      await page.waitForFunction(() => document.querySelector("[data-passage-result]")!.textContent!.includes("Select it again"));
+      await page.waitForFunction(() => document.querySelector("[data-conflict-now]")!.textContent!.startsWith("The opening line"));
       expect(await page.$eval("[data-passage-message]", (node) => (node as HTMLTextAreaElement).value)).toBe("Why?");
       await page.click("[data-passage-close]");
       await page.click("[data-discard]");
