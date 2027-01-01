@@ -30,6 +30,12 @@ mkdir -p .empryo/morphs
 cp "$MUSE_SKILL_DIR/templates/empryo-plans.json" .empryo/morphs/muse-plans.json
 ```
 
-The user turns it on in Cells & Morphs or with `empryo cells on muse-plans`. `/canvas` switches between the board and the chat.
+The project has to be the one the window was opened on: Empryo does not load the board of a project that was added to another window. Then the user:
+
+1. turns it on in Cells & Morphs or with `empryo cells on muse-plans`;
+2. switches to it with `/canvas` or the **Muse** button in the top bar, which also leads back to the chat;
+3. the first time, picks **Muse plans** under Workspace and presses **Use here**.
+
+**Review** on a card starts at once, and the page opens in the browser panel beside the chat, so switch back to see it. Text under **What should change?** is put in the message box of the chat and waits there for **Send**. In Empryo 4.3.1 the cards do not move by themselves: press the refresh button at the top of the board.
 
 `status` in the frontmatter is `draft`, `review` or `approved`. Write `draft` while the plan is unfinished and `review` when you open it. Muse sets it when a review is sent or approved, and back to `review` when anything in an approved plan changes through Muse. An edit by hand does not change it, so check `approvalDigest` before you build. Cards cannot be dragged, because a change to the file after approval would break its digest. A plan over 64 KB does not appear on the board.

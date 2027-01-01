@@ -7,18 +7,16 @@ flowchart LR
   B --> D[4 Live agent]
   B --> E[5 Reading and versions]
   C --> F[6 Slides and sharing]
-  C --> G[7 Empryo: desktop run on hold, DoSkills: in review]
-  classDef open fill:#ffc
-  class G open
+  C --> G[7 Empryo, DoSkills and GAP]
 ```
 
 **Goal:** one look, one review command (`muse open`), and feedback kept in the file itself. This joins the new roadmap (M1-M14) with the work already in progress (`rd-p3` to `rd-p8`).
 
-**Now:** U1 to U27 are merged. U28 is built and in review in the DoSkills and GAP repos.
+**Now:** every unit is done. The last test, Empryo's desktop app, passed on 1 January 2027.
 
-**Next, for you:** merge the DoSkills PRs ([#101](https://github.com/edheltzel/Do-Skills/pull/101), then [#102](https://github.com/edheltzel/Do-Skills/pull/102)) and the GAP PR ([#278](https://github.com/edheltzel/GAP/pull/278)). When you want it, try the board and the browser panel once in the Empryo desktop app (steps are under U27 in the full plan).
+**Next:** once the board fix from that test is merged, run `gap sync` so the installed `do-muse` copies get it. Until then, feedback typed on the Empryo board is lost; comments on the page work.
 
-**On hold:** the Empryo desktop run.
+**Known fault in Empryo:** cards on the board move only after you press its refresh button.
 
 | Phase | Units | What you get | Status |
 | --- | --- | --- | --- |
@@ -28,7 +26,7 @@ flowchart LR
 | 4. Live agent | U15-U18 | Agent status, replies in the page, chat, plans that fill in live | merged |
 | 5. Reading and versions | U19-U22 | Compare and restore, "changed since you saw it", outline, margin comments | merged |
 | 6. Slides and sharing | U23-U26 | Offline, printable slides, layout check, password-protected sharing | merged |
-| 7. Installs | U27-U28 | Empryo, DoSkills and GAP | Empryo merged, desktop run on hold; DoSkills and GAP in review |
+| 7. Installs | U27-U28 | Empryo, DoSkills and GAP | done |
 
 **Your choices (28 Dec):** comments block approval unless switched off. You can approve with open notes. Requested changes come back as JSON, not a handoff file. Versions are restored by command. Shared pages can be encrypted with a password.
 
