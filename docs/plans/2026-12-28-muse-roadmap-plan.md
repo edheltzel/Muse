@@ -1,7 +1,7 @@
 ---
 title: Muse roadmap - combined plan
 date: 2026-12-28
-status: U1 to U27 merged 2026-12-29 (#23 to #53); U27 needs a desktop run, U28 is in review
+status: all units done; the desktop run of U27 passed on 2027-01-01, with a fix to the board
 human version: docs/plans/2026-12-28-muse-roadmap-plan.human.md
 merges:
   - muse-coding-agent-roadmap.md (M1 to M14)
@@ -323,15 +323,21 @@ Found and fixed: a sandbox failure now says what to allow; a server that was sta
 - Done when: a plan opens inline and on the canvas, and feedback from either lands in the file and the chat.
 - Verify: `vp run test tests/empryo-view.test.ts` for the view data, plus a dated manual run in Empryo recorded in this file.
 
-Status, 2026-12-29: **not finished.** The code is pushed. The desktop part of the manual run is missing.
+Status, 2027-01-01: **done.** The code is merged (#51). The desktop run found that the board lost typed feedback, and passed once that was fixed.
 
 | Part | Result |
 | --- | --- |
 | Card in the chat | Pass. Empryo 4.3.1, terminal UI, Opus 5.6. The agent showed the card, "One region" was picked, the next message carried it, and `muse record` wrote it into `plan.mdx` |
-| Board | Not run. `empryo cells list` accepts the file and lists both feeds. No card was seen on a canvas |
-| Browser panel | Not run |
+| Board | Pass after a fix. Empryo 4.3.1, desktop app, Opus 5.6. The plan showed under Draft, and **Review** started the agent. Text typed under "What should change?" was lost; after the fix it reached the chat and `plan.mdx` word for word |
+| Browser panel | Pass. The page opened in the panel. A comment on a selected passage was saved in `plan.mdx`; the agent edited the text, replied and resolved it. Approve wrote the handoff, and its digest matched the file |
 
-The desktop app could not be driven: macOS gives Paseo neither Screen Recording nor Accessibility. To finish: copy `templates/empryo-plans.json` to `.empryo/morphs/muse-plans.json` in a project with a plan, turn it on, press **Review** on a card, send feedback, and check that it is in the file and in the chat.
+The run drove the real desktop app over its debugging port, because macOS gives Paseo no permission to control other apps.
+
+Found in the run:
+
+- Fixed: the board lost the typed feedback. The reason is in `configs/empryo/AGENTS.md`.
+- Written down in `references/empryo.md`: the board loads only for the project the window was opened on, has to be picked once under Workspace, and the typed text waits for **Send**.
+- Not fixed, a fault in Empryo 4.3.1: cards change column only after the refresh button is pressed. An interval of 15 seconds instead of 3 made no difference.
 
 Changed from the plan: the board does not write `status:`. A write after approval would break `approvalDigest`, so Muse sets the status in the save that sends or approves a review.
 
@@ -343,6 +349,8 @@ Changed from the plan: the board does not write `status:`. A write after approva
 - Changed from the plan: DoSkills gets no copy of `do-muse`. The runtime now ships inside the skill, and GAP already installs it from this repo, so a second skill with the same name would only clash.
 - Done when: `gap sync` installs `do-muse`, and the loop skills send reviews to it.
 - Verify: a `gap sync` rehearsal on a copy of HOME, then `gap status` with no drift.
+
+Status, 2026-12-30: **done.** Do-Skills #101 and #102 and GAP #278 are merged. GAP installs `do-muse` for 15 agents, and both installed copies matched this repo on 2026-12-31.
 
 ## Final reviews, 2026-12-29
 
@@ -388,7 +396,6 @@ Not changed, with the reason:
 
 ## Holds
 
-- U27: the desktop run is on hold, Ed's call on 2026-12-29.
 - Merges, releases and pushes outside a PR branch need Ed's approval.
 
 ## Out of scope
@@ -401,6 +408,6 @@ Not changed, with the reason:
 
 ## todo.txt
 
-Tasks are in `todo.txt`: `muse-u1` to `muse-u28` for the units and `rd-p3` to `rd-p8` for the phases. U27 and U28 are open; everything else is done.
+Tasks are in `todo.txt`: `muse-u1` to `muse-u28` for the units and `rd-p3` to `rd-p8` for the phases. All are done. Open: the worktree cleanup (`muse-worktree-cleanup`) and updating the installed copies with the board fix (`muse-board-fix`).
 
 Review complete

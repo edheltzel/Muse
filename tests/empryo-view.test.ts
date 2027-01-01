@@ -158,3 +158,11 @@ test("the board reads the folders the recipes write to and has a column for ever
   expect(kanban.columns.map(({ id }: { id: string }) => id)).toEqual(["draft", "review", "approved"]);
   expect(kanban.onMove).toBeUndefined();
 });
+
+test("feedback typed on the board survives the two passes Empryo makes over a prompt", () => {
+  const field = board.surface.inspector.find(({ kind }: { kind: string }) => kind === "field");
+  const state: Record<string, string> = { ...board.state, selected_path: "plan.mdx" };
+  // The engine fills in every token and leaves unknown ones empty; the field then replaces {{value}}.
+  const engine = field.prompt.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_: string, name: string) => state[name.replace(/^state\./, "")] ?? "");
+  expect(engine.replace(/\{\{\s*value\s*\}\}/g, "Start in Europe")).toEndWith("in plan.mdx word for word, then act on it: Start in Europe");
+});

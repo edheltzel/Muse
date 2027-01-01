@@ -8,6 +8,7 @@
   "name": "Muse plans",
   "description": "Plans and recaps written with do-muse, by review status. Muse changes the status when a review is sent or approved.",
   "instructions": "A card on the Muse plans board is a document in .agents/visual-plans or .agents/visual-recaps. Use the do-muse skill for it. Its status changes through a review, so do not write approved into the file yourself.",
+  "state": { "typed": "{{value}}" },
   "surface": {
     "eyebrow": "Muse",
     "title": "Plans",
@@ -34,7 +35,7 @@
       { "kind": "text", "text": "{{state.selected_path}}", "mono": true, "muted": true, "size": "s" },
       { "kind": "button", "label": "Open for review", "tone": "primary", "width": "full", "send": true, "prompt": "Use do-muse to open {{state.selected_path}} for review in the browser panel, and act on the feedback." },
       { "kind": "button", "label": "Show in the chat", "tone": "secondary", "width": "full", "send": true, "prompt": "Use do-muse to show {{state.selected_path}} as a card in this chat." },
-      { "kind": "field", "label": "What should change?", "placeholder": "Start with one region", "button": "Add", "prompt": "Use do-muse to record this feedback in {{state.selected_path}} word for word, then act on it: {{value}}" }
+      { "kind": "field", "label": "What should change?", "placeholder": "Start with one region", "button": "Add to chat", "prompt": "Use do-muse to record this feedback in {{state.selected_path}} word for word, then act on it: {{state.typed}}" }
     ]
   },
   "pulses": [
